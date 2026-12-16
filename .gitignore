@@ -1,0 +1,31 @@
+# ---------- Rust / 构建产物 ----------
+target/
+target-verify/
+**/target/
+**/target-verify/
+*.pdb
+*.rlib
+*.rmeta
+
+# ---------- 本地工具缓存与备份（不入库） ----------
+.workbuddy/
+
+# ---------- 大型二进制资产（本地保留，不入库） ----------
+# Blender 工程与导出的 GLB 体积过大（合计约 800MB），
+# 需要版本管理时请改用 Git LFS 再纳入。
+assets/characters/*.blend
+assets/characters/*.blend1
+assets/characters/*.glb
+*.blend1
+
+# ---------- 临时文件 ----------
+*.tmp
+*.log
+*.pid
+
+# ---------- 系统 / 编辑器 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

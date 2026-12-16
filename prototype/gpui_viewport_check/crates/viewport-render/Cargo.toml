@@ -1,0 +1,18 @@
+[package]
+name = "viewport-render"
+version = "0.1.0"
+edition = "2024"
+
+# WGPU renderer, camera/projection, overlay colours and the render thread.
+# Depends only on model-core (no gpui-kit) so the renderer can be hosted by any
+# window front-end: the current GPUI surface or a standalone wgpu child window.
+
+[dependencies]
+model-core = { path = "../model-core" }
+anyhow = "1.0.105"
+bytemuck = { version = "1.25.0", features = ["derive"] }
+glam = { version = "0.30.9", features = ["bytemuck"] }
+gltf = "1.4.1"
+pollster = "0.4.0"
+raw-window-handle = "0.6"
+wgpu = "31.0.1"

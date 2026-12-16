@@ -1,0 +1,18 @@
+{
+  "source_blend": "D:\\code\\course\\人物\\nren-12.blend",
+  "source_sha256": "4F02463E21CAFDFB8F7C6D57473EBDB45275A087C84B6DBCF255D7F2FC14942F",
+  "working_blend": "assets/characters/nren-12_working.blend",
+  "working_blend_sha256": "4F02463E21CAFDFB8F7C6D57473EBDB45275A087C84B6DBCF255D7F2FC14942F",
+  "preview_glb": "assets/characters/nren-12_preview.glb",
+  "preview_glb_sha256": "15C55DF570868687BE8D685E857493F817B441B83B40EC36C291A806CDE2DF0C",
+  "preview_glb_bytes": 69260120,
+  "export_date": "2026-12-14",
+  "blender_version": "5.2.3 LTS",
+  "export_scope": "All 16 viewport-visible mesh objects; no animation",
+  "coordinate_conversion": "Blender Z-up exported with glTF Y-up conversion enabled; final runtime convention remains unconfirmed",
+  "prototype_limitations": [
+    "Prototype currently renders static triangle geometry only; no skeleton or skinning",
+    "Embedded textures are not decoded or displayed; material colors are approximated",
+    "Original asset license/source metadata has not yet been recorded"
+  ]
+}

@@ -1,0 +1,452 @@
+{
+  "source": "D:/code/course/人物/faceit_expressions.face",
+  "rig_type": "RIGIFY",
+  "expression_count": 53,
+  "frame_count": 53,
+  "mapping_rule": "expressions 键顺序 -> 帧 10,20,...,530（步长10），需由 FaceIt 源码复核",
+  "expressions": [
+    {
+      "name": "eyeBlinkLeft",
+      "frame": 10,
+      "mirror": "eyeBlinkRight",
+      "side": "L",
+      "procedural": "EYEBLINKS"
+    },
+    {
+      "name": "eyeLookDownLeft",
+      "frame": 20,
+      "mirror": "eyeLookDownRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeLookInLeft",
+      "frame": 30,
+      "mirror": "eyeLookInRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeLookOutLeft",
+      "frame": 40,
+      "mirror": "eyeLookOutRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeLookUpLeft",
+      "frame": 50,
+      "mirror": "eyeLookUpRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeSquintLeft",
+      "frame": 60,
+      "mirror": "eyeSquintRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeWideLeft",
+      "frame": 70,
+      "mirror": "eyeWideRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeBlinkRight",
+      "frame": 80,
+      "mirror": "eyeBlinkLeft",
+      "side": "R",
+      "procedural": "EYEBLINKS"
+    },
+    {
+      "name": "eyeLookDownRight",
+      "frame": 90,
+      "mirror": "eyeLookDownLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeLookInRight",
+      "frame": 100,
+      "mirror": "eyeLookInLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeLookOutRight",
+      "frame": 110,
+      "mirror": "eyeLookOutLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeLookUpRight",
+      "frame": 120,
+      "mirror": "eyeLookUpLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeSquintRight",
+      "frame": 130,
+      "mirror": "eyeSquintLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "eyeWideRight",
+      "frame": 140,
+      "mirror": "eyeWideLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "jawForward",
+      "frame": 150,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "jawLeft",
+      "frame": 160,
+      "mirror": "jawRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "jawRight",
+      "frame": 170,
+      "mirror": "jawLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "jawOpen",
+      "frame": 180,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthClose",
+      "frame": 190,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthFunnel",
+      "frame": 200,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthPucker",
+      "frame": 210,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthRight",
+      "frame": 220,
+      "mirror": "mouthLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthLeft",
+      "frame": 230,
+      "mirror": "mouthRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthSmileLeft",
+      "frame": 240,
+      "mirror": "mouthSmileRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthSmileRight",
+      "frame": 250,
+      "mirror": "mouthSmileLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthFrownRight",
+      "frame": 260,
+      "mirror": "mouthFrownLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthFrownLeft",
+      "frame": 270,
+      "mirror": "mouthFrownRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthDimpleLeft",
+      "frame": 280,
+      "mirror": "mouthDimpleRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthDimpleRight",
+      "frame": 290,
+      "mirror": "mouthDimpleLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthStretchLeft",
+      "frame": 300,
+      "mirror": "mouthStretchRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthStretchRight",
+      "frame": 310,
+      "mirror": "mouthStretchLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthRollLower",
+      "frame": 320,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthRollUpper",
+      "frame": 330,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthShrugLower",
+      "frame": 340,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthShrugUpper",
+      "frame": 350,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthPressLeft",
+      "frame": 360,
+      "mirror": "mouthPressRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthPressRight",
+      "frame": 370,
+      "mirror": "mouthPressLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthLowerDownLeft",
+      "frame": 380,
+      "mirror": "mouthLowerDownRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthLowerDownRight",
+      "frame": 390,
+      "mirror": "mouthLowerDownLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthUpperUpLeft",
+      "frame": 400,
+      "mirror": "mouthUpperUpRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "mouthUpperUpRight",
+      "frame": 410,
+      "mirror": "mouthUpperUpLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "browDownLeft",
+      "frame": 420,
+      "mirror": "browDownRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "browDownRight",
+      "frame": 430,
+      "mirror": "browDownLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "browInnerUp",
+      "frame": 440,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "browOuterUpLeft",
+      "frame": 450,
+      "mirror": "browOuterUpRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "browOuterUpRight",
+      "frame": 460,
+      "mirror": "browOuterUpLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "cheekPuff",
+      "frame": 470,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "cheekSquintLeft",
+      "frame": 480,
+      "mirror": "cheekSquintRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "cheekSquintRight",
+      "frame": 490,
+      "mirror": "cheekSquintLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "noseSneerLeft",
+      "frame": 500,
+      "mirror": "noseSneerRight",
+      "side": "L",
+      "procedural": "NONE"
+    },
+    {
+      "name": "noseSneerRight",
+      "frame": 510,
+      "mirror": "noseSneerLeft",
+      "side": "R",
+      "procedural": "NONE"
+    },
+    {
+      "name": "tongueOut",
+      "frame": 520,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    },
+    {
+      "name": "text",
+      "frame": 530,
+      "mirror": null,
+      "side": "N",
+      "procedural": "NONE"
+    }
+  ],
+  "action_channels": 89,
+  "action_bones": [
+    "jaw_master",
+    "brow.T.L.003",
+    "nose",
+    "brow.T.L.002",
+    "brow.T.L.001",
+    "brow.B.L.003",
+    "brow.B.L.002",
+    "brow.B.L.001",
+    "eye.L",
+    "eye.R",
+    "nose_master",
+    "brow.B.L",
+    "brow.B.L.004",
+    "brow.B.R",
+    "brow.B.R.001",
+    "brow.B.R.002",
+    "brow.B.R.003",
+    "brow.B.R.004",
+    "brow.T.L",
+    "brow.T.R",
+    "brow.T.R.001",
+    "brow.T.R.002",
+    "brow.T.R.003",
+    "cheek.B.L.001",
+    "cheek.B.R.001",
+    "cheek.T.L.001",
+    "cheek.T.R.001",
+    "chin",
+    "chin.001",
+    "chin.002",
+    "chin.L",
+    "chin.R",
+    "jaw.L",
+    "jaw.L.001",
+    "jaw.R",
+    "jaw.R.001",
+    "lid.B.L.001",
+    "lid.B.L.002",
+    "lid.B.L.003",
+    "lid.B.R.001",
+    "lid.B.R.002",
+    "lid.B.R.003",
+    "lid.T.L.001",
+    "lid.T.L.002",
+    "lid.T.L.003",
+    "lid.T.R.001",
+    "lid.T.R.002",
+    "lid.T.R.003",
+    "lip.B.L.001",
+    "lip.B.R.001",
+    "lip.T.L.001",
+    "lips.L",
+    "lip.T.R.001",
+    "lips.R",
+    "nose.001",
+    "nose.002",
+    "nose.003",
+    "nose.004",
+    "nose.005",
+    "nose.L",
+    "nose.L.001",
+    "nose.R",
+    "nose.R.001",
+    "lip.T",
+    "lip.B",
+    "tongue_master",
+    "tongue.001",
+    "tongue.002"
+  ],
+  "rest_pose_nodes": 78
+}

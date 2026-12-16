@@ -1,0 +1,30 @@
+//! Rendering layer: GLB upload, WGPU backend, depth-tested overlay and the
+//! render thread. `backend` owns GPU resources, `overlay` draws CPU overlays,
+//! `service` runs the backend off the UI thread, and `camera` holds the shared
+//! projection so overlays and picking cannot disagree.
+//!
+//! Depends only on `model-core` — no gpui-kit — so the same renderer can be
+//! hosted by the current GPUI surface or a standalone wgpu child window.
+
+pub mod backend;
+pub mod camera;
+pub mod gizmo;
+pub mod overlay;
+pub mod service;
+
+pub use backend::{GpuContext, MAX_PICK_POINTS, PickAnswer, SurfaceHost};
+pub use camera::{CameraState, compute_view_projection, project_to_screen};
+pub use gizmo::{GIZMO_HIT_RADIUS_PX, view_gizmo_axes, view_gizmo_hit};
+pub use service::{FrameMessage, PickRequest, SharedRig, SharedRigHandle, SurfaceBridge, spawn_renderer};
+
+// Domain aliases: moved to model-core, re-exported at this crate root so the
+// renderer's original `crate::pose` / `crate::skeleton` / ... paths still work.
+pub use model_core::config;
+pub use model_core::landmarks;
+pub use model_core::loader;
+pub use model_core::pipeline;
+pub use model_core::pose;
+pub use model_core::report;
+pub use model_core::runtime;
+pub use model_core::skeleton;
+pub use model_core::skinning;

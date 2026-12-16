@@ -1,0 +1,110 @@
+//! Executable-relative resource lookup.
+//!
+//! Nothing in the shipped binary may depend on `CARGO_MANIFEST_DIR`: that is a
+//! compile-time path to the developer's checkout. Every asset, model and the
+//! native MediaPipe library is resolved from the directory containing the
+//! running exe (or, in a source checkout, one of its ancestors). A packaged
+//! install only needs to place `runtime/` and `assets/` beside the exe.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail};
+
+/// Optional override for custom install layouts. When set, it replaces the
+/// exe/ancestor search entirely; the value is the directory that contains
+/// `runtime/` and `assets/`.
+const ROOT_OVERRIDE_ENV: &str = "MODEL_BONES_STUDIO_ROOT";
+
+/// Candidate resource roots, nearest first. In a source tree this walks
+/// `target/debug` -> `target` -> crate root -> `prototype` -> workspace root.
+fn candidate_roots() -> Vec<PathBuf> {
+    if let Some(root) = std::env::var_os(ROOT_OVERRIDE_ENV) {
+        return vec![PathBuf::from(root)];
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
+    let mut dir = exe
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut roots = Vec::new();
+    for _ in 0..6 {
+        roots.push(dir.clone());
+        match dir.parent() {
+            Some(parent) => dir = parent.to_path_buf(),
+            None => break,
+        }
+    }
+    roots
+}
+
+fn searched_list(roots: &[PathBuf], relative: &str) -> String {
+    roots
+        .iter()
+        .map(|root| root.join(relative).display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+static SELECTED_MODEL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn select_model(path: &Path) -> Result<()> {
+    let path = path.canonicalize()?;
+    anyhow::ensure!(path.is_file(), "模型路径必须是文件");
+    SELECTED_MODEL.set(path).map_err(|_| anyhow::anyhow!("模型已选择"))
+}
+
+pub fn model_path() -> Result<PathBuf> {
+    match SELECTED_MODEL.get() {
+        Some(path) => Ok(path.clone()),
+        None => resource("assets/characters/nren-12_preview.glb"),
+    }
+}
+
+/// Resolve a required input file. Returns an error listing every path tried,
+/// instead of silently falling back to a developer-only absolute location.
+pub fn resource(relative: &str) -> Result<PathBuf> {
+    let roots = candidate_roots();
+    for root in &roots {
+        let path = root.join(relative);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    bail!(
+        "resource `{relative}` was not found next to the executable. Tried: {}",
+        searched_list(&roots, relative)
+    )
+}
+
+/// Resolve an output directory. Existing directories win so development runs
+/// keep writing to the checked-in artifacts; otherwise create one beside the
+/// exe. Never writes into the source checkout from a packaged binary.
+pub fn output_dir(relative: &str) -> Result<PathBuf> {
+    let roots = candidate_roots();
+    for root in &roots {
+        let path = root.join(relative);
+        if path.is_dir() {
+            return Ok(path);
+        }
+    }
+    let path = roots
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("no resource root could be determined"))?
+        .join(relative);
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+/// Make the bundled native library discoverable before the first `dlopen`.
+/// An explicit `MEDIAPIPE_LIB` always wins, which keeps manual overrides and
+/// the existing development workflow working.
+pub fn configure_mediapipe() -> Result<()> {
+    if std::env::var_os("MEDIAPIPE_LIB").is_some() {
+        return Ok(());
+    }
+    let library = resource("runtime/mediapipe/libmediapipe.dll")?;
+    // SAFETY: invoked at process start, before any worker thread is spawned
+    // and before the mediapipe crate can load the native library.
+    unsafe { std::env::set_var("MEDIAPIPE_LIB", library) };
+    Ok(())
+}

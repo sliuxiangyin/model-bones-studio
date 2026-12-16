@@ -1,0 +1,33 @@
+[package]
+name = "motion_capture"
+version = "0.1.0"
+edition = "2021"
+description = "Real-time body, hand and facial-expression capture on MediaPipe; emits structured motion guidance frames for downstream models."
+
+[lib]
+name = "motion_capture"
+path = "src/lib.rs"
+
+[[bin]]
+name = "motion_capture"
+path = "src/main.rs"
+
+[features]
+default = ["camera"]
+camera = ["dep:nokhwa"]
+
+[dependencies]
+anyhow = "1"
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,0 +1,21 @@
+=== P1-3/P1-4 pose probes (CPU LBS, SHA space) ===
+probe                bone            verts   mean      max     Δx       Δy       Δz      result
+left_arm_raise       upper_arm_l      1996   0.6635   0.7728  -0.0944  -0.0040   0.6564  pass
+right_arm_raise      upper_arm_r      1734   0.6618   0.7720   0.1057  -0.0063   0.6529  pass
+left_elbow_flex      forearm_l        1996   0.5208   0.6709  -0.1745  -0.4872   0.0146  pass
+right_elbow_flex     forearm_r        1734   0.5187   0.6694   0.1759  -0.4844   0.0148  pass
+left_knee_flex       shin_l            538   0.2054   0.6937  -0.0035  -0.1653   0.0461  pass
+right_knee_flex      shin_r            508   0.1680   0.6936   0.0027  -0.1261   0.0353  pass
+neck_turn            neck            28226   0.0572   0.1975  -0.0167  -0.0038  -0.0024  pass
+head_turn            head            16568   0.0791   0.2077  -0.0375  -0.0066  -0.0042  pass
+torso_twist          chest           22958   0.1041   0.5828  -0.0038   0.0051  -0.0018  pass
+=== note: direction/symmetry assertions only; deformation quality stays a deferred warning ===
+--- P2-7 finger probes (dominant-bone regions, SHA space) ---
+  fist_l  distal   580 verts  tip→palm 0.2804 → 0.1720 (-38.6%)  mean Δ (-0.2132,-0.0103,-0.1032)
+  palm_l  palm    26 verts  mean displacement 0.00000
+  point_l index tip 0.00058 vs ring tip 0.24414
+  oppose_l in-plane closure +37.0%  thumb IP -0.1239 (palm -0.1059) tip -0.1654 (palm -0.0842)  dorsal skin +-0.0001  buried 75/201 worst +0.0742
+  fist_r  distal   499 verts  tip→palm 0.2632 → 0.1193 (-54.7%)  mean Δ (+0.2088,-0.0087,-0.1061)
+  palm_r  palm    41 verts  mean displacement 0.00061
+  point_r index tip 0.00000 vs ring tip 0.24543
+  oppose_r in-plane closure +51.4%  thumb IP -0.1085 (palm -0.0769) tip -0.1372 (palm -0.0571)  dorsal skin +0.0027  buried 49/129 worst +0.0626

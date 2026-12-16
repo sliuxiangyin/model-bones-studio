@@ -1,0 +1,55 @@
+[workspace]
+members = ["crates/model-core", "crates/viewport-render"]
+resolver = "3"
+
+[package]
+name = "gpui_viewport_check"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Pure domain layer (GLB loading, SHA rig, pose/skinning, face/hand geometry,
+# headless checks). Kept GPU-free and GUI-free so --check never links gpui/zed.
+model-core = { path = "crates/model-core" }
+# WGPU renderer / camera / overlay, decoupled from the GUI so it can also be
+# hosted by a standalone wgpu child window in stage C.
+viewport-render = { path = "crates/viewport-render" }
+anyhow = "1.0.105"
+bytemuck = { version = "1.25.0", features = ["derive"] }
+glam = { version = "0.30.9", features = ["bytemuck"] }
+gltf = "1.4.1"
+gpui-kit = "1.0.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+# Direct dlopen of the bundled libmediapipe.dll for the hand-landmarker C API
+# (mediapipe 0.1.0 only wraps the face + image-segmenter tasks). Already an
+# indirect dependency, so this pins the same 0.8.x already in Cargo.lock.
+libloading = "0.8"
+# Runtime face-landmark inference. The native MediaPipe C API library is not
+# linked: the crate dlopen()s it on first use. The default `download` feature
+# is disabled so a packaged build never reaches the network; `runtime.rs`
+# points MEDIAPIPE_LIB at the DLL shipped in `runtime/mediapipe/`.
+mediapipe = { version = "0.1", default-features = false }
+pollster = "0.4.0"
+# Only used to read the parent GPUI window HWND for the stage-C child viewport;
+# the same 0.6.2 version gpui and wgpu already use in Cargo.lock.
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = "31.0.1"
+
+# Third-party dependencies are built with optimizations even in dev builds.
+# The GLB carries 8192x8192 base-color sources: decoding all 9 textures plus
+# the triangle-filter downscale to 1024x1024 costs ~113 s at opt-level 0 and
+# ~5 s at opt-level 3. Only the dependency crates are affected -- this
+# package's own code stays at the default debug level for fast iteration.
+[profile.dev.package."*"]
+opt-level = 3
+
+# Workspace members are also "packages" under the rule above, but our own
+# crates must stay at the default debug level for fast iteration. Explicit
+# overrides take precedence over the wildcard.
+[profile.dev.package.model-core]
+opt-level = 0
+
+[profile.dev.package.viewport-render]
+opt-level = 0

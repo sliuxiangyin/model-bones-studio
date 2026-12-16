@@ -1,0 +1,248 @@
+# 数字人自动化制作工具 TODO 实施计划
+
+> **本文定位：** 执行档案 —— 记录每个任务「怎么做、验证依据是什么、结果如何」。功能当前状态以 [STATUS.md](STATUS.md) 为唯一事实源，本文不再维护状态结论。已完成任务保留完成条件与证据链接，供追溯；未完成任务保留完整细节。
+
+**状态基准：** 见 [STATUS.md](STATUS.md)（本文件不单独维护）
+**当前测试资产：** Blender 场景 `D:\code\course\人物\nren-12.blend`
+**原则：** 先完成可重复的主体绑定闭环，再扩展面部、衣物、长发和导出。
+
+## P0：导入真实人物模型并完成规范评估、骨架标准（已完成 → 见 [STATUS.md](STATUS.md)）
+
+- [x] **检查 Rust + GPUI Kit + WGPU 视口技术链路** — 已满足：两阶段原型（测试立方体、真实人物网格）均通过 GPU readback → CPU → GPUI 显示，基本集成可行；结论与设备见 [视口原型说明](prototype/gpui_viewport_check/README.md)。
+- [x] **导入真实人物模型并建立安全工作副本** — 已满足：原件复制到 `assets/characters/nren-12_working.blend`（SHA-256 一致），导出 `nren-12_preview.glb`（16 网格）接入视口；资产哈希见 [模型资产清单](assets/characters/nren-12.manifest.json)，截图见 [真实模型视口截图](prototype/gpui_viewport_check/artifacts/nren-12-glb-in-studio.png)。模型来源/授权待补录。
+- [x] **基于真实模型确认规范并确定项目内部骨架约定** — 已满足：冻结 SHA Skeleton 1.0（右手 +Z-up、-Y 朝前、角色左 +X、T-Pose、26 骨），详见 [骨架约定](SHA-V1-骨架约定.md)；模型结论为「可进入绑定原型，带拓扑/接缝/尺寸 warning」。检查报告已归档：[Blender 模型规范检查报告](归档/Blender模型规范检查报告.md)。标注流程约定见 [P1 关节候选与人工标注流程](P1-关节候选标注流程.md)；具体运行时与物理身高留到 P3 定标阶段。
+
+## P1：完成主体骨架与蒙皮原型
+
+**2026-12-14 优先级重排：** 为先打通端到端管道，P1 关键路径改为「Studio 内生成草稿骨架 → 简化自动权重 → WGPU 蒙皮与姿态操控 → 姿态语义回归」。标注确认闭环（选择/拖动/补删/确认/保存重开）整体延后到管道走通之后；在此之前，Studio 直接从算法候选生成**明确标记为 draft 的骨架**。这是有记录的原型捷径，不是标准变更：SHA Skeleton 1.0 与《P1 关节候选标注流程》的数据约定不变，「未确认候选不能生成最终骨架」的门槛在标注闭环回归后恢复。变形质量问题（头颈接缝、肘膝折叠）继续记为 warning，不阻塞管道；但管道正确性（权重确实驱动网格、左右语义正确、无网格爆炸）必须验证，否则「走通」不可信。
+
+- [x] **P1-1 在 Studio 内生成草稿骨架** — 已满足：`src/skeleton.rs` 从 26 候选点构建层级/bind/局部轴，`--check` 8/8 结构检查通过（23 变形、镜像不对称 0.012、轴正交 4e-7）。偏差与候选生成器修正细节见 [执行档案](归档/TODO-已完成项执行记录.md)。报告 `artifacts/p1-1-draft-rig-report.txt`。
+- [x] **P1-2 主体自动权重（简化版先行）** — 已满足：`src/skinning.rs` 的 `WeightSolver` + `NearestSegmentSolver`，`--check` 13/13（7 结构 + 6 区域主导 100%）。求解器细节见 [执行档案](归档/TODO-已完成项执行记录.md)。报告 `artifacts/p1-2-weights-report.txt`。
+- [x] **P1-3 WGPU 蒙皮与姿态操控** — 已满足：`src/pose.rs` + `src/character.wgsl` + `gpu_renderer.rs` 实现 4 影响 LBS、点击拾取骨、Alt+拖动旋转、复位；中立姿态自检一致，GUI 探针点击像素变化 0.4%。实现细节见 [执行档案](归档/TODO-已完成项执行记录.md)。
+- [x] **P1-4 姿态语义回归** — 已满足：`src/pose.rs::run_probes` 9 探针 + 3 镜像断言 12/12 通过，数值与 Blender 参考高度吻合。探针表见 [执行档案](归档/TODO-已完成项执行记录.md)。报告 `artifacts/p1-4-probe-report.txt`。
+
+### P1 延后项（管道走通后回归）
+
+- [ ] **算法给出关节候选，用户可手动修正（标注确认闭环）**
+  - 输入经用户确认的主体网格、角色前向/上向和左右侧；先以角色高度 `H` 归一化，生成肩、肘、腕、髋、膝、踝及中轴关节候选和置信度。
+  - 在 Studio 中显示候选点与骨架连线；用户可选择关节、拖动位置、手动新增/删除、切换左右标记，并逐项确认。
+  - 低置信度或检测失败时允许从空标注手动放点；未确认候选不能直接生成最终骨架。
+  - 保存源网格标识、坐标约定、算法候选、人工改动和确认状态，保证关闭重开后可继续编辑。
+  - 点位必须只依据主体身体网格计算，衣服/头发/附件不得混入定位输入；视口需支持部件显隐及深度遮挡或 X-Ray 显示，避免后叠加标记造成“点浮在衣服/头发上”的假象。身体关节点按身体表面距离提示异常；`root` 按双脚支撑中点和地面高度单独校验。
+  - 完成条件：同一输入可重复得到相同候选；人工改点/补点/确认可保存；确认结果可供下一步生成 SHA Skeleton 1.0。
+  - 当前状态：已构建并运行从指定主体 GLB 网格生成 26 个低置信度候选、叠加到视口的第一版；位置仍主要来自归一化 T-Pose 比例，不能视为识别精度通过。首轮 Blender 近邻核对确认点位计算只取身体网格；视口已读回深度缓冲，用银色环/暗色中心标出被模型表面遮挡的候选。选择、拖动/坐标修正、部件显隐、补删、确认和保存/重开尚未实现。**此闭环延后执行；候选生成器保留，并作为 P1-1 草稿骨架的输入。**
+  - 交互和数据约定：[P1 关节候选与人工标注流程](P1-关节候选标注流程.md)。
+- [ ] **建立基准测试动作**
+  - 九个局部轴探针的 Studio 版预设与方向断言由 P1-4 覆盖；仍需补齐腕、踝单关节动作、组合测试（双臂抬起、躯干旋转、屈膝和步态预备姿态）和局部变形质量检查。
+  - 完成条件：动作参数固定、可重复运行并记录结果。
+- [ ] **记录绑定质量和人工修正成本**
+  - 保存关节位置、权重覆盖率、动作截图和失败区域。
+  - 记录算法自动完成比例及必须人工调整的位置。
+  - 完成条件：能判断此模型是否适合自动绑定，以及哪些算法步骤需要改进。
+  - 肘部权重局部平滑对照未带来改善，未合入 v0；肘点位置无明显偏差，Y/Z 两种测试旋转轴各有取舍，后续检查局部拓扑并统一动作/骨骼轴约定。
+
+### Blender 侧已完成参考（对照用，不代表 Studio 能力）
+
+- [x] **生成第一版标准骨架（Blender 参考实现）** — 已满足：[SHA Skeleton 1.0 Blender 实现版](assets/characters/nren-12_p1_body_rig_v1_sha_axes.blend) 26 根骨骼（23 变形），结构检查通过；作为 P1-1 位置对比参考。动作视觉质量仍在验证中。
+- [x] **主体网格权重（Blender 对照数据）** — 已满足：Blender 自动权重修整为每顶点 ≤4 影响、权重和为 1；作为 P1-2 对照参考，不作为 Studio 能力证据。详见 [执行档案](归档/TODO-已完成项执行记录.md) 与 [P1 原型记录](归档/P1-主体骨架与蒙皮原型记录.md)。
+
+## P2：接入面部与附属部件
+
+- [x] **眼球与口腔部件刚性跟随**
+  - 确认眼球旋转中心与左右侧。
+  - 上牙跟随头部/上颌，下牙跟随下颌，舌头跟随口腔主体。
+  - 完成条件：头部转动和下颌开合时，部件不漂移、不跟错骨骼。
+  - 实测（P2-0/P2-2，2026-12-15）：眼球枢轴取几何包围盒中心（左 +0.1598/-0.2686/+5.9600，右 -0.1567/-0.2701/+5.9601）；上牙刚性挂 head，下牙与舌头刚性挂 jaw；jaw 枢轴重置到髁突。详见 [P2 面部骨骼绑定方案](P2-面部骨骼绑定方案.md)。
+- [x] **面部表情能力评估**
+  - 检查眼睑、嘴唇、嘴角、眉毛拓扑是否支持基础变形。
+  - 先验证是否已有可复用形态键；当前场景除 Basis 外未发现表情键。
+  - 完成条件：对每个统一控制键标记“通过/不支持/失败”，不把下颌运动误报成完整表情。
+  - 实测（P2-3，2026-12-15）：眨眼（左/右）、张嘴、皱眉四个键接口全 pass 并出图；形态键类键位上报「不支持」。第二轮优化后眨眼生成能力也转 pass（睑皮在头壳里，靠上睑权重带驱动，绕眼球球心横轴 52° 全闭），张嘴按唇缝分区（缝两端内用两源最短边距竞争的内壁归属、端点外径向软过渡），上下唇沿口裂线分开露出口腔，嘴角无红线撕裂。详见 [P2 面部骨骼绑定方案](P2-面部骨骼绑定方案.md)。
+- [ ] **衣物绑定测试**
+  - 先测试主体衣物和袖口，再测试鞋子。
+  - 查验现存顶点组和空目标 Armature 修改器；未经验证不直接复用旧权重。
+  - 完成条件：抬臂、肘弯、躯干旋转、屈膝时无明显脱离、异常拉伸或严重穿插。
+  - 实测（P2-0，2026-12-15）：衣 ×3、鞋 ×2 的部件几何无法证实名称先验，置信度仅 0.60，按基线要求**不自动绑定**、保持 root 绑定并标 PENDING；正确做法是跨躯干/跨足部用权重而非刚性挂接，待人工确认类别后再做。
+- [x] **头发与刚性附件跟随**
+  - 长发先绑定到头部，暂不做摆动骨骼和物理模拟。
+  - 若后续有眼镜、帽子等，再按刚性挂点验证。
+  - 完成条件：头部运动时没有漂移或异常旋转，并明确标注尚不支持动态效果。
+  - 实测（P2-2，2026-12-15）：头发部件置信度 0.95 confirmed，刚性挂 head，随头运动无漂移；摆动骨骼与物理模拟明确不支持。
+
+
+- [x] **面部自动标注（运行时 MediaPipe）**
+  - mediapipe crate 作为运行时依赖；输入是工程自己的 WGPU 渲染器出的面部图，像素与模型一致。
+  - 实测：478 landmarks（含虹膜），8 张不同朝向渲染图 8/8 检出；eye ring 16 点、brow 10 点、lip 20 点。
+  - 眼球枢轴以几何包围盒中心为准，模型 iris 只作交叉校验（偏差 0.0748 / 0.0743）。
+  - 完成条件：导入资产后能即时给出面部锚点，不要求用户先跑外部脚本。已满足。
+- [x] **面部骨骼与面部权重规则（SHA Skeleton 1.1）**
+  - 骨架 26 -> 30 骨：新增 lid_upper_l/r、brow_l/r（parent=head，做成 control 骨，不进权重调色板）；jaw 枢轴重置到髁突。
+  - 上睑骨由头壳眼孔边界环按**环自身 z 中位数**切上下段（不用眼球球心判断上下：孔缘开口中心低于球心），但枢轴取**过眼球球心的横轴**（x 取内外眦、y/z 取球心）；眉骨由眉部件包围盒内端 -> 外端推导。
+  - 面部权重：口裂线 = 上下唇之间的缝线（`face_shell.rs::lip_curves` 按锚点走链规则实测两条唇缘曲线，检出 x ∈ [-0.0706,+0.0814]，39 切片）；缝两端内用两源最短边距竞争判内壁归属（head 2808 / jaw 1541 / tie 32 / unreachable 0，规则区与几何判据差异 92：jaw→head 79、head→jaw 13），平局/不可达回落几何判据（有符号距离 + 唇缘近者）并做 4 轮多数表决；缝两端当临时嘴角边界，端点外以端点为圆心径向软过渡（半径/半宽 0.03）；口腔后方与 front_limit（`face_front_limit` = -0.0984）之后交还求解器（混合权重必须降序）。`--lip-gap` 打印唇缝与内壁归属诊断。
+  - 完成条件：四根面部骨可生成、面部权重无撕裂、张嘴不拉长鼻梁。已满足（唇缝 + 内壁归属两轮修正后通过，jaw_open 嘴角目视无红线撕裂；真实嘴角仍为临时边界，见 P2 方案 §15）。
+  - 遗留（已处理）：`SHA-V1-骨架约定.md` §5.1 冻结骨名表已按 1.1 升版记录（30 根 = 23 deform + 7 control）；代码里 `--check` 报告头仍写「SHA Skeleton 1.0」，未改。
+- [x] **运行时分发方式落地（2026-12-15 完成）**
+  - 布局已定：`gpui_viewport_check.exe` 同级放 `runtime/mediapipe/libmediapipe.dll`、`runtime/models/face_landmarker.task`、`assets/characters/nren-12_preview.glb`、`assets/characters/nren-12_p1_rig_v1_sha_axes.json`。
+  - `src/runtime.rs` 统一按 exe 相对路径解析资源（源码运行时向上查找工作区；可用 `MODEL_BONES_STUDIO_ROOT` 覆盖），不再使用 `CARGO_MANIFEST_DIR`；报告落盘也从 exe 同级 `artifacts/` 开始查找。
+  - `mediapipe` 关闭默认 `download` feature，程序无联网下载分支；`--annotate-face` 在首次 dlopen 前设置 `MEDIAPIPE_LIB` 指向随包 DLL，显式环境变量优先。
+  - 实测：独立临时目录仅放 exe + runtime/ + assets/，`--annotate-face` 478 landmarks、8 项面部锚点全部输出；`--check` 全链 33/33 通过，三份 artifacts 哈希与源码目录运行一致。
+- [x] **基准资产复测眨眼生成能力（P2-4）——已取消**
+  - 取消原因：睑皮在头壳里（不是独立网格），改为上睑权重带驱动后眨眼生成能力已转 pass，不再需要外部基准资产。
+  - 实现：上睑骨绕过眼球球心的横轴转 52° 全闭（56° 轻微重叠）；权重带在调色板回填之后直接写 `Vertex.joints/weights`。
+- [ ] **形态键（P2-5）**
+  - 本轮明确不做，键位留空并显式上报「不支持」，不伪装成通过。
+  - 完成条件：资产含形态键后再启动，键位与表情映射写入导出配置。
+- [x] **眉毛驱动范围修复（P2-6）：眉周皮肤跟随（方案 A，2026-12-15 续完成）**
+  - 问题：`brow_l/brow_r` 当前是 control 骨，只刚性挂眉毛部件；`browInnerUp` / `browDown` 时眉毛动、额头皮肤不动，看起来像贴纸滑动。
+  - 决策：**眉毛保持独立部件，不合并进头部网格**（独立发片是常规组织方式；合并会破坏独立材质/UV/换眉型能力，且眉头眉尾会被额头、眼睑权重拉歪）。
+  - 方案 A（先做，纯规则可回归）：
+    1. `brow_l/brow_r` 由 control 改为 deform，进入权重调色板（骨骼总数 30 不变，deform/control 由 23/7 变为 25/5）。
+    2. 眉毛部件权重 1.0 到对应眉骨（保持现有刚性跟随）。
+    3. 头壳上加眉周衰减权重带：以眉骨线段（`face_shell.rs` 已由眉部件包围盒推出）为中心，垂直方向约一个眉高半径 smoothstep 衰减；眉线附近皮肤权重 0.6–0.8，向上下衰减到 0，其余仍为 head；眉头侧（鼻根）衰减窄，眉尾侧稍宽。
+    4. 实现方式复用上睑权重带的写法（调色板回填后直接写 `Vertex.joints/weights`）。
+  - 方案 B（后置）：形态键 `browInnerUp` / `browDown` 同时包含眉毛部件与额头皮肤变形，依赖 P2-5；形态键落地后 A 作为骨骼级粗动、B 叠加细纹，两者不冲突。
+  - 完成条件：`--face-pose` 出图 brow_down / brow_up 时眉周皮肤与骨骼同步位移、眉头处鼻根皮肤不明显上抬；`--check` 新增「眉周皮肤跟随」断言（眉线附近头壳顶点对 brow 骨权重 > 0 的比例）；SHA 1.1 骨名表 §5.1 的 deform/control 标记同步更新，artifacts 按新基线记录。
+  - 实测（2026-12-15 续）：`brow_l/r` 升为 deform（55 deform / 5 control，骨名与父级不变），面部骨提前到通用求解器之前 append；`apply_brow_weight_rules` 先清掉求解器撒到全脸的眉骨权重，再在头壳眉线附近回填 0.75 峰值衰减带（内端窄、外端宽）。`--check` 新断言 `brow skin follows brow bones` = 274/304 通过，`palette is the deform bone set` 55/55，全部检查退出码 0；`--face-pose` 补上 `brow_up`（轴 X +25°，左眉 341 顶点平均位移 0.0593），GUI FACE POSES 增为五个按钮。眉毛部件仍独立刚性挂接，形态键 P2-5 未做。
+  - 面部绑定 A 类已修复（2026-12-15）：A2 眉骨从平直线改为按眉部件顶点拟合眉弓弧线（head/tail 取真实眉头/眉尾，y/z 随眉形起伏）；A3 舌头从 100% 刚性挂 jaw 改为舌根 100% jaw → 舌尖 60% jaw + 40% head 渐变。
+  - 面部绑定 B 类已收口（2026-12-16）：B1 下颌加髁突前移（`PoseState.translations`，`world = T · parent · local`，`jaw_open` 平移 `(0,-0.05,-0.01)`，下巴由后缩 `+0.0442` 变为前下 `-0.0058/-0.0423`）；B2 新增下睑带 `LidBand::lower_weight`（`LOWER_PEAK=0.10`/`LOWER_FALLOFF=0.045`，1439 顶点平均 0.038）——实现口径改为**同轴正权重**，原设想的负权重会把下睑压回去；B3 睫毛睑缘改 `LASH_BLEND=0.008` smoothstep 软过渡。B4 嘴角判定为**设计如此、不修**：检出缝两端（-0.0706/+0.0814）即当前正确口径，人脸本身不对称，不强制对称化；真实嘴角走**人工标注**，属脱离原型后必做能力（记在 §15/§16）。验收基线：build 0 warning、`cargo test --workspace` 5/5、`--check` 20/20 + deform 55/60 + brow skin 620/659、`--face-pose` 5/5 pass。
+  - 面部绑定 C 类 + D1 已收口（2026-12-16）：C1 面部 pose 判据从「位移 > 1e-3」升级为语义断言（眨眼＝上睑缘相对眦线闭合率，实测 154%/163%；张嘴＝唇缝开口增量 `0.0112 → 0.0722`；眉＝方向 + 眉周跟随率），block 计入 `--face-pose` 退出码，反证 8° 眨眼闭合率 25% → block + 退出码 1；C2 新增头壳**混权 LBS** 跟随统计（brow 166 顶点 91% 同向、blink 481/461），`brow_up` 的 expectation 首次真正被验证；C3 `relocate_bone_head` 把 `eye_l/r` 挪到眼珠包围盒中心（0.0120 / 0.0076），并给 `bind pose matches landmarks` 加 `RELOCATED_PIVOTS` 登记口径（容差 0.02，报告写明迁移量）；C4 `ACCEPTED_PENDING_PARTS` + `check_pending` 让未登记 PENDING 在 `--check` 直接 block（实测 5 accepted / 0 blocking）；D1 审计发现真实缺陷在**下睑带泄漏**（方盒筛掉的 2143 顶点带 0.10 峰值权重＝鼻侧/脸侧/后脑皮肤，眨眼会一起拉走），方盒换成按「到睑缘多边形距离」的平滑眼窝窗 `LID_GATE_START=0.075 / LID_GATE_END=0.12`，上睑带不受影响、眨眼数字不变，下睑有效覆盖 1439 → 460–510 顶点，`--check` 新增 reach 双向审计并计入退出码。
+  - 遗留观察（未改）：眨眼闭合率 >120% 说明睑缘越过眦线约 6 mm（压实闭合），静态图无问题；想更接近真人可把 blink 角度从 52° 降到 ~45°，纯参数。
+  - C/D 类已全部收口；下一步按原优先级推进（衣物/头发权重 → 手指遗留两项 → 形态键 P2-5 → 标注确认闭环 → 导出验证闭环）。
+  - **P2-5 形态键路线已定（2026-12-16）：路线 D · FaceIt 骨网烘焙**（详见 [P2-形态键方案](P2-形态键方案.md)）。否决 A 手雕（误差大、微调难）、B 程序化（形状不完美）、C 重定向（单状态脸无样本）。原理：FaceIt 自带骨网 + 52 姿势表 → 绑定 → 摆姿势 → 烘焙顶点位移。推进顺序 S1 解析 FaceIt 数据 → S2 地标映射 → S3 骨网放置 → S4 烘焙 → S5 运行时。MediaPipe 当前定位为流程打通 + 辅助后期人工标注；人工标注约定按 FaceIt 语义点标。
+  - 睫毛白色修复（2026-12-16）：loader 对无贴图图元改为 `baseColorFactor × COLOR_0`（glTF 规范），睫毛恢复深棕。
+  - 张嘴幅度（2026-12-16 讨论）：20°（开口 47% 嘴宽）偏大，13°（36%）更自然；代码未改，对比图在 `face_probe_out/jaw_discuss/`，待决策。
+  - **[x] S2 地标映射完成（2026-12-16）**：`crates/model-core/src/face/faceit.rs` 72 条映射 + `--faceit-landmarks` CLI，实跑 **17 direct / 40 ring / 15 derived / 0 missing**，15 个 C 档点列入人工复核（12/13/15/16/26/27/59/60/65–71）。sidecar 写 `assets/characters/nren-12_preview_faceit_landmarks.json`，72 点叠画核对图 `face_probe_out/faceit/probe_dots.png`（绿=A/B，红=C）。三个实跑才暴露的坑已修：① 快照 margin 1.15 把下巴切出画面（MediaPipe 下颌 6 点全读背景）→ 1.45；② 邻点深度沿原射线投射会点进颅骨（y 跑到 +0.11…+0.45）→ 三维点改沿「采到深度的那个像素」投射，搜索半径 1→2→4→8 px；③ 下颌环点序≠弧长，`jaw_hinge` t 0.62 落在颊中 → 0.88，`jaw_mid` → 0.52。验收：build 0 warning、`cargo test --workspace` 7/7、`--check` 20/20 退出码 0。
+  - S3（骨网放置）/ S4（52 姿势烘焙）/ S5（运行时 morph）未开工。
+- [x] **手指骨骼（P2-7，SHA Skeleton 1.2，每手 15 骨）** — 已完成（2026-12-15）
+  - 前置可行性（2026-12-15，详见 [P2 手指骨骼方案](P2-手指骨骼方案.md)）：MediaPipe 手部在 pitch ≥ 0 一侧 **18/18 = 100%** 检出（置信度 0.63–0.999），21 点逐指落在指尖/指节/指根/腕点；pitch < 0 一侧严格阈值 0/8，所以渲染视角必须固定在 pitch ≥ 0。**该侧实测是手背**，见下方 2026-12-15 复查更正。
+  - 粒度：每手 15 骨（拇指 3 + 四指各 3），total 30 → 60 根；`hand_l/r` 保留为掌骨；变形骨 23 → 53，控制骨 7，镜像基名 26 对。
+  - 落地方案：`load_glb` 保持纯 CPU、可重入，所以拆两段——`--bake-hands` 渲染手背图（pitch ≥ 0）→ MediaPipe 21 点 → 深度回投影 → 写 `<模型名>_hand_joints.json`（sidecar，带顶点量化签名，过期自动作废；缺失/过期时**不加指骨**并在报告里明说，绝不编造关节）；`load_glb` 读 sidecar 生成 60 骨。
+  - FFI（`src/hand_landmarker.rs`）：随包 DLL 是 v0.10.35 ABI（56 字节 `MpBaseOptions`、`handedness` 在 result 首位），与 pip mediapipe 1.4.0 的 21 点 normalized + world 坐标逐位一致（max|Δ|=0）。
+  - 权重：指管分区 + **重建**（不是过滤）。掌骨主导的顶点只挂手掌骨；指骨主导的顶点放行「自己那条链 + 距离在 2 倍以内的邻链」（织带折中而不被扯成薄楔）；正则项按手指尺度 `0.0005·H`，用整身尺度 `0.01·H` 会让权重被压平。
+  - 验收（当前基线）：结构 60 骨齐 / 26 对镜像 / 轴正交 4.17e-7；权重 53 palette、45863 顶点、6 区域主导 100%；手指探针 **20/20 pass**（fist_l −38.6%、fist_r −54.7%、palm_l 0.00000、palm_r 0.00061、point 食指 0.00058/0.00000 对 无名指 0.244、oppose 掌平面内收拢 +37.0%/+51.4%，阈值 ≥25%）；8 张姿态出图在 `assets/characters/hand_probe_out/finger_pose/`。
+  - 已知限制：点指姿态在食指与中指根部有一片薄翻边。已确认这是**资产几何**（该处是一层很薄的指间web面片，静息与仅动拇指的对掌姿态从侧视角同样可见），不是权重错；权重侧已经把最大真实面积拉伸从 17 倍/16mm² 压到 6 倍/5mm²。要彻底消除需要改拓扑或加形态键。
+  - 未验证：深度回投影的 3D 点位绝对精度、非 T-Pose 与手套类资产、1.2 骨架尚未在 Blender 侧重重建。
+  - 2026-12-15 复查更正：烘焙与出图里说的「掌侧」实为**手背**（pitch +90 在 GLB +Y 上方，掌心朝 −Z）。MediaPipe 只认这一侧（18/18），真掌面 0/8；21 点因此回投影到背侧皮肤，骨轴贴背侧表面而非管心。`--finger-pose` 默认机位已改为 pitch −90（真掌侧），新增 `--pitch` / `--yaw`，8 张验收图已重出。
+  - 复查待办（按优先级，暂不影响可用性；3/4 已于 2026-12-15 续完成）：
+    1. 对掌姿态拇指远节穿进掌面（左 75/201、右 49/129 顶点，最深 0.074/0.063），掌侧图上是一条锯齿交线；扫 12 组外展×横摆无改善，根因是拇指铰链轴按四指同一掌心法线建（冻结契约），要改轴向规则或让掌面跟随凹陷。审计 `pose.rs::thumb_penetration` 只进报告不进判定。
+    2. 掌/指边界权重悬崖：掌骨主导顶点 100% `hand_*`，紧邻顶点 0.34 `pinky_01` / 0.26 `ring_01`，握拳/点指时指根掌面三角形拉伸 4.99×/4.43×/4.11×。
+    3. ~~烘焙健壮性~~（已完成）：四视角全评估并按 presence/visibility + handedness 置信度择优；handedness 不符换视角（全不符时兜底不镜像）；`world` landmarks 做尺度无关骨段比例校验，中位偏差 >50% 告警（本资产实测 28–34%）。生产 sidecar 未重烘焙；临时 GLB 副本完整跑 `--bake-hands` 通过（生产基线不变）。
+    4. ~~代码注释措辞~~（已完成）：`hand_bake.rs` 文件头与 `VIEW_CANDIDATES` 注释已改为「手背优先」。
+
+## P3：完成导出验证闭环
+
+- [ ] **确定正式导出配置**
+  - 选择一个实际下游运行时作为兼容验证目标（Unity、Unreal、Godot 或用户指定环境），确认 GLB 坐标、骨架、权重、材质和形态键兼容要求。
+  - 完成条件：导出参数及资产元数据格式有版本记录。
+- [ ] **导出并重新导入验证**
+  - 对比骨骼名/层级、网格、材质、权重、表情映射和动作结果。
+  - 完成条件：重新导入后关键结构和动作测试仍通过。
+- [ ] **生成模型质量报告**
+  - 汇总规范检查、绑定状态、面部支持、附属部件状态、导出结果和剩余警告。
+  - 完成条件：状态为 pass/warning/block，失败原因可定位且不虚报完成。
+
+## P4：扩展测试覆盖
+
+- [ ] 收集并授权至少一套无衣物或简单衣物的标准 T Pose 基准人体。
+- [ ] 增加不同体型、不同拓扑、不同面部结构的正例。
+- [ ] 增加错误朝向、非标准姿势、缺失肢体、严重穿插等负例。
+- [ ] 扩大基准集后统计重复运行一致性、成功率和失败原因。
+- [ ] 基于失败样例再决定是否投入 AI 辅助识别或修复。
+
+## 阶段实施方案：视口直连 WGPU 与 crate 拆分（2026-12-15 立项，进行中）
+
+**目标（本次改造范围）：**
+
+1. 视口由「WGPU 离屏渲染 → `copy_texture_to_buffer` readback → CPU 字节 → GPUI `RenderImage`」改为独立 WGPU 子窗口直接 present，去掉每帧 CPU 像素往返，完成"真正使用 GPU"。
+2. 罗盘（导航 gizmo：6 轴 + 2 层背景 + 热区）与固定视角/正交视角按钮从视口浮层移到右侧 inspector 面板；视口内只保留场景、骨架/组件叠加与拾取——这些本来就由 wgpu 绘制。
+3. 以 Cargo workspace 拆分 crate，让渲染核心不依赖 gpui-kit，可被不同 UI 前端（当前 gpui-kit、后续子窗口宿主）复用。
+
+**约束与既有结论（来自原型实测与上游调研）：**
+
+- GPUI 0.3.0 / gpui-kit 1.0.0 未提供稳定的外部 wgpu 纹理接口：gpui #1666 / #3168 / #4007 均为 `not_planned`，Zed #60572 / #64849 无合入实现；"[patch.crates-io] 打快照补丁"是上游唯一认可的临时手段，会绑死版本。因此"外部纹理塞进 GPUI"不可行，改走独立 wgpu 子窗口。
+- 子窗口方案下，输入翻译、坐标/DPI 映射、拾取闭环、焦点/键盘、窗口生命周期都要在新宿主里各自落地；把罗盘/按钮移出视口可避免在 wgpu 里重做文本渲染与命中测试，是降低改造面积极关键的一步。
+- 当前是单 binary crate：`src/main.rs` 只有 12 个 `mod`，`crate::` 路径遍地；`render` 反向依赖 `loader` / `pipeline` / `pose` / `skeleton` / `report`（`src/render/service.rs:15-21`）。拆分前必须先把纯数据/算法下沉，否则会形成循环依赖。
+- `Cargo.toml` 的 `[profile.dev.package."*"] opt-level = 3` 是为 8192² 纹理解码加速（opt-level 0 需 ~113 s，3 需 ~5 s）；workspace 成员同样按 package 处理，拆 crate 后必须显式配置成员 profile，否则改渲染代码每次都全量带优化重编译。
+- 验证必须用真实工具链二进制 + 独立 target：`$env:PATH = 'C:\Users\woddp\.rustup\toolchains\1.100.0-x86_64-pc-windows-msvc\bin;' + $env:PATH`，`$env:CARGO_TARGET_DIR = 'target-verify'`。直接 `cargo` 在此环境权限失败，共享 target 曾与 GUI 进程争用 `rust_embed_impl-*.dll` 触发 LNK1104。
+
+### 阶段 A：workspace 骨架 + model-core 抽取（2026-12-15 完成）
+
+- [x] 把 `prototype/gpui_viewport_check` 升级为 Cargo workspace root，`model-core` 作为首个成员；根包（GUI 二进制）保留在 crate 根。显式配置 `[profile.dev.package.model-core] opt-level = 0`，覆盖通配的 `opt-level = 3`，避免成员 crate 全量带优化重编译。`viewport-render` / `studio-app` 推迟到阶段 B/C 需要时再建，避免空壳成员。
+- [x] `model-core` 收纳无 GPU、无 GUI 的纯数据/算法：`config`、`loader`(+weights)、`rig/*`（landmarks / pose / skeleton / skinning）、`face/{bones,parts,shell}`、`pipeline`、`report`、`runtime`、`hand/bones`。逐个把 `pub(crate)` 提升为 `pub`（loader 42 处 + pipeline 4 处），并确认没有反向引用 gpui 或 wgpu。
+- [x] 破解 `loader → hand_bones → face_shot::FaceFrame` 循环：`FaceFrame`、`HandLandmark`、`HandDetection` 都是纯数据（Vec/Mat4/f32），下沉为 core 的 `face/frame.rs` 与 `hand/landmark.rs`；GPU 宿主侧 `face/shot.rs`、`hand/landmarker.rs` 改为 re-export，保持 `crate::face_shot::FaceFrame` 等路径不变。
+- [x] 主 crate `main.rs` 用 `pub use model_core::{config,loader,pipeline,report,runtime}` + 别名（`pose`/`skeleton`/`skinning`/`face_bones`/`hand_bones` 等）替代原 `mod` 声明，使宿主机内 122 处 `crate::` 引用原样有效；删除已搬走的重复源文件。
+- [x] `hand/bake.rs` / `hand/landmarker.rs`（MediaPipe FFI + 渲染出图）与 `face/{annotate,pose,shot}`（GPU 出图）暂留宿主层，阶段 B 再定归属。
+- [x] 验收：`cargo check --locked` 无警告；`model-core` 单测 3/3 通过（骨名唯一、链到 root、shader 数组与 JOINT_COUNT 一致）；`--check` 全链通过（骨架 8/8、权重 17/17 含眉周、姿态 12/12 + 手指 20/20）。三份 artifacts 哈希与原始代码对照逐字节一致：`p1-1=261A0F07`、`p1-2=D3EB2AB8`、`p1-4=8B7488AF`（此前记忆里的 `15252D60`/`6A7A2A55` 是 P2-6 之前的旧基线，已作废）。`cargo tree -p model-core` 确认无 gpui / wgpu / mediapipe / libloading / pollster——core 可被任意宿主复用。改造前源码备份在 `prototype/gpui_viewport_check_pre_refactor_backup.tar.gz`。
+
+### 阶段 B：viewport-render crate（2026-12-15 完成）
+
+- [x] 把 wgpu 后端（`render/backend/*`）、`camera`、`overlay`、`service` 与 4 个 `.wgsl` shader 整体移入 `viewport-render`，只依赖 model-core（+ glam/wgpu/bytemuck/pollster/gltf/anyhow），不依赖 gpui-kit。修正 4 处 `crate::render::*` 自引用为 `crate::*`，3 处 shader `include_str!` 相对路径由 `../../` 改为 `../`。
+- [x] 主 crate `main.rs` 用 `pub use viewport_render as render` 替代 `mod render`，使宿主内所有 `crate::render::*` 路径原样有效；删除已搬走的 `src/render/` 与无引用的顶层 `.wgsl`。
+- [x] `FrameMessage` 的 CPU 字节回传保留为兼容路径（headless 快照仍需），但不再作为 GUI 的必经通道（阶段 C 改为直接 present）。
+- [x] 验收：`cargo check --locked` 无警告；`cargo tree -p viewport-render` 确认无 gpui 依赖；`--check` 全链通过且三份 artifacts 哈希与阶段 A 一致（`261A0F07`/`D3EB2AB8`/`8B7488AF`）；GPU headless `--face-pose --only brow_up` 出图通过（577 顶点平均位移 0.0669）。`--finger-pose`/`--annotate-face` 依赖 MediaPipe 运行时库，路径未改，走原有宿主层，阶段 E 再统一复测。
+
+### 阶段 C：wgpu 子窗口直连（代码完成，GUI 运行时待验收，2026-12-16）
+
+**当前状态：** Windows 子窗口、surface 交接、输入桥接、拾取和回退路径都已写入；`cargo check --locked` 无警告，`cargo test --locked` 2/2，`--check` 全链通过且三份哈希不变（`261A0F07`/`D3EB2AB8`/`8B7488AF`），GPU headless `--face-pose --only brow_up` 通过。当前环境仍无法肉眼确认子窗口 present/交互，最终验收需在有显示器的 Windows 上运行 GUI。
+
+**架构决定：**
+- `attach_native_view` 是 macOS `NSView` 专用，Windows 不用；自建 `WS_CHILD | WS_VISIBLE | WS_TABSTOP` HWND，复用 gpui 的 Windows 消息泵，不另开消息循环。
+- GPUI 主线程创建 WndProc/HWND，并通过 `<Window as HasWindowHandle>::window_handle()` 取真实父 HWND；`src/app/native_viewport.rs` 负责 `SetWindowPos` 跟随、DPI/尺寸、焦点/捕获与 `DestroyWindow`。
+- wgpu `Surface` 留在 GUI 线程（遵守 raw-window-handle 的线程归属）；渲染线程用 `GpuContext` 的 clone 创建资源，GUI 线程 `SurfaceHost::acquire()` 得到 `SurfaceTexture` 后经 bounded channel 交给渲染线程，渲染线程调用 `Queue::present`。
+- `post.wgsl` 保留 readback 路径的 `.bgr` FXAA；swapchain 使用独立的 `fs_fxaa_surface`（普通 RGB）和按目标格式创建的 pipeline。surface 优先 `Rgba8Unorm`，其次 `Bgra8Unorm`；sRGB 变体暂不支持。
+- 子窗口聚焦时的鼠标/滚轮/键盘事件经 channel 回到 16 ms UI 循环，复用 `viewport_*_at` 与 `handle_*_named` 纯逻辑；`image_rect` 仍是 GPUI 与原生坐标的共同映射基准。
+- 回退开关：设置 `MODEL_BONES_STUDIO_NATIVE_VIEWPORT=0` 或 `MODEL_BONES_STUDIO_LEGACY_VIEWPORT=1` 可禁用子窗口；surface 创建失败时自动销毁 HWND、断开 texture channel，渲染线程恢复 readback 路径。
+
+**已落地（待 GUI 实测）：**
+
+- [x] `NativeViewport` 跟随 viewport 布局，创建/销毁 child HWND；surface 尺寸按 DPI 与 image rect 重配置。
+- [x] 颜色输出直接写 swapchain 并 present；正常帧不再 `copy_texture_to_buffer`，`FrameMessage.color` 在 surface 模式为空；component-id mask 仍按需读回用于拾取。
+- [x] 鼠标/滚轮/键盘桥接：left drag orbit、Shift+drag pan、Alt+drag bone rotate、wheel zoom、`R`/`Shift+R`、固定视角数字键；鼠标离开子窗口仍保持 capture。
+- [x] 拾取仍走 component mask + CPU 骨骼投影，与姿态快照同源；native 模式下隐藏 GPUI 的 `component_label`，组件名保留在右侧 inspector。
+- [x] 编译与非 GUI 回归：`cargo check --locked`、`cargo test --locked`、`--check` 哈希、`--face-pose` 出图全部无回归。
+
+**待 GUI 运行时验收：**
+
+- [ ] 启动后模型出现在子窗口且颜色正确（无红蓝对调）；orbit / pan / 滚轮 zoom 与点击选骨骼/组件可用。
+- [ ] 缩放、移动、最小化/恢复、跨 DPI 时子窗口贴合 viewport；关闭时不残留 HWND，且不抢主窗口焦点。
+- [ ] 状态栏显示 `GPU render → swapchain`，`last_render_ms` 不再包含颜色 readback 耗时；如需回退，设置上述环境变量后能恢复原 readback 视口。
+
+### 阶段 D：罗盘与视角按钮移到右侧（2026-12-15 完成）
+
+- [x] 保留 `compass.rs::gizmo_axes` / `gizmo_layers` / `gizmo_hits` 的方向与投影数学，新增 `view_controls_panel()` 聚合罗盘 + 固定视角开关 + 正交视角按钮；从 `viewport_panel` 删除右上角浮层与三个参数。
+- [x] 右侧 inspector 面板新增"视角"卡片（`view`），置于"对象"之上，复用现有 `set_view` / `toggle_fixed_views` / `view_button` 回调。`shell.rs` 改为把 `view_controls` 传给 inspector 而非视口。
+- [x] 验收：`cargo check --locked` 无警告；`--check` 全链通过且三份 artifacts 哈希不变（`261A0F07`/`D3EB2AB8`/`8B7488AF`）。
+- [x] 遗留已处理：阶段 C 原生子窗口启用时隐藏视口内的 `component_label` GPUI 浮层，组件名由右侧 inspector 显示；legacy 回退路径仍保留原浮标。罗盘与视角按钮仍在右侧面板。
+
+### 阶段 E：回归与收尾
+
+- [ ] 全链回归（`cargo check --locked`、`cargo test --locked`、`cargo run --locked -- --check`）与 artifacts 哈希比对；更新 README、方案文档与本节状态。
+- [ ] 记录未决风险：子窗口跨 DPI、多显示器、z-order 边界、上级窗口重绘协调；按实测补充。
+
+**执行顺序：** A → B → C → D → E。每阶段单独验收后再进入下一阶段；任一阶段回归不通过则停下定位，不带着失败往下走。
+
+## 当前优先执行顺序
+
+> 各任务的完成状态见 [STATUS.md](STATUS.md) 的 E 节；本节只记执行先后关系。
+
+1. **端到端管道已可操作**（详见 [STATUS.md](STATUS.md)）：导入 GLB → 自动草稿骨架 → 自动简化权重 → 视口点选骨骼/拖动旋转/探针按钮 → 实时变形；`cargo run --locked` 启动 GUI，`cargo run --locked -- --check` 无头回归。
+2. 变形质量问题（头颈接缝、肘膝折叠）统一保留为 warning，待主流程稳定后集中列修正点和可选方案再处理。
+3. 标注确认闭环在变形质量处理之后回归：把 draft 骨架升级为确认流程产出，恢复「未确认候选不能生成正式骨架」门槛；候选生成器与数据约定保持不变。
+4. 导出验证阶段再选定实际下游运行时，检查 GLB、尺寸和骨架兼容性。
+
+## 当前风险/限制
+
+- Blender 当前 MCP 插件协议为 15，工具服务期望 19；只读检查可用，后续场景自动化如遇兼容问题再升级插件。
+- 原始场景 `nren-12.blend` 和静态预览 GLB 没有有效 Armature；P1 工作副本 `nren-12_p1_body_rig_v0.blend` 已含主体骨架和主体权重，但其他部件仍未绑定（Studio 侧 P2-0/P2-2 已完成眼球、上下牙、舌头、眉、睫毛、头发的刚性绑定；衣、鞋仍未绑定）。
+- 形态键仍未做（本轮明确后置，键位留空并显式上报「不支持」）；现有面部表情由骨骼驱动，不是形态键驱动。
+- 眉毛仍刚性挂 `brow_l/r`，但 P2-6 已把两骨升为 deform 并在头壳加眉周衰减带，`--check` 断言 274/304 近眉顶点带眉骨权重；细表情（真实皱纹/嘴角）仍依赖未做的形态键 P2-5。
+- 手指骨已落地（P2-7，SHA 1.2，60 骨），但依赖 sidecar：`nren-12_preview_hand_joints.json` 缺失或顶点签名过期时，`load_glb` 会退回 30 骨并在报告里明说，不会编造关节。换模型/改网格必须先重跑 `--bake-hands`。
+- 点指姿态在食指与中指根部有一片薄翻边，已定位为资产几何（指间一层很薄的 web 面片，静息与只动拇指的对掌姿态从侧视角同样可见），不是权重错；权重侧已把最大真实面积拉伸从 17 倍/16mm² 压到 6 倍/5mm²。彻底消除需要改拓扑或形态键。
+- MediaPipe 手部检测对视角敏感：只认 pitch ≥ 0 一侧（严格阈值 18/18），pitch < 0 一侧 0/8。**注意这一侧实测是手背**（掌心朝 −Z），此前文档叫「掌侧」；烘焙出的 21 点落在背侧皮肤上，骨轴贴背侧表面而非管心。标注流程必须显式取该视角并把所用视角记入报告。
+- 对掌姿态下拇指远节与掌面自相交（左 75/201、右 49/129 顶点穿入，最深 0.074/0.063），掌侧出图表现为小指根部一条锯齿交线；调外展/横摆参数无改善（12 组扫描全无改善），属拇指铰链轴契约的已知简化，暂列待办。
+- 面部表情的**接口可用**与**生成能力**均已 pass：眨眼靠头壳内的上睑权重带驱动（绕眼球球心横轴 52° 全闭），张嘴按唇缝分区（缝两端内两源距离竞争的内壁归属 + 端点外径向软过渡）露出口腔，jaw_open 嘴角目视无红线撕裂；残留限制是真实嘴角仍以检出缝两端作临时边界（左右不对称），后续人工标注真实嘴角，细表情仍需形态键 P2-5。
+- libmediapipe 运行时库约 27.4MB 已放入 `prototype/gpui_viewport_check/runtime/mediapipe/`，随包分发只需复制 `runtime/` 与 `assets/`；crate 的 `download` feature 已关闭，缺 DLL 会直接报错。
+- `SHA-V1-骨架约定.md` §5.1 已升到 60 根（SHA 1.2，含每手 15 指骨），代码侧 `config::JOINT_COUNT = 60`、`--check` 报告头与层级断言同步写 1.2，`annotations.rs` 的 `SKELETON_STANDARD` 也升为 `SHA-Skeleton-1.2`。新基线：`p1-1` = `261A0F07`、`p1-2` = `D3EB2AB8`、`p1-4` = `8B7488AF`（P2-6 骨名表 deform/control 标记与眉周权重带变更后的基线；此前记忆中的 `15252D60` / `6A7A2A55` 及更早的 `2801E60A` / `584E118D` / `2DD4630B` 均已作废）。
+- 当前源场景为 Z-up；Studio 内部约定已固定为右手 +Z-up。下游如采用不同轴向，在 P3 导出适配时转换。
+
+

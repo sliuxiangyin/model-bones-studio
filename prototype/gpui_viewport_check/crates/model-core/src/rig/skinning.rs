@@ -1,0 +1,645 @@
+//! P1-2 simplified automatic skin weights (plan option A) plus checks.
+//!
+//! Scope: the body mesh only — clothes, hair, and facial parts are excluded
+//! by construction. The solver is deliberately simple (per-vertex
+//! inverse-square falloff from deform bone segments plus neighbor smoothing)
+//! and sits behind `WeightSolver` so it can later be replaced by a diffusion
+//! solver without touching callers.
+//!
+//! Joint deformation quality is warning-only and deferred. The checks here
+//! verify pipeline correctness: weights are structurally valid, and they
+//! actually drive the right bones per body region.
+
+use std::collections::HashMap;
+
+use glam::Vec3;
+
+use crate::config::BoneName;
+use crate::skeleton::{DraftSkeleton, StructureCheck, StructureReport};
+
+/// Body mesh in SHA character space; skinning input and output align on
+/// these vertices. Built only from the confirmed body mesh so clothes and
+/// hair can never leak into the body weights.
+pub struct BodyMesh {
+    pub positions: Vec<Vec3>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct Influence {
+    /// Index into `SkinWeights::palette` (deform bones only).
+    pub bone: u16,
+    pub weight: f32,
+}
+
+impl Influence {
+    const NONE: Influence = Influence { bone: 0, weight: 0.0 };
+}
+
+pub struct SkinWeights {
+    pub solver: String,
+    /// Deform bone names; palette index → bone name. `root`/`eye_l`/`eye_r`
+    /// never appear here — they are control bones, not skin influences.
+    pub palette: Vec<String>,
+    /// Per body-mesh vertex, up to 4 influences sorted by descending weight;
+    /// unused slots carry weight 0.
+    pub per_vertex: Vec<[Influence; 4]>,
+}
+
+pub trait WeightSolver {
+    fn name(&self) -> &'static str;
+    fn solve(&self, mesh: &BodyMesh, skeleton: &DraftSkeleton) -> Result<SkinWeights, String>;
+}
+
+/// P1-2 simplified solver: for every vertex, weight each deform bone segment
+/// by inverse-power falloff of the point-segment distance, then smooth the
+/// weight field over the mesh adjacency and keep the top 4 influences.
+pub struct NearestSegmentSolver {
+    /// Distance regularization as a fraction of character height H.
+    pub epsilon_frac: f32,
+    /// Falloff exponent (2 = inverse-square).
+    pub falloff_exponent: f32,
+    pub smoothing_passes: u32,
+    pub smoothing_lambda: f32,
+}
+
+impl Default for NearestSegmentSolver {
+    fn default() -> Self {
+        Self { epsilon_frac: 0.01, falloff_exponent: 2.0, smoothing_passes: 2, smoothing_lambda: 0.35 }
+    }
+}
+
+impl WeightSolver for NearestSegmentSolver {
+    fn name(&self) -> &'static str {
+        "nearest-segment inverse-square + neighbor smoothing"
+    }
+
+    fn solve(&self, mesh: &BodyMesh, skeleton: &DraftSkeleton) -> Result<SkinWeights, String> {
+        let deform_bones: Vec<&crate::skeleton::SkeletonBone> =
+            skeleton.bones.iter().filter(|bone| bone.deform).collect();
+        let n_bones = deform_bones.len();
+        if n_bones == 0 {
+            return Err("skeleton has no deform bones".to_string());
+        }
+        let n = mesh.positions.len();
+        if n == 0 {
+            return Err("body mesh has no vertices".to_string());
+        }
+        let segments: Vec<(Vec3, Vec3)> =
+            deform_bones.iter().map(|bone| (bone.head, bone.tail)).collect();
+        let epsilon = (self.epsilon_frac * skeleton.character_height).max(1e-4);
+        let keep = 4_usize;
+
+        // Dense weight field: n × n_bones, normalized per vertex so the
+        // smoothing passes operate on proper distributions.
+        let mut dense = vec![0.0_f32; n * n_bones];
+        for (vertex_index, point) in mesh.positions.iter().enumerate() {
+            let row = &mut dense[vertex_index * n_bones..(vertex_index + 1) * n_bones];
+            for (bone_index, (head, tail)) in segments.iter().enumerate() {
+                let distance = point_segment_distance(*point, *head, *tail);
+                row[bone_index] = 1.0 / (distance + epsilon).powf(self.falloff_exponent);
+            }
+            let sum: f32 = row.iter().sum();
+            if sum > 0.0 && sum.is_finite() {
+                for value in row.iter_mut() {
+                    *value /= sum;
+                }
+            }
+        }
+
+        // Neighbor smoothing over the mesh adjacency; vertices without
+        // adjacency (loose vertices) keep their direct weights.
+        let adjacency = build_adjacency(mesh, n);
+        let mut next = dense.clone();
+        let mut accumulator = vec![0.0_f32; n_bones];
+        for _ in 0..self.smoothing_passes {
+            for vertex_index in 0..n {
+                let neighbors = &adjacency[vertex_index];
+                if neighbors.is_empty() {
+                    continue;
+                }
+                accumulator.fill(0.0);
+                for &neighbor in neighbors {
+                    let neighbor = neighbor as usize;
+                    let row = &dense[neighbor * n_bones..(neighbor + 1) * n_bones];
+                    for (slot, value) in row.iter().enumerate() {
+                        accumulator[slot] += value;
+                    }
+                }
+                let scale = self.smoothing_lambda / neighbors.len() as f32;
+                let row = &mut next[vertex_index * n_bones..(vertex_index + 1) * n_bones];
+                for (slot, value) in row.iter_mut().enumerate() {
+                    *value = (1.0 - self.smoothing_lambda) * *value + accumulator[slot] * scale;
+                }
+            }
+            std::mem::swap(&mut dense, &mut next);
+        }
+
+        // Pack: normalize, keep the top `keep` influences, renormalize.
+        let mut per_vertex = Vec::with_capacity(n);
+        let mut order: Vec<usize> = (0..n_bones).collect();
+        for vertex_index in 0..n {
+            let row = &mut dense[vertex_index * n_bones..(vertex_index + 1) * n_bones];
+            let sum: f32 = row.iter().sum();
+            if !(sum > 0.0 && sum.is_finite()) {
+                return Err(format!("vertex {vertex_index} has degenerate weights (sum {sum})"));
+            }
+            for value in row.iter_mut() {
+                *value /= sum;
+            }
+            order.clear();
+            order.extend(0..n_bones);
+            order.sort_by(|&a, &b| row[b].total_cmp(&row[a]));
+
+            let mut influences = [Influence::NONE; 4];
+            let mut kept = 0_usize;
+            let mut kept_sum = 0.0_f32;
+            for &bone_index in order.iter().take(keep) {
+                let weight = row[bone_index];
+                if weight <= 1e-9 {
+                    break;
+                }
+                influences[kept] = Influence { bone: bone_index as u16, weight };
+                kept_sum += weight;
+                kept += 1;
+            }
+            if kept == 0 {
+                return Err(format!("vertex {vertex_index} ended with zero influences"));
+            }
+            for influence in influences.iter_mut().take(kept) {
+                influence.weight /= kept_sum;
+            }
+            per_vertex.push(influences);
+        }
+
+        Ok(SkinWeights {
+            solver: self.name().to_string(),
+            palette: deform_bones.iter().map(|bone| bone.name.clone()).collect(),
+            per_vertex,
+        })
+    }
+}
+
+fn point_segment_distance(point: Vec3, head: Vec3, tail: Vec3) -> f32 {
+    let segment = tail - head;
+    let length_squared = segment.length_squared();
+    if length_squared <= 1e-12 {
+        return point.distance(head);
+    }
+    let t = ((point - head).dot(segment) / length_squared).clamp(0.0, 1.0);
+    (head + segment * t).distance(point)
+}
+
+fn build_adjacency(mesh: &BodyMesh, vertex_count: usize) -> Vec<Vec<u32>> {
+    let mut adjacency = vec![Vec::new(); vertex_count];
+    for [a, b, c] in &mesh.triangles {
+        let edges = [(*a, *b), (*b, *c), (*c, *a)];
+        for (u, v) in edges {
+            if !adjacency[u as usize].contains(&v) {
+                adjacency[u as usize].push(v);
+            }
+            if !adjacency[v as usize].contains(&u) {
+                adjacency[v as usize].push(u);
+            }
+        }
+    }
+    adjacency
+}
+
+/// Influence-count histogram (index 1..=4) and dominant-bone vertex counts,
+/// sorted by descending count. Mirrors the statistics kept for the Blender
+/// auto-weight reference so the two can be compared side by side.
+pub fn weight_statistics(weights: &SkinWeights) -> (Vec<usize>, Vec<(String, usize)>) {
+    let mut histogram = vec![0_usize; 5];
+    let mut dominant: HashMap<usize, usize> = HashMap::new();
+    for influences in &weights.per_vertex {
+        let count = influences.iter().filter(|influence| influence.weight > 1e-6).count();
+        histogram[count.min(4)] += 1;
+        if let Some(first) = influences.first() {
+            if first.weight > 1e-6 {
+                *dominant.entry(first.bone as usize).or_default() += 1;
+            }
+        }
+    }
+    let mut ranked: Vec<(String, usize)> = dominant
+        .into_iter()
+        .map(|(bone_index, count)| (weights.palette[bone_index].clone(), count))
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    (histogram, ranked)
+}
+
+/// Fraction of region vertices whose dominant bone must be in the expected
+/// set for the region check to pass. Region checks are pipeline-correctness
+/// verification (weights drive the right chains), not a deformation-quality
+/// threshold.
+const REGION_PASS_FRACTION: f32 = 0.9;
+
+struct RegionSpec {
+    check_label: &'static str,
+    expected: Vec<&'static str>,
+    test: fn(Vec3) -> bool,
+}
+
+/// 本侧 15 根指骨的名字（`_l` 或 `_r`）。手臂区域必须把它们算进期望集：
+/// 手掌与手指都在 `|x| > 1.25` 这个盒子里，指骨合法主导自己的指节。
+fn finger_names(left: bool) -> Vec<&'static str> {
+    let suffix = if left { "_l" } else { "_r" };
+    crate::skeleton::finger_bone_segments()
+        .into_iter()
+        .filter(|(name, _, _)| name.ends_with(suffix))
+        .map(|(name, _, _)| name)
+        .collect()
+}
+
+/// Body regions with the bone chains that are allowed to dominate them.
+/// Region bounds mirror the Blender probe script regions (same SHA world
+/// coordinates for this asset) so later pose probes can reuse them.
+fn region_specs() -> Vec<RegionSpec> {
+    let mut left_arm = vec![
+        BoneName::UpperArmL.as_str(),
+        BoneName::ForearmL.as_str(),
+        BoneName::HandL.as_str(),
+        BoneName::ClavicleL.as_str(),
+        BoneName::Chest.as_str(),
+    ];
+    left_arm.extend(finger_names(true));
+    let mut right_arm = vec![
+        BoneName::UpperArmR.as_str(),
+        BoneName::ForearmR.as_str(),
+        BoneName::HandR.as_str(),
+        BoneName::ClavicleR.as_str(),
+        BoneName::Chest.as_str(),
+    ];
+    right_arm.extend(finger_names(false));
+    vec![
+        RegionSpec {
+            check_label: "region dominance: head",
+            expected: vec![
+                BoneName::Head.as_str(),
+                BoneName::Jaw.as_str(),
+                BoneName::Neck.as_str(),
+            ],
+            test: |p| p.z > 5.5 && p.x.abs() < 0.35,
+        },
+        RegionSpec {
+            check_label: "region dominance: torso",
+            expected: vec![
+                BoneName::Spine01.as_str(),
+                BoneName::Spine02.as_str(),
+                BoneName::Chest.as_str(),
+                BoneName::Pelvis.as_str(),
+                BoneName::Neck.as_str(),
+                BoneName::ClavicleL.as_str(),
+                BoneName::ClavicleR.as_str(),
+                BoneName::ThighL.as_str(),
+                BoneName::ThighR.as_str(),
+            ],
+            test: |p| p.x.abs() < 0.3 && 3.6 < p.z && p.z < 4.9,
+        },
+        RegionSpec {
+            check_label: "region dominance: left arm",
+            expected: left_arm,
+            test: |p| p.x > 1.25 && 4.85 < p.z && p.z < 5.35,
+        },
+        RegionSpec {
+            check_label: "region dominance: right arm",
+            expected: right_arm,
+            test: |p| p.x < -1.25 && 4.85 < p.z && p.z < 5.35,
+        },
+        RegionSpec {
+            check_label: "region dominance: left leg",
+            expected: vec![
+                BoneName::ThighL.as_str(),
+                BoneName::ShinL.as_str(),
+                BoneName::FootL.as_str(),
+                BoneName::Pelvis.as_str(),
+            ],
+            test: |p| 0.1 < p.x && p.x < 0.7 && 0.4 < p.z && p.z < 2.3,
+        },
+        RegionSpec {
+            check_label: "region dominance: right leg",
+            expected: vec![
+                BoneName::ThighR.as_str(),
+                BoneName::ShinR.as_str(),
+                BoneName::FootR.as_str(),
+                BoneName::Pelvis.as_str(),
+            ],
+            test: |p| -0.7 < p.x && p.x < -0.1 && 0.4 < p.z && p.z < 2.3,
+        },
+    ]
+}
+
+/// Structure checks required by the P1-2 slice: valid palette, coverage,
+/// normalization, influence limits, finite values, plus region dominance as
+/// the "weights actually drive the mesh" pipeline check.
+pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSkeleton) -> StructureReport {
+    let mut checks = Vec::new();
+
+    // 1. Palette is exactly the deform bone set of the skeleton.
+    let mut expected: Vec<&str> =
+        skeleton.bones.iter().filter(|bone| bone.deform).map(|bone| bone.name.as_str()).collect();
+    expected.sort_unstable();
+    let mut actual: Vec<&str> = weights.palette.iter().map(String::as_str).collect();
+    actual.sort_unstable();
+    let control_leak = actual
+        .iter()
+        .any(|name| BoneName::parse(name).is_some_and(BoneName::is_control));
+    checks.push(StructureCheck {
+        label: "palette is the deform bone set",
+        passed: expected == actual && !control_leak,
+        detail: format!("{} palette bones, {} deform bones in skeleton", actual.len(), expected.len()),
+        errors: if expected == actual && !control_leak {
+            Vec::new()
+        } else {
+            let mut errors = vec![format!(
+                "expected [{}], found [{}]",
+                expected.join(","),
+                actual.join(",")
+            )];
+            if control_leak {
+                errors.push("control bones (root/eye) leaked into the weight palette".to_string());
+            }
+            errors
+        },
+    });
+
+    // 2./3./4./5. Per-vertex validity: coverage, normalization, influence
+    //    count, ordering, references, finite non-negative values.
+    let mut coverage_errors = Vec::new();
+    let mut normalization_errors = Vec::new();
+    let mut reference_errors = Vec::new();
+    let mut value_errors = Vec::new();
+    let mut influence_overflow = 0_usize;
+    let palette_len = weights.palette.len();
+    if weights.per_vertex.len() != mesh.positions.len() {
+        coverage_errors.push(format!(
+            "weight rows {} != mesh vertices {}",
+            weights.per_vertex.len(),
+            mesh.positions.len()
+        ));
+    }
+    for (vertex_index, influences) in weights.per_vertex.iter().enumerate() {
+        let live: Vec<&Influence> = influences.iter().filter(|influence| influence.weight > 1e-6).collect();
+        if live.is_empty() {
+            coverage_errors.push(format!("vertex {vertex_index} has no influence"));
+        }
+        if live.len() > 4 {
+            influence_overflow += 1;
+        }
+        let sum: f32 = influences.iter().map(|influence| influence.weight).sum();
+        if (sum - 1.0).abs() > 1e-4 {
+            normalization_errors.push(format!("vertex {vertex_index} weight sum {sum:.6}"));
+        }
+        for pair in influences.windows(2) {
+            if pair[0].weight < pair[1].weight {
+                reference_errors.push(format!("vertex {vertex_index} influences not sorted descending"));
+                break;
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for influence in &live {
+            if influence.bone as usize >= palette_len {
+                reference_errors.push(format!(
+                    "vertex {vertex_index} references bone index {} >= palette {palette_len}",
+                    influence.bone
+                ));
+                break;
+            }
+            if !seen.insert(influence.bone) {
+                reference_errors.push(format!("vertex {vertex_index} has duplicate bone {}", influence.bone));
+                break;
+            }
+        }
+        for influence in influences {
+            if !influence.weight.is_finite() || influence.weight < 0.0 {
+                value_errors.push(format!(
+                    "vertex {vertex_index} bone {} weight {}",
+                    influence.bone, influence.weight
+                ));
+            }
+        }
+        if coverage_errors.len() > 8 || normalization_errors.len() > 8 {
+            break;
+        }
+    }
+    checks.push(StructureCheck {
+        label: "every vertex weighted (no unassigned)",
+        passed: coverage_errors.is_empty(),
+        detail: format!("{} vertices", weights.per_vertex.len()),
+        errors: coverage_errors,
+    });
+    checks.push(StructureCheck {
+        label: "weights normalized (sum = 1)",
+        passed: normalization_errors.is_empty(),
+        detail: "tolerance 1e-4".to_string(),
+        errors: normalization_errors,
+    });
+    checks.push(StructureCheck {
+        label: "at most 4 influences per vertex",
+        passed: influence_overflow == 0,
+        detail: format!("{influence_overflow} vertices exceed 4 live influences"),
+        errors: Vec::new(),
+    });
+    checks.push(StructureCheck {
+        label: "bone references valid & sorted",
+        passed: reference_errors.is_empty(),
+        detail: "indices < palette length, unique, descending".to_string(),
+        errors: reference_errors,
+    });
+    checks.push(StructureCheck {
+        label: "weights finite & non-negative",
+        passed: value_errors.is_empty(),
+        detail: "no NaN/inf/negative values".to_string(),
+        errors: value_errors,
+    });
+
+    // 6. No orphan palette bones: every palette bone must be referenced by at
+    //    least one vertex, otherwise it is dead weight in the bind.
+    let (_, ranked) = weight_statistics(weights);
+    let used: std::collections::HashSet<&str> = ranked.iter().map(|(name, _)| name.as_str()).collect();
+    let orphans: Vec<&str> = expected.iter().copied().filter(|name| !used.contains(name)).collect();
+    checks.push(StructureCheck {
+        label: "no orphan palette bones",
+        passed: orphans.is_empty(),
+        detail: format!("{}/{} palette bones referenced", used.len(), expected.len()),
+        errors: orphans.iter().map(|name| format!("bone {name} influences no vertex")).collect(),
+    });
+
+    // 7. Region dominance: weights drive the right chains.
+    for region in region_specs() {
+        let expected_set: std::collections::HashSet<&str> = region.expected.iter().copied().collect();
+        let indices: Vec<usize> = mesh
+            .positions
+            .iter()
+            .enumerate()
+            .filter(|(_, point)| (region.test)(**point))
+            .map(|(index, _)| index)
+            .collect();
+        if indices.is_empty() {
+            checks.push(StructureCheck {
+                label: region.check_label,
+                passed: false,
+                detail: "region matched no vertices".to_string(),
+                errors: vec!["region predicate matched nothing — check region bounds".to_string()],
+            });
+            continue;
+        }
+        let mut in_set = 0_usize;
+        let mut leaks: HashMap<&str, usize> = HashMap::new();
+        for &index in &indices {
+            let dominant = &weights.per_vertex[index][0];
+            let name = weights.palette.get(dominant.bone as usize).map(String::as_str).unwrap_or("?");
+            if dominant.weight > 1e-6 && expected_set.contains(name) {
+                in_set += 1;
+            } else if dominant.weight > 1e-6 {
+                *leaks.entry(name).or_default() += 1;
+            }
+        }
+        let fraction = in_set as f32 / indices.len() as f32;
+        let mut leak_ranked: Vec<(String, usize)> =
+            leaks.into_iter().map(|(name, count)| (name.to_string(), count)).collect();
+        leak_ranked.sort_by(|a, b| b.1.cmp(&a.1));
+        let leak_text = if leak_ranked.is_empty() {
+            "none".to_string()
+        } else {
+            leak_ranked
+                .iter()
+                .take(3)
+                .map(|(name, count)| format!("{name} {:.1}%", *count as f32 * 100.0 / indices.len() as f32))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        checks.push(StructureCheck {
+            label: region.check_label,
+            passed: fraction >= REGION_PASS_FRACTION,
+            detail: format!(
+                "{} verts, {:.1}% dominant in set; leaks: {}",
+                indices.len(),
+                fraction * 100.0,
+                leak_text
+            ),
+            errors: Vec::new(),
+        });
+    }
+
+    // 8. P2-6: skin next to each brow segment must carry that brow's weight.
+    //    Otherwise brow_down moves the eyebrow strips like stickers.
+    let brow_indices: std::collections::HashSet<u16> = weights
+        .palette
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| matches!(name.as_str(), "brow_l" | "brow_r"))
+        .map(|(index, _)| index as u16)
+        .collect();
+    let brow_segments: Vec<(Vec3, Vec3)> = skeleton
+        .bones
+        .iter()
+        .filter(|bone| matches!(bone.name.as_str(), "brow_l" | "brow_r"))
+        .map(|bone| (bone.head, bone.tail))
+        .collect();
+    let mut near_brow = 0_usize;
+    let mut following = 0_usize;
+    for (index, point) in mesh.positions.iter().enumerate() {
+        let near = brow_segments.iter().any(|(head, tail)| {
+            let axis = *tail - *head;
+            let length_sq = axis.length_squared();
+            if length_sq < 1e-10 {
+                return false;
+            }
+            let t = ((*point - *head).dot(axis) / length_sq).clamp(0.0, 1.0);
+            point.distance(*head + axis * t) <= 0.06
+        });
+        if !near {
+            continue;
+        }
+        near_brow += 1;
+        if weights.per_vertex[index]
+            .iter()
+            .any(|influence| influence.weight > 1e-4 && brow_indices.contains(&influence.bone))
+        {
+            following += 1;
+        }
+    }
+    let brow_fraction = if near_brow == 0 {
+        0.0
+    } else {
+        following as f32 / near_brow as f32
+    };
+    checks.push(StructureCheck {
+        label: "brow skin follows brow bones",
+        passed: near_brow >= 20 && brow_fraction >= 0.6,
+        detail: format!(
+            "{following}/{near_brow} head-shell verts near brow carry a brow weight"
+        ),
+        errors: if near_brow >= 20 && brow_fraction >= 0.6 {
+            Vec::new()
+        } else {
+            vec!["brow weight band is missing or too narrow".to_string()]
+        },
+    });
+
+    StructureReport { checks }
+}
+
+/// Short inspector-panel summary lines.
+pub fn weights_summary(weights: &SkinWeights, report: &StructureReport) -> Vec<String> {
+    let (histogram, ranked) = weight_statistics(weights);
+    let mut lines = vec![
+        "SKIN · P1-2 simplified auto weights".to_string(),
+        format!("solver: {}", weights.solver),
+        format!("{} verts · {} bones", weights.per_vertex.len(), weights.palette.len()),
+        format!(
+            "checks: {}/{} pass",
+            report.passed_count(),
+            report.checks.len()
+        ),
+        format!(
+            "influences 1/2/3/4: {}/{}/{}/{}",
+            histogram[1], histogram[2], histogram[3], histogram[4]
+        ),
+    ];
+    if let Some((top_name, top_count)) = ranked.first() {
+        lines.push(format!("dominant: {top_name} {top_count} verts"));
+    }
+    lines.push("body mesh only · quality deferred".to_string());
+    lines
+}
+
+/// Full console/artifact report.
+pub fn format_weights_report(weights: &SkinWeights, report: &StructureReport) -> String {
+    let (histogram, ranked) = weight_statistics(weights);
+    let mut out = String::new();
+    out.push_str(&format!(
+        "=== P1-2 skin weights ({}) — {} vertices, {} palette bones ===\n",
+        weights.solver,
+        weights.per_vertex.len(),
+        weights.palette.len()
+    ));
+    for check in &report.checks {
+        out.push_str(&format!(
+            "[{}] {} — {}\n",
+            if check.passed { "pass" } else { "FAIL" },
+            check.label,
+            check.detail
+        ));
+        for error in &check.errors {
+            out.push_str(&format!("        {error}\n"));
+        }
+    }
+    out.push_str(&format!(
+        "influence count histogram: 1={}, 2={}, 3={}, 4={}\n",
+        histogram[1], histogram[2], histogram[3], histogram[4]
+    ));
+    out.push_str("dominant bone distribution:\n");
+    for (name, count) in &ranked {
+        out.push_str(&format!(
+            "    {:<12} {:>6} ({:.1}%)\n",
+            name,
+            count,
+            *count as f32 * 100.0 / weights.per_vertex.len() as f32
+        ));
+    }
+    out.push_str("=== note: simplified weights; joint deformation quality is a deferred warning, not a pass ===\n");
+    out
+}

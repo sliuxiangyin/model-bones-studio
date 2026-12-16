@@ -1,0 +1,497 @@
+//! WGPU backend: device, pipeline, buffers, texture array and the readback
+//! render pass. Consumes a loaded GLB and produces 8-bit frames: RGBA for the
+//! headless snapshots (`render_raw`) and BGRA for the interactive viewport
+//! (`render_interactive`, whose FXAA pass swizzles for GPUI's RenderImage).
+
+use std::path::Path;
+use std::sync::{Arc, mpsc};
+use std::time::Instant;
+
+use anyhow::{Context as _, Result, anyhow};
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
+
+use crate::config::{BoneName, HEIGHT, JOINT_COUNT, WIDTH};
+use model_core::face::morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};use crate::landmarks::LandmarkCandidate;
+use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, TEXTURE_SIZE, Vertex, load_glb, load_textures};
+use crate::pose::{PoseState, RigBind, compute_joint_matrices};
+use crate::camera::{CameraState, compute_view_projection_aspect};
+use crate::overlay::{bone_overlay_colors, landmark_anchor_bone, landmark_overlay_color, occluded_color};
+use crate::skeleton::DraftSkeleton;
+use crate::skinning::{BodyMesh, SkinWeights};
+
+/// One raw frame straight out of the GPU: colour bytes, depth samples and
+/// the exact camera matrix that produced them, so a consumer can back-project
+/// screen pixels into the same 3D space the mesh lives in. Used by headless
+/// face snapshots; the interactive path uses `InteractiveFrame`.
+pub struct RawFrame {
+    pub color: Vec<u8>,
+    pub depth: Vec<f32>,
+    pub view_projection: Mat4,
+}
+
+/// Interactive frame: colour (already BGRA for GPUI) is always needed for
+/// display in the readback path; component picking never travels as a full
+/// mask, only as the ids sampled at the requested pixels.
+pub struct InteractiveFrame {
+    pub color: Vec<u8>,
+    /// Component ids sampled at the pixels the UI asked for, in request
+    /// order. `None` when this frame carried no pick request.
+    pub pick_ids: Option<Vec<u32>>,
+    pub elapsed_ms: f32,
+}
+
+/// A component-id answer for one pick request, tagged with the sequence of
+/// the request it belongs to so the UI can drop stale answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickAnswer {
+    pub sequence: u64,
+    pub part_ids: Vec<u32>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct FxaaParams {
+    data: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct OutlineParams {
+    data: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct OverlayParams {
+    viewport: [f32; 4],
+}
+
+/// One instanced quad for a bone segment (shape 0) or landmark dot (shape 1).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct OverlayInstance {
+    p0: [f32; 2],
+    p1: [f32; 2],
+    color: [f32; 4],
+    occluded_color: [f32; 4],
+    /// x = NDC depth, y = radius in pixels, z = shape, w = unused.
+    meta: [f32; 4],
+}
+
+/// Static source row for the GPU projection pass: SHA-space endpoints and
+/// pre-baked colours. Uploaded once at construction; the pose/camera arrive
+/// through the existing uniform buffers every frame.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct OverlaySource {
+    p0: [f32; 4],
+    p1: [f32; 4],
+    color: [f32; 4],
+    dim: [f32; 4],
+    selected_color: [f32; 4],
+    selected_dim: [f32; 4],
+    /// x = joint index, y = kind (0 line / 1 bone dot / 2 landmark dot),
+    /// z = reference radius in pixels, w = 1 when selection applies.
+    meta: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct OverlayComputeParams {
+    /// selected bone index; u32::MAX means no selection.
+    selected: u32,
+    count: u32,
+    pad: [u32; 2],
+    /// xy = target size, z = radius scale (width / WIDTH).
+    viewport: [f32; 4],
+}
+
+/// Upper bound for one frame: 30 bones + 30 head dots + landmark candidates.
+const MAX_OVERLAY_INSTANCES: u64 = 192;
+
+/// How many framebuffer pixels one pick request may sample. Hover and click
+/// each need one; the extra slots keep the path general without growing the
+/// readback past a single cache line.
+pub const MAX_PICK_POINTS: usize = 4;
+
+/// Bytes written by the pick compute pass: one `u32` per query point.
+const PICK_RESULT_BYTES: u64 = MAX_PICK_POINTS as u64 * 4;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PickParams {
+    /// xy = framebuffer pixel, z = 1 when the point is valid.
+    points: [[u32; 4]; MAX_PICK_POINTS],
+}
+
+fn mip_level_count(size: u32) -> u32 {
+    size.trailing_zeros() + 1
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct CameraUniform {
+    view_projection: [[f32; 4]; 4],
+}
+
+/// Joint-matrix palette uploaded every frame: 26 SHA-space matrices.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct JointsUniform {
+    matrices: [[[f32; 4]; 4]; JOINT_COUNT],
+}
+
+/// Per-shape morph weights, uploaded only when they change.
+///
+/// 16 x vec4 = 64 slots, matching `MORPH_WEIGHT_SLOTS`; the shader indexes it
+/// as a flat array so an entry's `w` component can address a shape directly.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct MorphWeightsUniform {
+    weights: [[f32; 4]; MORPH_WEIGHT_SLOTS / 4],
+}
+
+pub struct GpuRenderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    camera_buffer: wgpu::Buffer,
+    camera_group: wgpu::BindGroup,
+    vertex_buffer: wgpu::Buffer,
+    index_buffer: wgpu::Buffer,
+    index_count: u32,
+    /// Headless path: one pass writes colour + part id at sample count 1.
+    pipeline: wgpu::RenderPipeline,
+    /// Interactive path: 4x colour resolve and single-sample part mask.
+    pipeline_msaa: wgpu::RenderPipeline,
+    pipeline_part: wgpu::RenderPipeline,
+    /// Final single-sample target read back for display. The mesh/overlay/
+    /// outline passes render into `scene`; FXAA resolves into `output`.
+    output: wgpu::Texture,
+    scene: wgpu::Texture,
+    depth: wgpu::Texture,
+    /// P3 MSAA: mesh colour is rendered at 4x into `scene_msaa` / `depth_msaa`
+    /// and resolved into `scene`. The integer part mask stays single-sample in
+    /// its own pass, so picking and outlines keep exact per-pixel ids.
+    scene_msaa: wgpu::Texture,
+    depth_msaa: wgpu::Texture,
+    /// R32Uint attachment holding the component id of each fragment. Written
+    /// by the single-sample companion pass in the interactive path.
+    part_texture: wgpu::Texture,
+    readback: wgpu::Buffer,
+    depth_readback: wgpu::Buffer,
+    row_bytes: u32,
+    /// GPU point pick: samples `part_texture` at a few pixels and returns one
+    /// component id each, so hover/click never read the whole mask back.
+    pick_pipeline: wgpu::ComputePipeline,
+    pick_group: wgpu::BindGroup,
+    pick_params_buffer: wgpu::Buffer,
+    pick_result_buffer: wgpu::Buffer,
+    pick_readback: wgpu::Buffer,
+    pub(crate) center: Vec3,
+    pub(crate) radius: f32,
+    pub(crate) landmarks: Vec<LandmarkCandidate>,
+    pub(crate) skeleton: Arc<DraftSkeleton>,
+    pub(crate) body_mesh: Arc<BodyMesh>,
+    pub(crate) weights: Arc<SkinWeights>,
+    /// Bind data (B/L matrices) for joint evaluation.
+    rig_bind: RigBind,
+    joints_buffer: wgpu::Buffer,
+    joints_group: wgpu::BindGroup,
+    /// Kept alive: the texture view/sampler are referenced by `texture_group`,
+    /// but the owning texture must outlive the bind group.
+    _texture_array: wgpu::Texture,
+    texture_group: wgpu::BindGroup,
+    /// P2-5 S5: ARKit BlendShape CSR table (static) + per-shape weights
+    /// (re-uploaded only when they change). `morph_runtime` is `None` when the
+    /// model has no morph sidecar; the buffers still exist and stay all-zero
+    /// so the shader needs no optional binding.
+    morph_runtime: Option<MorphRuntime>,
+    morph_state: MorphState,
+    /// Kept alive: referenced only by `morph_group`.
+    _morph_offsets_buffer: wgpu::Buffer,
+    _morph_entries_buffer: wgpu::Buffer,
+    morph_weights_buffer: wgpu::Buffer,
+    morph_group: wgpu::BindGroup,
+    cached_morph: Option<MorphState>,
+    // GPU post chain: FXAA resolve, component outline, data overlays.
+    fxaa_pipeline: wgpu::RenderPipeline,
+    // Stage-C swapchain variants: same FXAA, but without the BGRA swizzle
+    // used by the GPUI readback path. Selected by `prepare_surface_format`.
+    surface_fxaa_rgba_pipeline: wgpu::RenderPipeline,
+    surface_fxaa_bgra_pipeline: wgpu::RenderPipeline,
+    active_surface_format: Option<wgpu::TextureFormat>,
+    fxaa_group: wgpu::BindGroup,
+    outline_pipeline: wgpu::RenderPipeline,
+    outline_group: wgpu::BindGroup,
+    outline_buffer: wgpu::Buffer,
+    overlay_pipeline: wgpu::RenderPipeline,
+    overlay_params_group: wgpu::BindGroup,
+    overlay_depth_group: wgpu::BindGroup,
+    overlay_buffer: wgpu::Buffer,
+    /// Screen-space view gizmo (six axes × line+dot). Written on camera change
+    /// and drawn in the same overlay pass, after the skeleton instances. It is
+    /// separate from `overlay_buffer` so it never collides with the compute
+    /// projection or its regression readback.
+    gizmo_buffer: wgpu::Buffer,
+    /// P2: static source table + compute pass that projects endpoints into
+    /// `overlay_buffer`. The vertex shader reads the GPU-written instances
+    /// directly; no CPU-side projection or per-frame instance upload remains.
+    /// Kept alive for the source bind group; projection now reads it on GPU.
+    _overlay_source_buffer: wgpu::Buffer,
+    overlay_compute_pipeline: wgpu::ComputePipeline,
+    overlay_compute_group: wgpu::BindGroup,
+    overlay_compute_params_buffer: wgpu::Buffer,
+    overlay_compute_params_group: wgpu::BindGroup,
+    /// Fixed number of baked source entries: two per bone plus one per
+    /// landmark. Invalid projections collapse to degenerate quads on the GPU.
+    overlay_instance_count: u32,
+    /// P1 frame caches: nothing is recomputed or re-uploaded unless the pose,
+    /// camera or selection actually changed since the previous frame.
+    cached_pose: Option<PoseState>,
+    cached_camera: Option<CameraState>,
+    cached_selected_bone: Option<Option<usize>>,
+    cached_selected_part: Option<Option<u32>>,
+    pub adapter_name: String,
+    /// Kept so a wgpu surface can be created on this same instance/adapter/device
+    /// trio for the stage-C child window (a surface must share the device).
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    /// Every index of the file, kept so the draw set can be filtered without
+    /// re-uploading vertices.
+    all_indices: Vec<u32>,
+    /// Inventory of the primitives in the file.
+    parts: Vec<MeshPart>,
+    /// Named components indexed by component id (index 0 = background).
+    components: Vec<Component>,
+    /// Framebuffer size of this renderer.
+    width: u32,
+    height: u32,
+}
+
+impl GpuRenderer {
+    pub async fn new(model_path: &Path) -> Result<Self> {
+        Self::new_with_size(model_path, WIDTH, HEIGHT).await
+    }
+
+    /// Handles a GUI-hosted surface can use without moving the renderer off
+    /// its render thread. Surface creation/configuration stays on the thread
+    /// that owns the HWND; only the acquired `SurfaceTexture` crosses over.
+    pub fn context(&self) -> GpuContext {
+        GpuContext {
+            instance: self.instance.clone(),
+            adapter: self.adapter.clone(),
+            device: self.device.clone(),
+        }
+    }
+
+}
+
+mod draw;
+mod init;
+mod raw;
+mod surface;
+
+pub use surface::{GpuContext, SurfaceHost};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Read back the GPU-written overlay instances for regression checks.
+    fn read_overlay_instances(renderer: &GpuRenderer) -> Vec<OverlayInstance> {
+        let size = std::mem::size_of::<OverlayInstance>() as u64 * MAX_OVERLAY_INSTANCES;
+        let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test-overlay-instances-readback"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("test-overlay-readback-encoder"),
+        });
+        encoder.copy_buffer_to_buffer(&renderer.overlay_buffer, 0, &staging, 0, size);
+        renderer.queue.submit([encoder.finish()]);
+        let slice = staging.slice(..);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
+        renderer.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll must succeed");
+        rx.recv().expect("overlay callback must arrive").expect("overlay mapping must succeed");
+        let mapped = slice.get_mapped_range().expect("overlay range must be mapped");
+        let instances = bytemuck::cast_slice::<u8, OverlayInstance>(&mapped[..]).to_vec();
+        drop(mapped);
+        staging.unmap();
+        instances
+    }
+
+    /// P2/P3 regression gate: GPU projection must land exactly where the old
+    /// CPU projection put it, selection colour must still reach the instance,
+    /// and the interactive colour/depth attachments must really be 4x while
+    /// the integer id mask stays single-sample.
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn gpu_overlay_projection_matches_cpu_and_msaa_is_active() {
+        let model_path = crate::runtime::model_path()
+            .expect("model asset must resolve");
+        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
+            .expect("renderer must initialise");
+        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let pose = PoseState::rest(JOINT_COUNT);
+        renderer
+            .render_interactive(camera, &pose, None, None, None, None)
+            .expect("interactive frame must render");
+
+        assert_eq!(renderer.scene_msaa.sample_count(), 4, "interactive colour must be real 4x MSAA");
+        assert_eq!(renderer.depth_msaa.sample_count(), 4, "MSAA depth must share the 4x sample count");
+        assert_eq!(renderer.scene.sample_count(), 1, "resolved scene stays single-sample for FXAA");
+        assert_eq!(renderer.part_texture.sample_count(), 1, "integer part ids must not be multisampled");
+
+        let chest = renderer
+            .skeleton
+            .bones
+            .iter()
+            .position(|bone| bone.name == BoneName::Chest.as_str())
+            .expect("the draft skeleton must contain the chest bone");
+        let instances = read_overlay_instances(&renderer);
+        let line = instances[chest * 2];
+        assert_eq!(line.meta[2], 0.0, "the first baked entry per bone is the segment");
+
+        let view_projection = compute_view_projection_aspect(
+            camera, renderer.center, renderer.radius, renderer.width as f32 / renderer.height as f32,
+        );
+        let joints = compute_joint_matrices(&renderer.rig_bind, &pose);
+        let joint = joints[chest];
+        let bone = &renderer.skeleton.bones[chest];
+        let head = joint.transform_point3(bone.head);
+        let tail = joint.transform_point3(bone.tail);
+        let expected_head = crate::camera::project_to_ndc(Vec3::new(head.x, head.z, -head.y), view_projection)
+            .expect("chest head must be on screen");
+        let expected_tail = crate::camera::project_to_ndc(Vec3::new(tail.x, tail.z, -tail.y), view_projection)
+            .expect("chest tail must be on screen");
+        for (actual, expected, label) in [(line.p0, expected_head, "head"), (line.p1, expected_tail, "tail")] {
+            assert!((actual[0] - expected.0).abs() < 1e-4, "{label} x must match CPU projection");
+            assert!((actual[1] - expected.1).abs() < 1e-4, "{label} y must match CPU projection");
+            assert!((line.meta[0] - expected.2).abs() < 1e-4, "depth must match CPU projection");
+        }
+
+        // Selecting the bone must recolour its GPU-written instances even
+        // when nothing about the pose/camera changed.
+        let plain = instances[chest * 2].color;
+        renderer
+            .render_interactive(camera, &pose, Some(chest), None, None, None)
+            .expect("selection frame must render");
+        let selected = read_overlay_instances(&renderer)[chest * 2].color;
+        assert_ne!(plain, selected, "selection must reach the projected instance");
+    }
+
+    /// GPU smoke test for the point-pick compute pass: every id it samples
+    /// must equal what a full-mask readback holds at the same pixel. This is
+    /// the regression gate that keeps hover/click selection identical to the
+    /// pre-optimisation full-mask path.
+    ///
+    /// Needs a real adapter and a reachable model, so it is ignored by
+    /// default; run it with
+    /// `MODEL_BONES_STUDIO_ROOT=<workspace root> cargo test -- --ignored`
+    /// (the test binary sits deeper than the app exe, so the executable-relative
+    /// asset search does not reach `assets/` on its own).
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn point_pick_matches_full_mask_readback() {
+        let model_path = crate::runtime::model_path()
+            .expect("model asset must resolve");
+        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
+            .expect("renderer must initialise");
+        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let pose = PoseState::rest(JOINT_COUNT);
+        // Centre of the character, a background corner, and both edges.
+        let points = [(640_u32, 640_u32), (4, 4), (1279, 1279), (640, 200)];
+        let frame = renderer
+            .render_interactive(camera, &pose, None, None, Some(&points), None)
+            .expect("interactive frame must render");
+        let picked = frame.pick_ids.expect("a pick request must be answered");
+        assert_eq!(picked.len(), points.len(), "one id per requested point");
+
+        // Reference: read the whole mask back the old way and compare.
+        let buffer = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test-part-mask-readback"),
+            size: u64::from(renderer.row_bytes) * u64::from(renderer.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("test-mask-encoder") });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &renderer.part_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(renderer.row_bytes), rows_per_image: Some(renderer.height) } },
+            wgpu::Extent3d { width: renderer.width, height: renderer.height, depth_or_array_layers: 1 },
+        );
+        renderer.queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
+        renderer.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll must succeed");
+        rx.recv().expect("mask callback must arrive").expect("mask mapping must succeed");
+        let mapped = slice.get_mapped_range().expect("mask range must be mapped");
+        for (index, (x, y)) in points.iter().enumerate() {
+            let offset = *y as usize * renderer.row_bytes as usize + *x as usize * 4;
+            let expected = u32::from_ne_bytes([
+                mapped[offset],
+                mapped[offset + 1],
+                mapped[offset + 2],
+                mapped[offset + 3],
+            ]);
+            assert_eq!(picked[index], expected, "point {index} ({x},{y}) must match the full mask");
+        }
+    }
+
+    /// GPU smoke test for the P1 frame caches: a frame where nothing changed
+    /// must come out pixel-identical to a freshly computed one, and a camera,
+    /// pose or selection change must still reach the picture.
+    ///
+    /// Ignored by default for the same reason as the pick test above.
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn cached_frame_matches_fresh_frame_and_tracks_changes() {
+        let model_path = crate::runtime::model_path()
+            .expect("model asset must resolve");
+        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
+            .expect("renderer must initialise");
+        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let pose = PoseState::rest(JOINT_COUNT);
+
+        let first = renderer
+            .render_interactive(camera, &pose, None, None, None, None)
+            .expect("first frame must render");
+        let cached = renderer
+            .render_interactive(camera, &pose, None, None, None, None)
+            .expect("cached frame must render");
+        assert!(!first.color.is_empty(), "the readback path must return colour bytes");
+        assert_eq!(first.color, cached.color, "an unchanged frame must be pixel-identical");
+
+        // Pick a bone that is actually on screen: the root segment projects
+        // out of the framed view, so selecting it would not change a pixel.
+        let chest = renderer
+            .skeleton
+            .bones
+            .iter()
+            .position(|bone| bone.name == BoneName::Chest.as_str())
+            .expect("the draft skeleton must contain the chest bone");
+        let selected = renderer
+            .render_interactive(camera, &pose, Some(chest), None, None, None)
+            .expect("selection frame must render");
+        assert_ne!(first.color, selected.color, "a bone selection must recolour the overlay");
+
+        let mut posed = pose.clone();
+        posed.add_axis_delta(chest, 0, 30.0);
+        let reposed = renderer
+            .render_interactive(camera, &posed, None, None, None, None)
+            .expect("posed frame must render");
+        assert_ne!(first.color, reposed.color, "a pose change must reach the picture");
+
+        let orbited = renderer
+            .render_interactive(CameraState { yaw: 0.6, ..camera }, &pose, None, None, None, None)
+            .expect("orbited frame must render");
+        assert_ne!(first.color, orbited.color, "a camera change must reach the picture");
+    }
+}

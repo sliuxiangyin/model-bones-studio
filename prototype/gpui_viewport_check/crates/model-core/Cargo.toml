@@ -1,0 +1,18 @@
+[package]
+name = "model-core"
+version = "0.1.0"
+edition = "2024"
+
+# GPU-free, GUI-free domain layer: GLB loading, SHA skeleton, pose/skinning,
+# face geometry/weights, hand joints and headless pipeline checks. This crate
+# is intentionally free of gpui-kit / wgpu / mediapipe / libloading so the
+# headless verification path never has to link the GUI stack.
+
+[dependencies]
+anyhow = "1.0.105"
+bytemuck = { version = "1.25.0", features = ["derive"] }
+glam = { version = "0.30.9", features = ["bytemuck"] }
+gltf = "1.4.1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

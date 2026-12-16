@@ -1,0 +1,2063 @@
+{
+ "source": "D:/blender/plugins/addons/FaceIt/rigging/rig_data.py (bone_dict_asymmetric)",
+ "plugin_version": "2.3.62",
+ "purpose": "S3 摆骨唯一依据：地标顶点索引/特殊定位器 → 该点驱动哪些骨的 head/tail/all",
+ "semantics": {
+  "head": "该地标点落在这些骨的 head（骨起点）",
+  "tail": "该地标点落在这些骨的 tail（骨终点）",
+  "all": "整根骨跟随该点平移（不区分 head/tail）",
+  "index<100": "对应 facial_landmarks_asymmetric 网格的顶点索引（72 点）",
+  "index>=100": "特殊定位器，不是地标顶点（眼球枢轴/下颌枢轴/鼻/牙/舌/面部根）"
+ },
+ "entry_count": 86,
+ "landmark_indices": 72,
+ "locator_indices": [
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  107,
+  108,
+  109,
+  111,
+  112,
+  113,
+  114,
+  115
+ ],
+ "referenced_bones": 194,
+ "deform_coverage": {
+  "total": 90,
+  "covered": 90,
+  "uncovered": []
+ },
+ "entries": [
+  {
+   "index": 0,
+   "kind": "landmark",
+   "head": [
+    "DEF-chin"
+   ],
+   "tail": [
+    "jaw_master",
+    "DEF-jaw"
+   ],
+   "all": [
+    "chin"
+   ]
+  },
+  {
+   "index": 1,
+   "kind": "landmark",
+   "head": [
+    "DEF-jaw"
+   ],
+   "tail": [],
+   "all": [
+    "jaw"
+   ]
+  },
+  {
+   "index": 2,
+   "kind": "landmark",
+   "head": [
+    "DEF-chin.001"
+   ],
+   "tail": [
+    "DEF-chin"
+   ],
+   "all": [
+    "chin.001"
+   ]
+  },
+  {
+   "index": 3,
+   "kind": "landmark",
+   "head": [],
+   "tail": [
+    "DEF-chin.001"
+   ],
+   "all": [
+    "chin.002"
+   ]
+  },
+  {
+   "index": 4,
+   "kind": "landmark",
+   "head": [
+    "DEF-chin.R"
+   ],
+   "tail": [
+    "DEF-jaw.R.001"
+   ],
+   "all": [
+    "chin.R"
+   ]
+  },
+  {
+   "index": 5,
+   "kind": "landmark",
+   "head": [
+    "DEF-chin.L"
+   ],
+   "tail": [
+    "DEF-jaw.L.001"
+   ],
+   "all": [
+    "chin.L"
+   ]
+  },
+  {
+   "index": 6,
+   "kind": "landmark",
+   "head": [
+    "DEF-lip.B.L",
+    "DEF-lip.B.R"
+   ],
+   "tail": [],
+   "all": [
+    "lip.B"
+   ]
+  },
+  {
+   "index": 7,
+   "kind": "landmark",
+   "head": [
+    "DEF-lip.B.R.001"
+   ],
+   "tail": [
+    "DEF-lip.B.R"
+   ],
+   "all": [
+    "lip.B.R.001"
+   ]
+  },
+  {
+   "index": 8,
+   "kind": "landmark",
+   "head": [
+    "DEF-lip.B.L.001"
+   ],
+   "tail": [
+    "DEF-lip.B.L"
+   ],
+   "all": [
+    "lip.B.L.001"
+   ]
+  },
+  {
+   "index": 9,
+   "kind": "landmark",
+   "head": [
+    "DEF-lip.T.L",
+    "DEF-lip.T.R"
+   ],
+   "tail": [],
+   "all": [
+    "lip.T"
+   ]
+  },
+  {
+   "index": 10,
+   "kind": "landmark",
+   "head": [
+    "DEF-lip.T.R.001"
+   ],
+   "tail": [
+    "DEF-lip.T.R"
+   ],
+   "all": [
+    "lip.T.R.001"
+   ]
+  },
+  {
+   "index": 11,
+   "kind": "landmark",
+   "head": [
+    "DEF-lip.T.L.001"
+   ],
+   "tail": [
+    "DEF-lip.T.L"
+   ],
+   "all": [
+    "lip.T.L.001"
+   ]
+  },
+  {
+   "index": 12,
+   "kind": "landmark",
+   "head": [
+    "DEF-cheek.B.L"
+   ],
+   "tail": [
+    "DEF-chin.L",
+    "DEF-lip.T.L.001",
+    "DEF-lip.B.L.001"
+   ],
+   "all": [
+    "lips.L"
+   ]
+  },
+  {
+   "index": 13,
+   "kind": "landmark",
+   "head": [
+    "DEF-cheek.B.R"
+   ],
+   "tail": [
+    "DEF-chin.R",
+    "DEF-lip.T.R.001",
+    "DEF-lip.B.R.001"
+   ],
+   "all": [
+    "lips.R"
+   ]
+  },
+  {
+   "index": 14,
+   "kind": "landmark",
+   "head": [],
+   "tail": [
+    "DEF-nose.003"
+   ],
+   "all": [
+    "DEF-nose.004",
+    "nose.004",
+    "nose_master"
+   ]
+  },
+  {
+   "index": 15,
+   "kind": "landmark",
+   "head": [
+    "DEF-cheek.B.R.001"
+   ],
+   "tail": [
+    "DEF-cheek.B.R"
+   ],
+   "all": [
+    "cheek.B.R.001"
+   ]
+  },
+  {
+   "index": 16,
+   "kind": "landmark",
+   "head": [
+    "DEF-cheek.B.L.001"
+   ],
+   "tail": [
+    "DEF-cheek.B.L"
+   ],
+   "all": [
+    "cheek.B.L.001"
+   ]
+  },
+  {
+   "index": 17,
+   "kind": "landmark",
+   "head": [
+    "DEF-nose.L.001"
+   ],
+   "tail": [
+    "DEF-nose.L"
+   ],
+   "all": [
+    "nose.L.001"
+   ]
+  },
+  {
+   "index": 18,
+   "kind": "landmark",
+   "head": [
+    "DEF-nose.R.001"
+   ],
+   "tail": [
+    "DEF-nose.R"
+   ],
+   "all": [
+    "nose.R.001"
+   ]
+  },
+  {
+   "index": 19,
+   "kind": "landmark",
+   "head": [
+    "DEF-jaw.L.001"
+   ],
+   "tail": [
+    "DEF-jaw.L"
+   ],
+   "all": [
+    "jaw.L.001"
+   ]
+  },
+  {
+   "index": 20,
+   "kind": "landmark",
+   "head": [
+    "DEF-jaw.R.001"
+   ],
+   "tail": [
+    "DEF-jaw.R"
+   ],
+   "all": [
+    "jaw.R.001"
+   ]
+  },
+  {
+   "index": 21,
+   "kind": "landmark",
+   "head": [
+    "DEF-nose.002"
+   ],
+   "tail": [
+    "DEF-nose.L.001",
+    "DEF-nose.R.001",
+    "DEF-nose.001"
+   ],
+   "all": [
+    "nose.002"
+   ]
+  },
+  {
+   "index": 22,
+   "kind": "landmark",
+   "head": [
+    "DEF-cheek.T.R.001"
+   ],
+   "tail": [
+    "DEF-cheek.T.R"
+   ],
+   "all": [
+    "cheek.T.R.001"
+   ]
+  },
+  {
+   "index": 23,
+   "kind": "landmark",
+   "head": [
+    "DEF-cheek.T.L.001"
+   ],
+   "tail": [
+    "DEF-cheek.T.L"
+   ],
+   "all": [
+    "cheek.T.L.001"
+   ]
+  },
+  {
+   "index": 24,
+   "kind": "landmark",
+   "head": [
+    "DEF-jaw.R"
+   ],
+   "tail": [
+    "DEF-temple.R"
+   ],
+   "all": [
+    "jaw.R"
+   ]
+  },
+  {
+   "index": 25,
+   "kind": "landmark",
+   "head": [
+    "DEF-jaw.L"
+   ],
+   "tail": [
+    "DEF-temple.L"
+   ],
+   "all": [
+    "jaw.L"
+   ]
+  },
+  {
+   "index": 26,
+   "kind": "landmark",
+   "head": [
+    "DEF-nose.L"
+   ],
+   "tail": [
+    "DEF-cheek.T.L.001"
+   ],
+   "all": [
+    "nose.L"
+   ]
+  },
+  {
+   "index": 27,
+   "kind": "landmark",
+   "head": [
+    "DEF-nose.R"
+   ],
+   "tail": [
+    "DEF-cheek.T.R.001"
+   ],
+   "all": [
+    "nose.R"
+   ]
+  },
+  {
+   "index": 28,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.R.001"
+   ],
+   "tail": [
+    "MCH-lid.B.R.001",
+    "DEF-lid.B.R"
+   ],
+   "all": [
+    "lid.B.R.001"
+   ]
+  },
+  {
+   "index": 29,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.L.001"
+   ],
+   "tail": [
+    "MCH-lid.B.L.001",
+    "DEF-lid.B.L"
+   ],
+   "all": [
+    "lid.B.L.001"
+   ]
+  },
+  {
+   "index": 30,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.L.002"
+   ],
+   "tail": [
+    "DEF-lid.B.L.001",
+    "MCH-lid.B.L.002"
+   ],
+   "all": [
+    "lid.B.L.002"
+   ]
+  },
+  {
+   "index": 31,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.R.002"
+   ],
+   "tail": [
+    "DEF-lid.B.R.001",
+    "MCH-lid.B.R.002"
+   ],
+   "all": [
+    "lid.B.R.002"
+   ]
+  },
+  {
+   "index": 32,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.L"
+   ],
+   "tail": [
+    "DEF-lid.T.L.003",
+    "MCH-lid.B.L"
+   ],
+   "all": [
+    "lid.B.L"
+   ]
+  },
+  {
+   "index": 33,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.R"
+   ],
+   "tail": [
+    "DEF-lid.T.R.003",
+    "MCH-lid.B.R"
+   ],
+   "all": [
+    "lid.B.R"
+   ]
+  },
+  {
+   "index": 34,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.L.003"
+   ],
+   "tail": [
+    "DEF-lid.B.L.002",
+    "MCH-lid.B.L.003"
+   ],
+   "all": [
+    "lid.B.L.003"
+   ]
+  },
+  {
+   "index": 35,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.B.R.003"
+   ],
+   "tail": [
+    "DEF-lid.B.R.002",
+    "MCH-lid.B.R.003"
+   ],
+   "all": [
+    "lid.B.R.003"
+   ]
+  },
+  {
+   "index": 36,
+   "kind": "landmark",
+   "head": [
+    "DEF-nose"
+   ],
+   "tail": [
+    "DEF-brow.T.L.003",
+    "DEF-brow.T.R.003"
+   ],
+   "all": [
+    "nose"
+   ]
+  },
+  {
+   "index": 37,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.L.003"
+   ],
+   "tail": [
+    "DEF-lid.T.L.002",
+    "MCH-lid.T.L.003"
+   ],
+   "all": [
+    "lid.T.L.003"
+   ]
+  },
+  {
+   "index": 38,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.R.003"
+   ],
+   "tail": [
+    "DEF-lid.T.R.002",
+    "MCH-lid.T.R.003"
+   ],
+   "all": [
+    "lid.T.R.003"
+   ]
+  },
+  {
+   "index": 39,
+   "kind": "landmark",
+   "head": [],
+   "tail": [
+    "DEF-brow.B.R.003"
+   ],
+   "all": [
+    "brow.B.R.004"
+   ]
+  },
+  {
+   "index": 40,
+   "kind": "landmark",
+   "head": [],
+   "tail": [
+    "DEF-brow.B.L.003"
+   ],
+   "all": [
+    "brow.B.L.004"
+   ]
+  },
+  {
+   "index": 41,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.L"
+   ],
+   "tail": [
+    "DEF-lid.B.L.003",
+    "MCH-lid.T.L"
+   ],
+   "all": [
+    "lid.T.L"
+   ]
+  },
+  {
+   "index": 42,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.R"
+   ],
+   "tail": [
+    "DEF-lid.B.R.003",
+    "MCH-lid.T.R"
+   ],
+   "all": [
+    "lid.T.R"
+   ]
+  },
+  {
+   "index": 43,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.R.002"
+   ],
+   "tail": [
+    "DEF-lid.T.R.001",
+    "MCH-lid.T.R.002"
+   ],
+   "all": [
+    "lid.T.R.002"
+   ]
+  },
+  {
+   "index": 44,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.L.002"
+   ],
+   "tail": [
+    "DEF-lid.T.L.001",
+    "MCH-lid.T.L.002"
+   ],
+   "all": [
+    "lid.T.L.002"
+   ]
+  },
+  {
+   "index": 45,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.L.001"
+   ],
+   "tail": [
+    "DEF-lid.T.L",
+    "MCH-lid.T.L.001"
+   ],
+   "all": [
+    "lid.T.L.001"
+   ]
+  },
+  {
+   "index": 46,
+   "kind": "landmark",
+   "head": [
+    "DEF-lid.T.R.001"
+   ],
+   "tail": [
+    "DEF-lid.T.R",
+    "MCH-lid.T.R.001"
+   ],
+   "all": [
+    "lid.T.R.001"
+   ]
+  },
+  {
+   "index": 47,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.L.003"
+   ],
+   "tail": [
+    "DEF-brow.B.L.002"
+   ],
+   "all": [
+    "brow.B.L.003"
+   ]
+  },
+  {
+   "index": 48,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.R.003"
+   ],
+   "tail": [
+    "DEF-brow.B.R.002"
+   ],
+   "all": [
+    "brow.B.R.003"
+   ]
+  },
+  {
+   "index": 49,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.L",
+    "DEF-cheek.T.L"
+   ],
+   "tail": [
+    "DEF-cheek.B.L.001"
+   ],
+   "all": [
+    "brow.T.L"
+   ]
+  },
+  {
+   "index": 50,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.R",
+    "DEF-cheek.T.R"
+   ],
+   "tail": [
+    "DEF-cheek.B.R.001"
+   ],
+   "all": [
+    "brow.T.R"
+   ]
+  },
+  {
+   "index": 51,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.R"
+   ],
+   "tail": [],
+   "all": [
+    "brow.B.R"
+   ]
+  },
+  {
+   "index": 52,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.L"
+   ],
+   "tail": [],
+   "all": [
+    "brow.B.L"
+   ]
+  },
+  {
+   "index": 53,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.R.002"
+   ],
+   "tail": [
+    "DEF-brow.B.R.001"
+   ],
+   "all": [
+    "brow.B.R.002"
+   ]
+  },
+  {
+   "index": 54,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.L.002"
+   ],
+   "tail": [
+    "DEF-brow.B.L.001"
+   ],
+   "all": [
+    "brow.B.L.002"
+   ]
+  },
+  {
+   "index": 55,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.R.001"
+   ],
+   "tail": [
+    "DEF-brow.B.R"
+   ],
+   "all": [
+    "brow.B.R.001"
+   ]
+  },
+  {
+   "index": 56,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.B.L.001"
+   ],
+   "tail": [
+    "DEF-brow.B.L"
+   ],
+   "all": [
+    "brow.B.L.001"
+   ]
+  },
+  {
+   "index": 57,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.L.003"
+   ],
+   "tail": [
+    "DEF-brow.T.L.002",
+    "DEF-forehead.L"
+   ],
+   "all": [
+    "brow.T.L.003"
+   ]
+  },
+  {
+   "index": 58,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.R.003"
+   ],
+   "tail": [
+    "DEF-brow.T.R.002",
+    "DEF-forehead.R"
+   ],
+   "all": [
+    "brow.T.R.003"
+   ]
+  },
+  {
+   "index": 59,
+   "kind": "landmark",
+   "head": [
+    "DEF_forhead_01.L",
+    "DEF-temple.L"
+   ],
+   "tail": [],
+   "all": []
+  },
+  {
+   "index": 60,
+   "kind": "landmark",
+   "head": [
+    "DEF_forhead_01.R",
+    "DEF-temple.R"
+   ],
+   "tail": [],
+   "all": []
+  },
+  {
+   "index": 61,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.R.001"
+   ],
+   "tail": [
+    "DEF-brow.T.R",
+    "DEF-forehead.R.002"
+   ],
+   "all": [
+    "brow.T.R.001"
+   ]
+  },
+  {
+   "index": 62,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.L.001"
+   ],
+   "tail": [
+    "DEF-brow.T.L",
+    "DEF-forehead.L.002"
+   ],
+   "all": [
+    "brow.T.L.001"
+   ]
+  },
+  {
+   "index": 63,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.L.002"
+   ],
+   "tail": [
+    "DEF-brow.T.L.001",
+    "DEF-forehead.L.001"
+   ],
+   "all": [
+    "brow.T.L.002"
+   ]
+  },
+  {
+   "index": 64,
+   "kind": "landmark",
+   "head": [
+    "DEF-brow.T.R.002"
+   ],
+   "tail": [
+    "DEF-brow.T.R.001",
+    "DEF-forehead.R.001"
+   ],
+   "all": [
+    "brow.T.R.002"
+   ]
+  },
+  {
+   "index": 65,
+   "kind": "landmark",
+   "head": [],
+   "tail": [
+    "DEF_forhead_04.L",
+    "DEF_forhead_04.R"
+   ],
+   "all": []
+  },
+  {
+   "index": 66,
+   "kind": "landmark",
+   "head": [
+    "DEF-forehead.R",
+    "DEF_forhead_04.R"
+   ],
+   "tail": [
+    "DEF_forhead_03.R"
+   ],
+   "all": []
+  },
+  {
+   "index": 67,
+   "kind": "landmark",
+   "head": [
+    "DEF-forehead.L",
+    "DEF_forhead_04.L"
+   ],
+   "tail": [
+    "DEF_forhead_03.L"
+   ],
+   "all": []
+  },
+  {
+   "index": 68,
+   "kind": "landmark",
+   "head": [
+    "DEF_forhead_02.R",
+    "DEF-forehead.R.002"
+   ],
+   "tail": [
+    "DEF_forhead_01.R"
+   ],
+   "all": []
+  },
+  {
+   "index": 69,
+   "kind": "landmark",
+   "head": [
+    "DEF_forhead_02.L",
+    "DEF-forehead.L.002"
+   ],
+   "tail": [
+    "DEF_forhead_01.L"
+   ],
+   "all": []
+  },
+  {
+   "index": 70,
+   "kind": "landmark",
+   "head": [
+    "DEF_forhead_03.R",
+    "DEF-forehead.R.001"
+   ],
+   "tail": [
+    "DEF_forhead_02.R"
+   ],
+   "all": []
+  },
+  {
+   "index": 71,
+   "kind": "landmark",
+   "head": [
+    "DEF_forhead_03.L",
+    "DEF-forehead.L.001"
+   ],
+   "tail": [
+    "DEF_forhead_02.L"
+   ],
+   "all": []
+  },
+  {
+   "index": 101,
+   "kind": "locator",
+   "head": [
+    "MCH-lid.T.L",
+    "MCH-lid.T.L.001",
+    "MCH-lid.T.L.002",
+    "MCH-lid.T.L.003",
+    "MCH-lid.B.L",
+    "MCH-lid.B.L.001",
+    "MCH-lid.B.L.002",
+    "MCH-lid.B.L.003"
+   ],
+   "tail": [],
+   "all": [
+    "master_eye.L",
+    "DEF_eye.L",
+    "MCH-eye.L"
+   ]
+  },
+  {
+   "index": 102,
+   "kind": "locator",
+   "head": [],
+   "tail": [],
+   "all": [
+    "jaw_master",
+    "MCH-mouth_lock",
+    "MCH-jaw_master",
+    "MCH-jaw_master.001",
+    "MCH-jaw_master.002",
+    "MCH-jaw_master.003",
+    "MCH-jaw_master.004"
+   ]
+  },
+  {
+   "index": 103,
+   "kind": "locator",
+   "head": [
+    "DEF-nose.001"
+   ],
+   "tail": [
+    "DEF-nose"
+   ],
+   "all": [
+    "nose.001"
+   ]
+  },
+  {
+   "index": 104,
+   "kind": "locator",
+   "head": [],
+   "tail": [
+    "DEF-nose.004"
+   ],
+   "all": [
+    "nose.005"
+   ]
+  },
+  {
+   "index": 105,
+   "kind": "locator",
+   "head": [
+    "DEF-nose.003"
+   ],
+   "tail": [
+    "DEF-nose.002"
+   ],
+   "all": [
+    "nose.003"
+   ]
+  },
+  {
+   "index": 106,
+   "kind": "locator",
+   "head": [],
+   "tail": [],
+   "all": [
+    "DEF-teeth.T",
+    "teeth.T"
+   ]
+  },
+  {
+   "index": 107,
+   "kind": "locator",
+   "head": [],
+   "tail": [],
+   "all": [
+    "DEF-teeth.B",
+    "teeth.B"
+   ]
+  },
+  {
+   "index": 108,
+   "kind": "locator",
+   "head": [],
+   "tail": [],
+   "all": [
+    "tongue_master",
+    "tongue",
+    "DEF-tongue",
+    "tongue.003",
+    "MCH-tongue.001",
+    "tongue.001",
+    "DEF-tongue.001",
+    "MCH-tongue.002",
+    "tongue.002",
+    "DEF-tongue.002"
+   ]
+  },
+  {
+   "index": 109,
+   "kind": "locator",
+   "head": [],
+   "tail": [],
+   "all": [
+    "DEF-face",
+    "MCH-eyes_parent"
+   ]
+  },
+  {
+   "index": 111,
+   "kind": "locator",
+   "head": [
+    "MCH-lid.T.R",
+    "MCH-lid.T.R.001",
+    "MCH-lid.T.R.002",
+    "MCH-lid.T.R.003",
+    "MCH-lid.B.R",
+    "MCH-lid.B.R.001",
+    "MCH-lid.B.R.002",
+    "MCH-lid.B.R.003"
+   ],
+   "tail": [],
+   "all": [
+    "master_eye.R",
+    "DEF_eye.R",
+    "MCH-eye.R"
+   ]
+  },
+  {
+   "index": 112,
+   "kind": "locator",
+   "head": [
+    "DEF-tongue"
+   ],
+   "tail": [
+    "tongue_master"
+   ],
+   "all": [
+    "tongue"
+   ]
+  },
+  {
+   "index": 113,
+   "kind": "locator",
+   "head": [
+    "DEF-tongue.001",
+    "tongue_master"
+   ],
+   "tail": [
+    "DEF-tongue"
+   ],
+   "all": [
+    "tongue.001"
+   ]
+  },
+  {
+   "index": 114,
+   "kind": "locator",
+   "head": [
+    "DEF-tongue.002",
+    "tongue_master"
+   ],
+   "tail": [
+    "DEF-tongue.001"
+   ],
+   "all": [
+    "tongue.002"
+   ]
+  },
+  {
+   "index": 115,
+   "kind": "locator",
+   "head": [],
+   "tail": [
+    "DEF-tongue.002"
+   ],
+   "all": [
+    "tongue.003"
+   ]
+  }
+ ],
+ "deform_bone_drivers": {
+  "DEF-brow.B.L": [
+   {
+    "index": 52,
+    "field": "head"
+   },
+   {
+    "index": 56,
+    "field": "tail"
+   }
+  ],
+  "DEF-brow.B.L.001": [
+   {
+    "index": 54,
+    "field": "tail"
+   },
+   {
+    "index": 56,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.B.L.002": [
+   {
+    "index": 47,
+    "field": "tail"
+   },
+   {
+    "index": 54,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.B.L.003": [
+   {
+    "index": 40,
+    "field": "tail"
+   },
+   {
+    "index": 47,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.B.R": [
+   {
+    "index": 51,
+    "field": "head"
+   },
+   {
+    "index": 55,
+    "field": "tail"
+   }
+  ],
+  "DEF-brow.B.R.001": [
+   {
+    "index": 53,
+    "field": "tail"
+   },
+   {
+    "index": 55,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.B.R.002": [
+   {
+    "index": 48,
+    "field": "tail"
+   },
+   {
+    "index": 53,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.B.R.003": [
+   {
+    "index": 39,
+    "field": "tail"
+   },
+   {
+    "index": 48,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.T.L": [
+   {
+    "index": 49,
+    "field": "head"
+   },
+   {
+    "index": 62,
+    "field": "tail"
+   }
+  ],
+  "DEF-brow.T.L.001": [
+   {
+    "index": 62,
+    "field": "head"
+   },
+   {
+    "index": 63,
+    "field": "tail"
+   }
+  ],
+  "DEF-brow.T.L.002": [
+   {
+    "index": 57,
+    "field": "tail"
+   },
+   {
+    "index": 63,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.T.L.003": [
+   {
+    "index": 36,
+    "field": "tail"
+   },
+   {
+    "index": 57,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.T.R": [
+   {
+    "index": 50,
+    "field": "head"
+   },
+   {
+    "index": 61,
+    "field": "tail"
+   }
+  ],
+  "DEF-brow.T.R.001": [
+   {
+    "index": 61,
+    "field": "head"
+   },
+   {
+    "index": 64,
+    "field": "tail"
+   }
+  ],
+  "DEF-brow.T.R.002": [
+   {
+    "index": 58,
+    "field": "tail"
+   },
+   {
+    "index": 64,
+    "field": "head"
+   }
+  ],
+  "DEF-brow.T.R.003": [
+   {
+    "index": 36,
+    "field": "tail"
+   },
+   {
+    "index": 58,
+    "field": "head"
+   }
+  ],
+  "DEF-cheek.B.L": [
+   {
+    "index": 12,
+    "field": "head"
+   },
+   {
+    "index": 16,
+    "field": "tail"
+   }
+  ],
+  "DEF-cheek.B.L.001": [
+   {
+    "index": 16,
+    "field": "head"
+   },
+   {
+    "index": 49,
+    "field": "tail"
+   }
+  ],
+  "DEF-cheek.B.R": [
+   {
+    "index": 13,
+    "field": "head"
+   },
+   {
+    "index": 15,
+    "field": "tail"
+   }
+  ],
+  "DEF-cheek.B.R.001": [
+   {
+    "index": 15,
+    "field": "head"
+   },
+   {
+    "index": 50,
+    "field": "tail"
+   }
+  ],
+  "DEF-cheek.T.L": [
+   {
+    "index": 23,
+    "field": "tail"
+   },
+   {
+    "index": 49,
+    "field": "head"
+   }
+  ],
+  "DEF-cheek.T.L.001": [
+   {
+    "index": 23,
+    "field": "head"
+   },
+   {
+    "index": 26,
+    "field": "tail"
+   }
+  ],
+  "DEF-cheek.T.R": [
+   {
+    "index": 22,
+    "field": "tail"
+   },
+   {
+    "index": 50,
+    "field": "head"
+   }
+  ],
+  "DEF-cheek.T.R.001": [
+   {
+    "index": 22,
+    "field": "head"
+   },
+   {
+    "index": 27,
+    "field": "tail"
+   }
+  ],
+  "DEF-chin": [
+   {
+    "index": 0,
+    "field": "head"
+   },
+   {
+    "index": 2,
+    "field": "tail"
+   }
+  ],
+  "DEF-chin.001": [
+   {
+    "index": 2,
+    "field": "head"
+   },
+   {
+    "index": 3,
+    "field": "tail"
+   }
+  ],
+  "DEF-chin.L": [
+   {
+    "index": 5,
+    "field": "head"
+   },
+   {
+    "index": 12,
+    "field": "tail"
+   }
+  ],
+  "DEF-chin.R": [
+   {
+    "index": 4,
+    "field": "head"
+   },
+   {
+    "index": 13,
+    "field": "tail"
+   }
+  ],
+  "DEF-face": [
+   {
+    "index": 109,
+    "field": "all"
+   }
+  ],
+  "DEF-forehead.L": [
+   {
+    "index": 57,
+    "field": "tail"
+   },
+   {
+    "index": 67,
+    "field": "head"
+   }
+  ],
+  "DEF-forehead.L.001": [
+   {
+    "index": 63,
+    "field": "tail"
+   },
+   {
+    "index": 71,
+    "field": "head"
+   }
+  ],
+  "DEF-forehead.L.002": [
+   {
+    "index": 62,
+    "field": "tail"
+   },
+   {
+    "index": 69,
+    "field": "head"
+   }
+  ],
+  "DEF-forehead.R": [
+   {
+    "index": 58,
+    "field": "tail"
+   },
+   {
+    "index": 66,
+    "field": "head"
+   }
+  ],
+  "DEF-forehead.R.001": [
+   {
+    "index": 64,
+    "field": "tail"
+   },
+   {
+    "index": 70,
+    "field": "head"
+   }
+  ],
+  "DEF-forehead.R.002": [
+   {
+    "index": 61,
+    "field": "tail"
+   },
+   {
+    "index": 68,
+    "field": "head"
+   }
+  ],
+  "DEF-jaw": [
+   {
+    "index": 0,
+    "field": "tail"
+   },
+   {
+    "index": 1,
+    "field": "head"
+   }
+  ],
+  "DEF-jaw.L": [
+   {
+    "index": 19,
+    "field": "tail"
+   },
+   {
+    "index": 25,
+    "field": "head"
+   }
+  ],
+  "DEF-jaw.L.001": [
+   {
+    "index": 5,
+    "field": "tail"
+   },
+   {
+    "index": 19,
+    "field": "head"
+   }
+  ],
+  "DEF-jaw.R": [
+   {
+    "index": 20,
+    "field": "tail"
+   },
+   {
+    "index": 24,
+    "field": "head"
+   }
+  ],
+  "DEF-jaw.R.001": [
+   {
+    "index": 4,
+    "field": "tail"
+   },
+   {
+    "index": 20,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.B.L": [
+   {
+    "index": 29,
+    "field": "tail"
+   },
+   {
+    "index": 32,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.B.L.001": [
+   {
+    "index": 29,
+    "field": "head"
+   },
+   {
+    "index": 30,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.B.L.002": [
+   {
+    "index": 30,
+    "field": "head"
+   },
+   {
+    "index": 34,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.B.L.003": [
+   {
+    "index": 34,
+    "field": "head"
+   },
+   {
+    "index": 41,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.B.R": [
+   {
+    "index": 28,
+    "field": "tail"
+   },
+   {
+    "index": 33,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.B.R.001": [
+   {
+    "index": 28,
+    "field": "head"
+   },
+   {
+    "index": 31,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.B.R.002": [
+   {
+    "index": 31,
+    "field": "head"
+   },
+   {
+    "index": 35,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.B.R.003": [
+   {
+    "index": 35,
+    "field": "head"
+   },
+   {
+    "index": 42,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.T.L": [
+   {
+    "index": 41,
+    "field": "head"
+   },
+   {
+    "index": 45,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.T.L.001": [
+   {
+    "index": 44,
+    "field": "tail"
+   },
+   {
+    "index": 45,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.T.L.002": [
+   {
+    "index": 37,
+    "field": "tail"
+   },
+   {
+    "index": 44,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.T.L.003": [
+   {
+    "index": 32,
+    "field": "tail"
+   },
+   {
+    "index": 37,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.T.R": [
+   {
+    "index": 42,
+    "field": "head"
+   },
+   {
+    "index": 46,
+    "field": "tail"
+   }
+  ],
+  "DEF-lid.T.R.001": [
+   {
+    "index": 43,
+    "field": "tail"
+   },
+   {
+    "index": 46,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.T.R.002": [
+   {
+    "index": 38,
+    "field": "tail"
+   },
+   {
+    "index": 43,
+    "field": "head"
+   }
+  ],
+  "DEF-lid.T.R.003": [
+   {
+    "index": 33,
+    "field": "tail"
+   },
+   {
+    "index": 38,
+    "field": "head"
+   }
+  ],
+  "DEF-lip.B.L": [
+   {
+    "index": 6,
+    "field": "head"
+   },
+   {
+    "index": 8,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.B.L.001": [
+   {
+    "index": 8,
+    "field": "head"
+   },
+   {
+    "index": 12,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.B.R": [
+   {
+    "index": 6,
+    "field": "head"
+   },
+   {
+    "index": 7,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.B.R.001": [
+   {
+    "index": 7,
+    "field": "head"
+   },
+   {
+    "index": 13,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.T.L": [
+   {
+    "index": 9,
+    "field": "head"
+   },
+   {
+    "index": 11,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.T.L.001": [
+   {
+    "index": 11,
+    "field": "head"
+   },
+   {
+    "index": 12,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.T.R": [
+   {
+    "index": 9,
+    "field": "head"
+   },
+   {
+    "index": 10,
+    "field": "tail"
+   }
+  ],
+  "DEF-lip.T.R.001": [
+   {
+    "index": 10,
+    "field": "head"
+   },
+   {
+    "index": 13,
+    "field": "tail"
+   }
+  ],
+  "DEF-nose": [
+   {
+    "index": 36,
+    "field": "head"
+   },
+   {
+    "index": 103,
+    "field": "tail"
+   }
+  ],
+  "DEF-nose.001": [
+   {
+    "index": 21,
+    "field": "tail"
+   },
+   {
+    "index": 103,
+    "field": "head"
+   }
+  ],
+  "DEF-nose.002": [
+   {
+    "index": 21,
+    "field": "head"
+   },
+   {
+    "index": 105,
+    "field": "tail"
+   }
+  ],
+  "DEF-nose.003": [
+   {
+    "index": 14,
+    "field": "tail"
+   },
+   {
+    "index": 105,
+    "field": "head"
+   }
+  ],
+  "DEF-nose.004": [
+   {
+    "index": 14,
+    "field": "all"
+   },
+   {
+    "index": 104,
+    "field": "tail"
+   }
+  ],
+  "DEF-nose.L": [
+   {
+    "index": 17,
+    "field": "tail"
+   },
+   {
+    "index": 26,
+    "field": "head"
+   }
+  ],
+  "DEF-nose.L.001": [
+   {
+    "index": 17,
+    "field": "head"
+   },
+   {
+    "index": 21,
+    "field": "tail"
+   }
+  ],
+  "DEF-nose.R": [
+   {
+    "index": 18,
+    "field": "tail"
+   },
+   {
+    "index": 27,
+    "field": "head"
+   }
+  ],
+  "DEF-nose.R.001": [
+   {
+    "index": 18,
+    "field": "head"
+   },
+   {
+    "index": 21,
+    "field": "tail"
+   }
+  ],
+  "DEF-teeth.B": [
+   {
+    "index": 107,
+    "field": "all"
+   }
+  ],
+  "DEF-teeth.T": [
+   {
+    "index": 106,
+    "field": "all"
+   }
+  ],
+  "DEF-temple.L": [
+   {
+    "index": 25,
+    "field": "tail"
+   },
+   {
+    "index": 59,
+    "field": "head"
+   }
+  ],
+  "DEF-temple.R": [
+   {
+    "index": 24,
+    "field": "tail"
+   },
+   {
+    "index": 60,
+    "field": "head"
+   }
+  ],
+  "DEF-tongue": [
+   {
+    "index": 108,
+    "field": "all"
+   },
+   {
+    "index": 112,
+    "field": "head"
+   },
+   {
+    "index": 113,
+    "field": "tail"
+   }
+  ],
+  "DEF-tongue.001": [
+   {
+    "index": 108,
+    "field": "all"
+   },
+   {
+    "index": 113,
+    "field": "head"
+   },
+   {
+    "index": 114,
+    "field": "tail"
+   }
+  ],
+  "DEF-tongue.002": [
+   {
+    "index": 108,
+    "field": "all"
+   },
+   {
+    "index": 114,
+    "field": "head"
+   },
+   {
+    "index": 115,
+    "field": "tail"
+   }
+  ],
+  "DEF_eye.L": [
+   {
+    "index": 101,
+    "field": "all"
+   }
+  ],
+  "DEF_eye.R": [
+   {
+    "index": 111,
+    "field": "all"
+   }
+  ],
+  "DEF_forhead_01.L": [
+   {
+    "index": 59,
+    "field": "head"
+   },
+   {
+    "index": 69,
+    "field": "tail"
+   }
+  ],
+  "DEF_forhead_01.R": [
+   {
+    "index": 60,
+    "field": "head"
+   },
+   {
+    "index": 68,
+    "field": "tail"
+   }
+  ],
+  "DEF_forhead_02.L": [
+   {
+    "index": 69,
+    "field": "head"
+   },
+   {
+    "index": 71,
+    "field": "tail"
+   }
+  ],
+  "DEF_forhead_02.R": [
+   {
+    "index": 68,
+    "field": "head"
+   },
+   {
+    "index": 70,
+    "field": "tail"
+   }
+  ],
+  "DEF_forhead_03.L": [
+   {
+    "index": 67,
+    "field": "tail"
+   },
+   {
+    "index": 71,
+    "field": "head"
+   }
+  ],
+  "DEF_forhead_03.R": [
+   {
+    "index": 66,
+    "field": "tail"
+   },
+   {
+    "index": 70,
+    "field": "head"
+   }
+  ],
+  "DEF_forhead_04.L": [
+   {
+    "index": 65,
+    "field": "tail"
+   },
+   {
+    "index": 67,
+    "field": "head"
+   }
+  ],
+  "DEF_forhead_04.R": [
+   {
+    "index": 65,
+    "field": "tail"
+   },
+   {
+    "index": 66,
+    "field": "head"
+   }
+  ]
+ }
+}

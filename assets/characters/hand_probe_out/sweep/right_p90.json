@@ -1,0 +1,126 @@
+{
+  "width": 640,
+  "height": 640,
+  "center": [
+    -1.8606,
+    5.0897,
+    -0.0288
+  ],
+  "radius": 0.45,
+  "distance": 1.4399999,
+  "yaw": 0.0,
+  "pitch": 1.5707964,
+  "view_projection": [
+    [
+      -2.4142134,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0617499e-7,
+      -1.001001,
+      -1.0
+    ],
+    [
+      0.0,
+      2.4142134,
+      4.4023142e-8,
+      4.397912e-8
+    ],
+    [
+      -4.4918857,
+      0.0695288,
+      6.5317316,
+      6.5297003
+    ]
+  ],
+  "parts": [
+    {
+      "node": "3d人物头部模型",
+      "primitive": 0,
+      "triangles": 31845
+    },
+    {
+      "node": "3d人物头部模型",
+      "primitive": 1,
+      "triangles": 42448
+    },
+    {
+      "node": "上牙齿",
+      "primitive": 0,
+      "triangles": 5196
+    },
+    {
+      "node": "下牙齿",
+      "primitive": 0,
+      "triangles": 5486
+    },
+    {
+      "node": "右-鞋",
+      "primitive": 0,
+      "triangles": 2364
+    },
+    {
+      "node": "右眉毛",
+      "primitive": 0,
+      "triangles": 209
+    },
+    {
+      "node": "右眼",
+      "primitive": 0,
+      "triangles": 784
+    },
+    {
+      "node": "右睫毛",
+      "primitive": 0,
+      "triangles": 2346
+    },
+    {
+      "node": "左-鞋子",
+      "primitive": 0,
+      "triangles": 2376
+    },
+    {
+      "node": "左眉毛",
+      "primitive": 0,
+      "triangles": 209
+    },
+    {
+      "node": "左眼",
+      "primitive": 0,
+      "triangles": 784
+    },
+    {
+      "node": "左睫毛",
+      "primitive": 0,
+      "triangles": 2397
+    },
+    {
+      "node": "舌头",
+      "primitive": 0,
+      "triangles": 1680
+    },
+    {
+      "node": "蓝色长发3d模型",
+      "primitive": 0,
+      "triangles": 52288
+    },
+    {
+      "node": "衣服-主",
+      "primitive": 0,
+      "triangles": 32340
+    },
+    {
+      "node": "衣服-右边袖口",
+      "primitive": 0,
+      "triangles": 4042
+    },
+    {
+      "node": "衣服-左边袖口",
+      "primitive": 0,
+      "triangles": 4057
+    }
+  ]
+}

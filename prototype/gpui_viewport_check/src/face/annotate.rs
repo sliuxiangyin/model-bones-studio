@@ -1,0 +1,312 @@
+//! 面部自动标注（运行时）。
+//!
+//! 用 MediaPipe Face Landmarker 在本工程离屏渲染出的面部图上取 landmark，
+//! 再经深度缓冲回投影进 SHA 空间，产出可直接喂给骨架生成与权重规则的锚点。
+//!
+//! **左右约定是实测出来的，不是假设**：MediaPipe 的 canonical mesh 与输入
+//! 图像左右相反 —— 索引 468-472（官方文档中的"左虹膜"）落在被摄者的**右**眼
+//! （SHA -X）。本模块按实测结果把两组对调，并在每处标注，避免以后有人
+//! "修正"回去。资产本身左右对称，所以这个错误在数值上看不出来，只能靠
+//! landmark 的已知不对称语义发现。
+
+use std::num::NonZeroU32;
+use std::path::Path;
+
+use anyhow::{Context as _, Result, bail};
+use glam::{Vec3, Vec4};
+use mediapipe::{Confidence, FaceLandmarker, Image, ModelSource, NormalizedLandmark, Size};
+
+use crate::face_shot::{FaceFrame, FaceShotOptions, render_face_frame};
+
+/// MediaPipe canonical indices that land on the subject's RIGHT eye (SHA -X).
+const MP_IRIS_RIGHT_EYE: [usize; 5] = [468, 469, 470, 471, 472];
+const MP_RING_RIGHT_EYE: [usize; 16] =
+    [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+const MP_BROW_RIGHT_EYE: [usize; 10] = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
+
+/// MediaPipe canonical indices that land on the subject's LEFT eye (SHA +X).
+const MP_IRIS_LEFT_EYE: [usize; 5] = [473, 474, 475, 476, 477];
+const MP_RING_LEFT_EYE: [usize; 16] = [
+    263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466,
+];
+const MP_BROW_LEFT_EYE: [usize; 10] = [300, 293, 334, 296, 336, 284, 282, 283, 276, 275];
+
+/// Outer lip contour.
+const MP_LIPS: [usize; 20] = [
+    61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185,
+];
+const MP_NOSE_TIP: usize = 4;
+const MP_CHIN: usize = 152;
+
+/// Anchors for one side of the face, in SHA character space.
+#[derive(Debug, Default, Clone)]
+pub struct FaceSide {
+    /// Eyeball pivot: the bounding-box centre of the eyeball mesh. This is
+    /// the geometric truth; the model's iris is only a cross-check.
+    pub eye_pivot: Option<Vec3>,
+    /// Eyelid rim points in MediaPipe's semantic order (outer corner first).
+    pub eye_ring: Vec<Vec3>,
+    /// Brow points.
+    pub brow: Vec<Vec3>,
+    /// Iris centre reported by the model (cross-check only).
+    pub iris_model: Option<Vec3>,
+}
+
+/// Everything the face pipeline needs from one annotated character.
+#[derive(Debug, Default, Clone)]
+pub struct FaceAnchors {
+    /// SHA +X.
+    pub left: FaceSide,
+    /// SHA -X.
+    pub right: FaceSide,
+    pub lips: Vec<Vec3>,
+    pub nose: Option<Vec3>,
+    pub chin: Option<Vec3>,
+    /// Number of landmarks the model produced.
+    pub landmark_count: usize,
+    /// Every landmark indexed by its MediaPipe index (`None` = the pixel had
+    /// no geometry depth). This is the raw input for the FaceIt landmark
+    /// mapping in `model_core::face::faceit`.
+    pub all: Vec<Option<Vec3>>,
+}
+
+/// Turn a normalized landmark pixel into a SHA-space point using the depth
+/// buffer the renderer wrote. Returns None when no pixel around the landmark
+/// carries geometry (background) or it falls outside the frame.
+///
+/// Depth is the **front-most** valid sample in the searched window, and the
+/// resulting 3D point is cast through **that pixel**, not the centre one.
+/// Landmarks on a silhouette edge (outer canthus, jaw line under the cheek)
+/// land on a pixel where the skin has no triangle; reusing the neighbour's
+/// depth along the centre ray would push the point metres behind the head
+/// (SHA y ≈ +0.1…+0.45, i.e. inside the skull). Snapping to the pixel that
+/// actually carries the surface keeps the point on the silhouette, which is
+/// what FaceIt's ShrinkWrap projection does too.
+///
+/// The search grows 1 → 2 → 4 → 8 px and stops at the first radius that hits
+/// geometry. Without hair the jaw contour of MediaPipe's face model lands just
+/// outside the character's chin (all of 58/132/148/149/152/175/176/377/378/400
+/// read background at 1 px), so a fixed 3×3 is too small there.
+fn backproject(frame: &FaceFrame, landmark: &NormalizedLandmark) -> Option<Vec3> {
+    let point = landmark.point;
+    let column = (point.x() * frame.width as f32).floor() as i64;
+    let row = (point.y() * frame.height as f32).floor() as i64;
+    if column < 0 || row < 0 || column >= frame.width as i64 || row >= frame.height as i64 {
+        return None;
+    }
+    // (column, row, depth) of the front-most sample found so far.
+    let mut best: Option<(i64, i64, f32)> = None;
+    'search: for radius in [1_i64, 2, 4, 8] {
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                let (x, y) = (column + dx, row + dy);
+                if x < 0 || y < 0 || x >= frame.width as i64 || y >= frame.height as i64 {
+                    continue;
+                }
+                let sample = frame.depth[y as usize * frame.width as usize + x as usize];
+                if !sample.is_finite() || sample >= 0.99999 {
+                    continue;
+                }
+                if best.is_none_or(|(_, _, front)| sample < front) {
+                    best = Some((x, y, sample));
+                }
+            }
+        }
+        if best.is_some() {
+            break 'search;
+        }
+    }
+    let (column, row, depth) = best?;
+    let ndc = Vec4::new(
+        (column as f32 + 0.5) / frame.width as f32 * 2.0 - 1.0,
+        1.0 - (row as f32 + 0.5) / frame.height as f32 * 2.0,
+        depth,
+        1.0,
+    );
+    let world = frame.view_projection_inverse * ndc;
+    let world = world.truncate() / world.w;
+    // GLB scene (X right, Y up, Z forward) -> SHA (X right, Y back, Z up).
+    Some(Vec3::new(world.x, -world.z, world.y))
+}
+
+fn group(
+    frame: &FaceFrame,
+    landmarks: &[NormalizedLandmark],
+    indices: &[usize],
+) -> Vec<Vec3> {
+    indices
+        .iter()
+        .filter_map(|index| landmarks.get(*index).and_then(|lm| backproject(frame, lm)))
+        .collect()
+}
+
+fn centroid(frame: &FaceFrame, landmarks: &[NormalizedLandmark], indices: &[usize]) -> Option<Vec3> {
+    let points = group(frame, landmarks, indices);
+    if points.is_empty() {
+        return None;
+    }
+    Some(points.iter().fold(Vec3::ZERO, |sum, point| sum + *point) / points.len() as f32)
+}
+
+/// GLB scene-space bounds -> SHA-space centre.
+fn sha_center(min: Vec3, max: Vec3) -> Vec3 {
+    let center = (min + max) * 0.5;
+    Vec3::new(center.x, -center.z, center.y)
+}
+
+/// Eyeball pivots from the drawn part bounds.
+///
+/// The eyeball meshes are the near-cubic bounding boxes among the "眼" parts:
+/// a sphere is the only facial part that is that compact. The name is only a
+/// prior; the shape test is the judgement.
+fn eyeball_pivots(frame: &FaceFrame) -> (Option<Vec3>, Option<Vec3>) {
+    let mut left = None;
+    let mut right = None;
+    for (node, _, _, min, max) in &frame.part_bounds {
+        if !node.contains("眼") {
+            continue;
+        }
+        let extent = *max - *min;
+        let longest = extent.x.max(extent.y).max(extent.z);
+        let shortest = extent.x.min(extent.y).min(extent.z);
+        if shortest <= 0.0 || longest / shortest > 1.6 {
+            continue;
+        }
+        let center = sha_center(*min, *max);
+        if center.x > 0.0 {
+            left = Some(center);
+        } else {
+            right = Some(center);
+        }
+    }
+    (left, right)
+}
+
+/// Annotate one character: render the face, run the landmark model, and
+/// project the result back into the character's own space.
+pub fn annotate_face(character: &Path, model: &Path) -> Result<FaceAnchors> {
+    annotate_face_with_hair(character, model, true)
+}
+
+/// Same as [`annotate_face`], but the caller decides whether hair is drawn.
+///
+/// Hair is fine for detection (MediaPipe only needs a face) but wrong for
+/// depth: the fringe sits in front of the forehead skin, so the forehead
+/// landmarks (MediaPipe 9/10/151) back-project onto hair instead of skin.
+/// Callers that need skin depth (the FaceIt landmark map) pass `false`.
+pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) -> Result<FaceAnchors> {
+    let options = FaceShotOptions {
+        width: 1024,
+        height: 1024,
+        with_hair,
+        verbose: false,
+        // 1.15 只按包围盒算，透视会把突前的下巴放大，实测下巴被切出画面，
+        // MediaPipe 的下颌点（148/152/175/176/377/400）全落在画面外或背景上。
+        margin: 1.45,
+        ..FaceShotOptions::default()
+    };
+    let frame = render_face_frame(character, &options, None)?;
+
+    let size = Size { width: frame.width, height: frame.height };
+    let image = Image::from_rgba(size, &frame.color)
+        .context("failed to hand the rendered frame to MediaPipe")?;
+    let mut landmarker = FaceLandmarker::builder(ModelSource::path(model))
+        .num_faces(NonZeroU32::new(1).expect("1 is not zero"))
+        .min_face_detection_confidence(Confidence::new(0.5)?)
+        .build()
+        .context("failed to create the MediaPipe face landmarker")?;
+    let result = landmarker
+        .detect(&image)
+        .context("MediaPipe face landmark inference failed")?;
+    let Some(landmarks) = result.landmarks.first() else {
+        bail!("MediaPipe found no face in the rendered frame");
+    };
+
+    let (pivot_left, pivot_right) = eyeball_pivots(&frame);
+    Ok(FaceAnchors {
+        left: FaceSide {
+            eye_pivot: pivot_left,
+            eye_ring: group(&frame, landmarks, &MP_RING_LEFT_EYE),
+            brow: group(&frame, landmarks, &MP_BROW_LEFT_EYE),
+            iris_model: centroid(&frame, landmarks, &MP_IRIS_LEFT_EYE),
+        },
+        right: FaceSide {
+            eye_pivot: pivot_right,
+            eye_ring: group(&frame, landmarks, &MP_RING_RIGHT_EYE),
+            brow: group(&frame, landmarks, &MP_BROW_RIGHT_EYE),
+            iris_model: centroid(&frame, landmarks, &MP_IRIS_RIGHT_EYE),
+        },
+        lips: group(&frame, landmarks, &MP_LIPS),
+        nose: landmarks.get(MP_NOSE_TIP).and_then(|lm| backproject(&frame, lm)),
+        chin: landmarks.get(MP_CHIN).and_then(|lm| backproject(&frame, lm)),
+        landmark_count: landmarks.len(),
+        all: landmarks.iter().map(|lm| backproject(&frame, lm)).collect(),
+    })
+}
+
+/// Human-readable summary of one annotation result.
+pub fn format_report(anchors: &FaceAnchors) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("landmarks: {}\n", anchors.landmark_count));
+    for (label, side) in [("LEFT  (SHA +X)", &anchors.left), ("RIGHT (SHA -X)", &anchors.right)] {
+        out.push_str(&format!("{label}\n"));
+        match side.eye_pivot {
+            Some(pivot) => out.push_str(&format!(
+                "    eye pivot (geometry) = ({:+.4},{:+.4},{:+.4})\n",
+                pivot.x, pivot.y, pivot.z
+            )),
+            None => out.push_str("    eye pivot (geometry) = NOT FOUND\n"),
+        }
+        if let Some(iris) = side.iris_model {
+            out.push_str(&format!(
+                "    iris (model)         = ({:+.4},{:+.4},{:+.4})\n",
+                iris.x, iris.y, iris.z
+            ));
+        }
+        if let (Some(pivot), Some(iris)) = (side.eye_pivot, side.iris_model) {
+            out.push_str(&format!(
+                "    pivot vs iris offset = {:.4}\n",
+                (iris - pivot).length()
+            ));
+        }
+        out.push_str(&format!(
+            "    eye ring points = {}   brow points = {}\n",
+            side.eye_ring.len(),
+            side.brow.len()
+        ));
+    }
+    out.push_str(&format!("lip points = {}\n", anchors.lips.len()));
+    // 唇部高度分布：面部权重规则要靠它划上下唇，实测值写进报告便于复核。
+    if !anchors.lips.is_empty() {
+        let mut z_values: Vec<f32> = anchors.lips.iter().map(|point| point.z).collect();
+        z_values.sort_by(f32::total_cmp);
+        let mid = z_values.len() / 2;
+        let lower_half = &z_values[..mid];
+        let upper_half = &z_values[mid..];
+        let mean = |values: &[f32]| -> f32 {
+            values.iter().sum::<f32>() / values.len().max(1) as f32
+        };
+        out.push_str(&format!(
+            "  lip z: min={:+.4} lower_mean={:+.4} upper_mean={:+.4} max={:+.4}\n",
+            z_values.first().copied().unwrap_or(0.0),
+            mean(lower_half),
+            mean(upper_half),
+            z_values.last().copied().unwrap_or(0.0)
+        ));
+    }
+    match anchors.chin {
+        Some(chin) => out.push_str(&format!(
+            "chin = ({:+.4},{:+.4},{:+.4})\n",
+            chin.x, chin.y, chin.z
+        )),
+        None => out.push_str("chin = no depth\n"),
+    }
+    match anchors.nose {
+        Some(nose) => out.push_str(&format!(
+            "nose tip = ({:+.4},{:+.4},{:+.4})\n",
+            nose.x, nose.y, nose.z
+        )),
+        None => out.push_str("nose tip = no depth\n"),
+    }
+    out
+}
