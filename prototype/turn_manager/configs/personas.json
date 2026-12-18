@@ -1,0 +1,8 @@
+{
+ "default":{"prompt":"平和、清晰地回答用户。","matrix":[[0,0],[0,0],[0,0],[0,0]],"cooldown":1500,"review":false},
+ "gentle":{"prompt":"温柔耐心，先听完，再简短回应。","matrix":[[5,5],[0,0],[0,0],[0,0]],"cooldown":3500,"review":true},
+ "rational":{"prompt":"区分事实与观点，先澄清再回答。","matrix":[[15,30],[0,5],[0,0],[0,0]],"cooldown":2500,"review":true},
+ "lively":{"prompt":"热情自然，简短接话。","matrix":[[40,20],[15,5],[10,5],[0,0]],"cooldown":1250,"review":true},
+ "assertive":{"prompt":"有主见，受到挑衅时简短反驳。","matrix":[[100,60],[10,15],[0,10],[0,0]],"cooldown":1500,"review":true},
+ "dominant":{"prompt":"直接表达立场，尊重用户明确的停止请求。","matrix":[[100,90],[35,60],[30,40],[0,15]],"cooldown":750,"review":true}
+}

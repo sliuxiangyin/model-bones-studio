@@ -17,6 +17,10 @@ pub struct PoseState {
     /// rotation. Used by `jaw_open` for the condylar forward-down slide that a
     /// pure rotation cannot express. Identity is all zeros.
     pub translations: Vec<Vec3>,
+    /// Per-bone uniform scale applied to the bone's local frame. Identity
+    /// (rest pose) is all ones. Only the root scale controller writes it;
+    /// children inherit it through the joint hierarchy.
+    pub scales: Vec<f32>,
 }
 
 impl PoseState {
@@ -24,6 +28,7 @@ impl PoseState {
         Self {
             angles: vec![[0.0; 3]; bone_count],
             translations: vec![Vec3::ZERO; bone_count],
+            scales: vec![1.0; bone_count],
         }
     }
 
@@ -34,6 +39,9 @@ impl PoseState {
         if let Some(translation) = self.translations.get_mut(index) {
             *translation = Vec3::ZERO;
         }
+        if let Some(scale) = self.scales.get_mut(index) {
+            *scale = 1.0;
+        }
     }
 
     pub fn reset_all(&mut self) {
@@ -42,6 +50,9 @@ impl PoseState {
         }
         for translation in &mut self.translations {
             *translation = Vec3::ZERO;
+        }
+        for scale in &mut self.scales {
+            *scale = 1.0;
         }
     }
 
@@ -64,6 +75,42 @@ impl PoseState {
     /// The bone's model-space translation, or zero.
     pub fn translation(&self, index: usize) -> Vec3 {
         self.translations.get(index).copied().unwrap_or(Vec3::ZERO)
+    }
+
+    /// Set a bone's uniform local scale (root scale controller).
+    pub fn set_scale(&mut self, index: usize, scale: f32) {
+        if let Some(slot) = self.scales.get_mut(index) {
+            *slot = if scale.is_finite() { scale.max(0.05) } else { 1.0 };
+        }
+    }
+
+    /// The bone's local uniform scale, or 1.
+    pub fn scale(&self, index: usize) -> f32 {
+        self.scales.get(index).copied().unwrap_or(1.0)
+    }
+
+    /// Rotate bone `index` by a world-space (SHA character space) delta matrix
+    /// on top of its current pose, rewriting its local XYZ Euler angles.
+    ///
+    /// Used by Blender-style controller interactions whose natural axis is the
+    /// screen/camera axis (default R), the IK solver and the eye gaze
+    /// controller. The delta is applied to the *posed world orientation* of the
+    /// bone, so parent rotations are respected:
+    /// `world' = delta * world` ⇒ `R_local' = base⁻¹ · delta · base · R_local`.
+    pub fn apply_world_delta(&mut self, bind: &RigBind, index: usize, delta: Mat3) {
+        if index >= self.angles.len() {
+            return;
+        }
+        let parent_world = bind.parent_world_rotation(index, self);
+        let base = parent_world * bind.local_bind_rotation(index);
+        let current = Mat3::from_quat(self.rotation_quat(index));
+        let target = base.inverse() * delta * base * current;
+        let (x, y, z) = target.to_euler(glam::EulerRot::XYZ);
+        self.angles[index] = [
+            normalize_degrees(x.to_degrees()),
+            normalize_degrees(y.to_degrees()),
+            normalize_degrees(z.to_degrees()),
+        ];
     }
 
     /// Increment one axis angle; other axes are preserved. Used by the
@@ -126,7 +173,11 @@ impl RigBind {
             .map(|(index, bone)| (bone.name.as_str(), index))
             .collect();
         for (index, bone) in skeleton.bones.iter().enumerate() {
-            let parent = bone.parent.as_deref().and_then(|name| name_to_index.get(name)).copied();
+            let parent = bone
+                .parent
+                .as_deref()
+                .and_then(|name| name_to_index.get(name))
+                .copied();
             parent_index[index] = parent;
             let local = match parent {
                 Some(parent) => bind_inverse[parent] * bind_full[index],
@@ -135,7 +186,11 @@ impl RigBind {
             bind_local.push(local);
         }
         Self {
-            names: skeleton.bones.iter().map(|bone| bone.name.clone()).collect(),
+            names: skeleton
+                .bones
+                .iter()
+                .map(|bone| bone.name.clone())
+                .collect(),
             parent_index,
             bind_inverse,
             bind_local,
@@ -166,6 +221,95 @@ impl RigBind {
         self.names.len()
     }
 
+    /// Rotation part of the bind-local transform (parent bind⁻¹ · bone bind).
+    pub(crate) fn local_bind_rotation(&self, index: usize) -> Mat3 {
+        Mat3::from_mat4(self.bind_local[index])
+    }
+
+    /// World-space (SHA) orientation of a bone in the current pose:
+    /// `parent_world · bind_local · R_local`.
+    pub fn world_rotation(&self, index: usize, pose: &PoseState) -> Mat3 {
+        self.parent_world_rotation(index, pose)
+            * self.local_bind_rotation(index)
+            * Mat3::from_quat(pose.rotation_quat(index))
+    }
+
+    /// World-space (SHA) orientation of a bone's parent, identity at the root.
+    pub fn parent_world_rotation(&self, index: usize, pose: &PoseState) -> Mat3 {
+        match self.parent_index.get(index).copied().flatten() {
+            Some(parent) => self.world_rotation(parent, pose),
+            None => Mat3::IDENTITY,
+        }
+    }
+}
+
+/// Wrap an angle in degrees to (-180, 180].
+fn normalize_degrees(degrees: f32) -> f32 {
+    let mut value = degrees % 360.0;
+    if value > 180.0 {
+        value -= 360.0;
+    } else if value <= -180.0 {
+        value += 360.0;
+    }
+    if value == -0.0 { 0.0 } else { value }
+}
+
+/// Rest-space eye transforms: SHA forward is -Y, up is +Z, character left is +X.
+pub fn gaze(bind: &RigBind, names: &[String], weights: &[f32]) -> Vec<(usize, Mat4)> {
+    let mut angles = [[0.0f32; 2]; 2];
+    for (name, &w) in names.iter().zip(weights) {
+        if w == 0.0 || !w.is_finite() {
+            continue;
+        }
+        let Some(key) = name.strip_prefix("eyeLook") else {
+            continue;
+        };
+        let (side, dir) = if let Some(k) = key.strip_suffix("Left") {
+            (0, k)
+        } else if let Some(k) = key.strip_suffix("Right") {
+            (1, k)
+        } else {
+            continue;
+        };
+        let [yaw, pitch] = &mut angles[side];
+        match dir {
+            "Out" => *yaw += 28.0 * w,
+            "In" => *yaw -= 28.0 * w,
+            "Up" => *pitch -= 20.0 * w,
+            "Down" => *pitch += 25.0 * w,
+            _ => (),
+        }
+    }
+    angles
+        .into_iter()
+        .enumerate()
+        .filter_map(|(side, [yaw, pitch])| {
+            if yaw == 0.0 && pitch == 0.0 {
+                return None;
+            }
+            let i = bind.bone_index(["eye_l", "eye_r"][side])?;
+            let c = bind.bone_head(i);
+            let r = Mat4::from_rotation_z(yaw.to_radians() * [1., -1.][side])
+                * Mat4::from_rotation_x(pitch.to_radians());
+            Some((
+                i,
+                Mat4::from_translation(c) * r * Mat4::from_translation(-c),
+            ))
+        })
+        .collect()
+}
+
+pub fn facial_joints(
+    bind: &RigBind,
+    pose: &PoseState,
+    names: &[String],
+    weights: &[f32],
+) -> Vec<Mat4> {
+    let mut joints = compute_joint_matrices(bind, pose);
+    for (i, rotation) in gaze(bind, names, weights) {
+        joints[i] *= rotation;
+    }
+    joints
 }
 
 /// Evaluate joint matrices `J_i = W_i · B_i⁻¹` for the current pose.
@@ -176,7 +320,16 @@ pub fn compute_joint_matrices(bind: &RigBind, pose: &PoseState) -> Vec<Mat4> {
     // Bones are listed parents-before-children in the frozen spec order.
     for index in 0..n {
         let rotation = pose.rotation_quat(index);
+        let scale = pose.scale(index);
         let local = bind.bind_local[index] * Mat4::from_quat(rotation);
+        // Uniform root scale: applied inside the bone's local frame so
+        // children inherit it through `parent_world`. Rest pose keeps 1.0 and
+        // therefore produces the exact same matrices as before.
+        let local = if (scale - 1.0).abs() > 1e-6 {
+            local * Mat4::from_scale(Vec3::splat(scale))
+        } else {
+            local
+        };
         let parent_world = bind
             .parent_index
             .get(index)
@@ -202,7 +355,12 @@ pub fn palette_to_bone_indices(bind: &RigBind, weights: &SkinWeights) -> Vec<usi
 
 /// Linear-blend skinning on the CPU, in SHA space. Used by the headless pose
 /// probes; the GPU path mirrors the same math in the vertex shader.
-pub fn cpu_skin(mesh: &BodyMesh, weights: &SkinWeights, joints: &[Mat4], palette_to_bone: &[usize]) -> Vec<Vec3> {
+pub fn cpu_skin(
+    mesh: &BodyMesh,
+    weights: &SkinWeights,
+    joints: &[Mat4],
+    palette_to_bone: &[usize],
+) -> Vec<Vec3> {
     let mut skinned = Vec::with_capacity(mesh.positions.len());
     for (vertex_index, position) in mesh.positions.iter().enumerate() {
         let mut accumulated = Vec3::ZERO;
@@ -211,7 +369,12 @@ pub fn cpu_skin(mesh: &BodyMesh, weights: &SkinWeights, joints: &[Mat4], palette
                 continue;
             }
             let joint = joints
-                .get(palette_to_bone.get(influence.bone as usize).copied().unwrap_or(0))
+                .get(
+                    palette_to_bone
+                        .get(influence.bone as usize)
+                        .copied()
+                        .unwrap_or(0),
+                )
                 .copied()
                 .unwrap_or(Mat4::IDENTITY);
             accumulated += joint.transform_point3(*position) * influence.weight;
@@ -220,4 +383,3 @@ pub fn cpu_skin(mesh: &BodyMesh, weights: &SkinWeights, joints: &[Mat4], palette
     }
     skinned
 }
-

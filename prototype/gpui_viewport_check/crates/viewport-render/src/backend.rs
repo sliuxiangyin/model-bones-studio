@@ -3,6 +3,7 @@
 //! headless snapshots (`render_raw`) and BGRA for the interactive viewport
 //! (`render_interactive`, whose FXAA pass swizzles for GPUI's RenderImage).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
@@ -14,9 +15,11 @@ use glam::{Mat4, Vec3};
 use crate::config::{BoneName, HEIGHT, JOINT_COUNT, WIDTH};
 use model_core::face::morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};use crate::landmarks::LandmarkCandidate;
 use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, TEXTURE_SIZE, Vertex, load_glb, load_textures};
-use crate::pose::{PoseState, RigBind, compute_joint_matrices};
+use crate::pose::{PoseOverlayState, PoseState, RigBind};
+#[cfg(test)]
+use crate::pose::compute_joint_matrices;
 use crate::camera::{CameraState, compute_view_projection_aspect};
-use crate::overlay::{bone_overlay_colors, landmark_anchor_bone, landmark_overlay_color, occluded_color};
+use crate::overlay::bone_overlay_colors;
 use crate::skeleton::DraftSkeleton;
 use crate::skinning::{BodyMesh, SkinWeights};
 
@@ -64,6 +67,11 @@ struct OutlineParams {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct OverlayParams {
+    /// xy = framebuffer size, z = display aspect (panel width / height).
+    ///
+    /// The UI stretches the square framebuffer to the panel; the aspect makes
+    /// the overlay shader keep line/dot radii round on screen instead of
+    /// stretching them with the picture.
     viewport: [f32; 4],
 }
 
@@ -94,6 +102,16 @@ struct OverlaySource {
     /// x = joint index, y = kind (0 line / 1 bone dot / 2 landmark dot),
     /// z = reference radius in pixels, w = 1 when selection applies.
     meta: [f32; 4],
+}
+
+/// Cache key for the CPU-built controller instance buffer: rebuilt only when
+/// the pose, camera, aspect or overlay state actually changed.
+#[derive(Clone, PartialEq)]
+struct ControllerOverlayKey {
+    pose: PoseState,
+    camera: CameraState,
+    aspect: f32,
+    overlay: PoseOverlayState,
 }
 
 #[repr(C)]
@@ -152,6 +170,15 @@ struct MorphWeightsUniform {
     weights: [[f32; 4]; MORPH_WEIGHT_SLOTS / 4],
 }
 
+/// Weight-heat overlay selection (group(3) binding 3). `enabled` is 1 only for
+/// a selected deform bone; control bones and no selection keep the material untouched.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct WeightHeatUniform {
+    selected: u32,
+    enabled: u32,
+}
+
 pub struct GpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -190,6 +217,8 @@ pub struct GpuRenderer {
     pick_readback: wgpu::Buffer,
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
+    /// Head-shell mesh in scene space for face-landmark surface snapping.
+    pub(crate) face_snap: Option<std::sync::Arc<crate::service::FaceSnapMesh>>,
     pub(crate) landmarks: Vec<LandmarkCandidate>,
     pub(crate) skeleton: Arc<DraftSkeleton>,
     pub(crate) body_mesh: Arc<BodyMesh>,
@@ -207,6 +236,10 @@ pub struct GpuRenderer {
     /// model has no morph sidecar; the buffers still exist and stay all-zero
     /// so the shader needs no optional binding.
     morph_runtime: Option<MorphRuntime>,
+    morph_layout: wgpu::BindGroupLayout,
+    pub(crate) sculpt: Option<Arc<std::sync::Mutex<sculpt::StudioSculpt>>>,
+    pub(crate) sculpt_active: bool,
+    blink_marks:Vec<(Vec3,Vec3,usize)>,
     morph_state: MorphState,
     /// Kept alive: referenced only by `morph_group`.
     _morph_offsets_buffer: wgpu::Buffer,
@@ -214,6 +247,10 @@ pub struct GpuRenderer {
     morph_weights_buffer: wgpu::Buffer,
     morph_group: wgpu::BindGroup,
     cached_morph: Option<MorphState>,
+    /// Weight-heat overlay uniform (selected deform bone + enable flag),
+    /// bound as group(3) binding 3 inside `morph_group`.
+    weight_heat_buffer: wgpu::Buffer,
+    cached_weight_heat: Option<(u32, u32)>,
     // GPU post chain: FXAA resolve, component outline, data overlays.
     fxaa_pipeline: wgpu::RenderPipeline,
     // Stage-C swapchain variants: same FXAA, but without the BGRA swizzle
@@ -226,6 +263,7 @@ pub struct GpuRenderer {
     outline_group: wgpu::BindGroup,
     outline_buffer: wgpu::Buffer,
     overlay_pipeline: wgpu::RenderPipeline,
+    overlay_params_buffer: wgpu::Buffer,
     overlay_params_group: wgpu::BindGroup,
     overlay_depth_group: wgpu::BindGroup,
     overlay_buffer: wgpu::Buffer,
@@ -234,6 +272,18 @@ pub struct GpuRenderer {
     /// separate from `overlay_buffer` so it never collides with the compute
     /// projection or its regression readback.
     gizmo_buffer: wgpu::Buffer,
+    /// Pose-mode controller overlay (Blender-style rings / boxes / arcs). CPU
+    /// assembled from the shared controller layout and drawn in the overlay
+    /// pass after the skeleton instances.
+    controller_buffer: wgpu::Buffer,
+    controller_count: u32,
+    pose_overlay: PoseOverlayState,
+    cached_controller_overlay: Option<ControllerOverlayKey>,
+    /// Editable body/face annotation markers (CPU-assembled, depth-tested).
+    annotation_buffer: wgpu::Buffer,
+    annotation_count: u32,
+    annotation_overlay: AnnotationOverlayState,
+    cached_annotation: Option<annotations::AnnotationOverlayKey>,
     /// P2: static source table + compute pass that projects endpoints into
     /// `overlay_buffer`. The vertex shader reads the GPU-written instances
     /// directly; no CPU-side projection or per-frame instance upload remains.
@@ -252,6 +302,10 @@ pub struct GpuRenderer {
     cached_camera: Option<CameraState>,
     cached_selected_bone: Option<Option<usize>>,
     cached_selected_part: Option<Option<u32>>,
+    /// Bone-visibility bitmask (low/high 32 bones), mirrored into the overlay
+    /// compute params. A set bit hides that bone's overlay segment + dot.
+    hidden_bone_mask: [u32; 2],
+    cached_hidden_bones: Option<HashSet<String>>,
     pub adapter_name: String,
     /// Kept so a wgpu surface can be created on this same instance/adapter/device
     /// trio for the stage-C child window (a surface must share the device).
@@ -267,11 +321,70 @@ pub struct GpuRenderer {
     /// Framebuffer size of this renderer.
     width: u32,
     height: u32,
+    /// Aspect ratio of the displayed panel. The framebuffer stays square;
+    /// projection and screen-space overlays use this so a wide panel shows a
+    /// wider field of view with the picture stretched to fill it, instead of
+    /// letterboxing or squeezing the model.
+    aspect: f32,
 }
 
 impl GpuRenderer {
     pub async fn new(model_path: &Path) -> Result<Self> {
         Self::new_with_size(model_path, WIDTH, HEIGHT).await
+    }
+
+    /// Set the panel aspect used by projection and screen-space overlays.
+    ///
+    /// The framebuffer itself stays at `WIDTH × HEIGHT`; the UI stretches it
+    /// to the panel, so the camera must branch on the same aspect to keep the
+    /// model's proportions. Rewriting the overlay uniform and clearing the
+    /// camera/gizmo cache also refreshes the projection for the next frame.
+    pub fn set_viewport_aspect(&mut self, aspect: f32) {
+        if !aspect.is_finite() || aspect <= 0.0 || (self.aspect - aspect).abs() < 1e-4 {
+            return;
+        }
+        self.aspect = aspect;
+        let params = OverlayParams {
+            viewport: [self.width as f32, self.height as f32, aspect, 0.0],
+        };
+        self.queue.write_buffer(&self.overlay_params_buffer, 0, bytemuck::bytes_of(&params));
+        // Forces the projection uniform, gizmo instances and overlay compute
+        // params to be rebuilt with the new aspect on the next frame.
+        self.cached_camera = None;
+        self.cached_selected_bone = None;
+    }
+
+    /// Publish the pose-mode controller overlay state (active flag, visible
+    /// controller group, selection/hover, face values). Cheap state write: the
+    /// instance buffer is rebuilt lazily inside `render_interactive` when the
+    /// pose, camera, aspect or this state changed.
+    pub fn set_pose_overlay(&mut self, overlay: PoseOverlayState) {
+        if self.pose_overlay != overlay {
+            self.pose_overlay = overlay;
+        }
+    }
+
+    /// Hide/show skeleton overlay bones by name. Names not in the skeleton are
+    /// ignored; the resulting bitmask is uploaded on the next frame's compute
+    /// dispatch, so this stays a cheap state write.
+    pub fn set_hidden_bones(&mut self, hidden: &HashSet<String>) {
+        if self.cached_hidden_bones.as_ref() == Some(hidden) {
+            return;
+        }
+        let mut mask = [0u32; 2];
+        for (index, bone) in self.skeleton.bones.iter().enumerate() {
+            if hidden.contains(&bone.name) {
+                if index < 32 {
+                    mask[0] |= 1 << index;
+                } else if index < 60 {
+                    mask[1] |= 1 << (index - 32);
+                }
+            }
+        }
+        self.hidden_bone_mask = mask;
+        self.cached_hidden_bones = Some(hidden.clone());
+        // Force the overlay compute params (which carry the mask) to re-upload.
+        self.cached_selected_bone = None;
     }
 
     /// Handles a GUI-hosted surface can use without moving the renderer off
@@ -287,11 +400,15 @@ impl GpuRenderer {
 
 }
 
+pub mod sculpt;
+mod annotations;
+mod controllers;
 mod draw;
 mod init;
 mod raw;
 mod surface;
 
+pub use annotations::AnnotationOverlayState;
 pub use surface::{GpuContext, SurfaceHost};
 
 #[cfg(test)]

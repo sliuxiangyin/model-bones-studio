@@ -47,6 +47,8 @@ fn searched_list(roots: &[PathBuf], relative: &str) -> String {
 
 static SELECTED_MODEL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+pub static BODY_NODE_INDEX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
 pub fn select_model(path: &Path) -> Result<()> {
     let path = path.canonicalize()?;
     anyhow::ensure!(path.is_file(), "模型路径必须是文件");

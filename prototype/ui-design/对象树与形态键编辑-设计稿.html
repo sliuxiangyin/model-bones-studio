@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>对象树 + 形态键编辑 · UI 设计稿</title>
+<style>
+  /* ===== 设计 token：对应 gpui-kit Dark 语义色（近似） ===== */
+  :root{
+    --bg:#17191e;          /* background */
+    --panel:#252830;       /* 面板底 */
+    --card:#2a2d35;        /* popover / 卡片 */
+    --input:#1e2127;       /* input */
+    --border:#3a3e48;      /* border */
+    --fg:#e6e8ec;          /* foreground */
+    --muted:#9aa1ad;       /* muted_foreground */
+    --accent:#4f8ff7;      /* primary / accent */
+    --accent-fg:#ffffff;
+    --warning:#e0a640;
+    --success:#4fb67a;
+    --hover:rgba(255,255,255,.05);
+    --shadow:0 8px 24px rgba(0,0,0,.45);
+    --mono:"Consolas","Cascadia Mono","JetBrains Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .page{max-width:1240px;margin:0 auto;padding:28px 24px 48px;display:flex;flex-direction:column;gap:28px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  h2{font-size:15px;margin:0}
+  .section{display:flex;flex-direction:column;gap:12px}
+  .row-flex{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+
+  /* ===== 检查器面板（复刻现有右侧栏） ===== */
+  .inspector{width:320px;flex:none;background:var(--panel);border:1px solid var(--border);border-radius:8px;
+    padding:12px;display:flex;flex-direction:column;gap:8px;height:640px;overflow:hidden;position:relative}
+  .inspector .title{font-size:13px;font-weight:700}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .card-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-h .t{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
+  .badge{font-size:12px;padding:1px 8px;border-radius:999px;background:rgba(79,143,247,.18);color:var(--accent)}
+  .badge.muted{background:rgba(154,161,173,.15);color:var(--muted)}
+  .badge.warn{background:rgba(224,166,64,.18);color:var(--warning)}
+  .dim{opacity:.35;pointer-events:none}
+  .placeholder{height:36px;border-radius:6px;background:var(--input)}
+  .note-xs{font-size:12px;color:var(--muted);line-height:1.4}
+
+  /* ===== 对象树 ===== */
+  .tree{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow-y:auto;position:relative;scrollbar-width:thin}
+  .trow{display:flex;align-items:center;gap:6px;height:22px;padding:0 6px 0 calc(6px + var(--lvl) * 14px);
+    border-radius:4px;font-size:12px;cursor:default;position:relative;user-select:none}
+  .trow.clickable{cursor:pointer}
+  .trow:hover{background:var(--hover)}
+  .trow.selected{background:rgba(79,143,247,.22)}
+  .trow .chev{width:12px;height:12px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);transition:transform .12s}
+  .trow .chev svg{width:10px;height:10px}
+  .trow.open > .chev{transform:rotate(90deg)}
+  .trow .chev.blank{visibility:hidden}
+  .trow .ico{width:12px;height:12px;flex:none;color:var(--muted);display:inline-flex}
+  .trow .ico svg{width:12px;height:12px}
+  .trow .name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trow.root > .name{font-weight:600}
+  .trow.shape-node .name{color:var(--fg)}
+  .trow.shape .name{font-family:var(--mono);font-size:11px}
+  .trow.shape .val{font-family:var(--mono);font-size:11px;color:var(--muted);flex:none;min-width:34px;text-align:right}
+  .trow.shape.on .val{color:var(--accent);font-weight:600}
+  .trow.hidden-obj .name{color:var(--muted)}
+  .trow .eye{width:18px;height:18px;flex:none;border:0;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center;
+    border-radius:4px;cursor:pointer;padding:0}
+  .trow .eye:hover{background:rgba(255,255,255,.1)}
+  .trow .eye.off{color:var(--muted)}
+  .trow .eye svg{width:13px;height:13px}
+  .trow .cnt{font-size:11px;color:var(--muted);font-family:var(--mono)}
+
+  /* 搜索框：形态键节点展开后出现，吸顶 */
+  .search{position:sticky;top:0;z-index:2;background:var(--card);padding:4px 0 4px calc(6px + 3 * 14px);display:flex;align-items:center;gap:6px}
+  .search .box{flex:1;display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;background:var(--input);
+    border:1px solid var(--border);border-radius:6px}
+  .search .box:focus-within{border-color:var(--accent)}
+  .search .box svg{width:12px;height:12px;color:var(--muted);flex:none}
+  .search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--fg);font:12px system-ui,"Microsoft YaHei",sans-serif}
+  .search .box input::placeholder{color:var(--muted)}
+  .search .cnt{font-size:11px;color:var(--muted);font-family:var(--mono);flex:none}
+  .empty{font-size:12px;color:var(--muted);padding:6px 0 6px calc(6px + 4 * 14px)}
+
+  /* ===== 右键菜单 ===== */
+  .ctx{position:absolute;z-index:20;min-width:132px;background:var(--card);border:1px solid var(--border);border-radius:8px;
+    box-shadow:var(--shadow);padding:4px;display:flex;flex-direction:column;gap:2px}
+  .ctx .it{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:5px;font-size:12px;cursor:pointer}
+  .ctx .it:hover{background:rgba(79,143,247,.25)}
+  .ctx .it svg{width:13px;height:13px;color:var(--muted)}
+  .ctx .sep{height:1px;background:var(--border);margin:3px 6px}
+  .ctx .it.muted{color:var(--muted)}
+
+  /* ===== 编辑滑块弹层 ===== */
+  .pop{position:absolute;z-index:21;width:262px;background:var(--card);border:1px solid var(--border);border-radius:8px;
+    box-shadow:var(--shadow);padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+  .pop .ph{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .pop .ph .n{font-family:var(--mono);font-size:12px;font-weight:600}
+  .pop .ph .x{width:20px;height:20px;border:0;background:transparent;color:var(--muted);border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+  .pop .ph .x:hover{background:rgba(255,255,255,.1);color:var(--fg)}
+  .pop .ph .x svg{width:12px;height:12px}
+  .pop .sl{display:flex;align-items:center;gap:10px}
+  .pop input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;background:var(--border);outline:none;margin:0}
+  .pop input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--accent-fg);cursor:pointer}
+  .pop input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--accent);border:2px solid var(--accent-fg);cursor:pointer}
+  .pop .num{width:58px;height:26px;background:var(--input);border:1px solid var(--border);border-radius:6px;color:var(--fg);
+    font:12px var(--mono);text-align:right;padding:0 8px;outline:none}
+  .pop .num:focus{border-color:var(--accent)}
+  .pop .foot{display:flex;align-items:center;justify-content:space-between}
+  .pop .foot .hint{font-size:11px;color:var(--muted)}
+  .pop .foot .zero{height:24px;padding:0 10px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--fg);font:12px system-ui,"Microsoft YaHei",sans-serif;cursor:pointer}
+  .pop .foot .zero:hover{background:var(--hover)}
+  .pop .bar{height:3px;border-radius:2px;background:var(--input);overflow:hidden}
+  .pop .bar i{display:block;height:100%;background:var(--accent)}
+
+  /* ===== 说明区 ===== */
+  .notes{flex:1;min-width:300px;display:flex;flex-direction:column;gap:10px}
+  .notes ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+  .notes li b{color:var(--fg)}
+  .notes li span{color:var(--muted)}
+  .kbd{font:11px var(--mono);background:var(--input);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--fg)}
+  .snap{display:flex;gap:20px;flex-wrap:wrap}
+  .snap .col{display:flex;flex-direction:column;gap:8px}
+  .snap .cap{font-size:13px;font-weight:600}
+  .snap .cap span{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  td span{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div>
+    <h1>对象树 + 形态键编辑 · UI 设计稿</h1>
+    <div class="sub">Model Bones Studio · 右侧检查器「对象」卡片改版（gpui-kit Dark 语义色）· 2026-12-17</div>
+  </div>
+
+  <!-- ===== 交互原型 ===== -->
+  <div class="section">
+    <h2>① 可交互原型 — 直接点一点，确认交互是否符合你的意思</h2>
+    <div class="row-flex">
+      <div class="inspector" id="live"></div>
+      <div class="notes">
+        <ol>
+          <li><b>展开对象</b>：点「Body mesh」行或左侧小箭头，出现子节点「形态键 · 52」。<span>只对含形态键的对象出现，Clothes / Hair 没有就不显示。</span></li>
+          <li><b>展开形态键</b>：再点「形态键」行，列出该对象全部形态键，顶部带搜索框。<span>输入即过滤，右侧显示「匹配数 / 总数」。</span></li>
+          <li><b>右键 → 编辑</b>：在形态键行上右键，选「编辑」，才弹出滑动框。<span>平时列表里不放滑块，只在行尾显示当前值。</span></li>
+          <li><b>滑动框</b>：拖动实时作用于视口；可直接输入数值；「归零」一键复位。<span>点空白处或 <span class="kbd">Esc</span> 关闭，同一时间只有一个。</span></li>
+          <li><b>值 ≠ 0 的行</b>：数值变蓝加粗，一眼看出哪些形态键正在生效。</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 静态状态 ===== -->
+  <div class="section">
+    <h2>② 四个状态</h2>
+    <div class="snap">
+      <div class="col"><div class="cap">A · 默认折叠<span>打开模型时的样子，只占 5 行</span></div><div class="inspector" id="snapA"></div></div>
+      <div class="col"><div class="cap">B · 展开形态键 + 搜索<span>输入「mouth」后的过滤结果</span></div><div class="inspector" id="snapB"></div></div>
+      <div class="col"><div class="cap">C · 右键形态键行<span>在 jawOpen 上右键，弹出「编辑 / 归零」</span></div><div class="inspector" id="snapC"></div></div>
+      <div class="col"><div class="cap">D · 点「编辑」→ 滑动框<span>弹层锚定在该行，拖动实时作用于视口</span></div><div class="inspector" id="snapD"></div></div>
+    </div>
+  </div>
+
+  <!-- ===== 规则 ===== -->
+  <div class="section">
+    <h2>③ 设计规则</h2>
+    <table>
+      <tr><th style="width:130px">项目</th><th>规则</th></tr>
+      <tr><td>层级</td><td>对象（GLB 文件）→ 对象下的列表（各部件节点）→ 形态键（仅含形态键的部件出现）→ 全部形态键。<span>原有「场景集合」卡片合并进来，不再单独一张；眼睛显隐开关保留在部件行。</span></td></tr>
+      <tr><td>与现有卡片的关系</td><td>底部「形态键 · BlendShape」卡片取消（52 个滑块常驻太占地方），改为右键编辑弹出。<span>视角 / 关节点候选 / 骨架 / 蒙皮 / 姿态 卡片不变。</span></td></tr>
+      <tr><td>点击</td><td>左键点行 = 展开 / 收起；点眼睛 = 显隐。<span>视口里点到部件时，仍自动滚到并高亮对应行（现有行为不变）。</span></td></tr>
+      <tr><td>搜索</td><td>仅在「形态键」展开后显示，按名称包含匹配、不区分大小写。<span>收起后清空搜索词。</span></td></tr>
+      <tr><td>右键菜单</td><td>形态键行：编辑 / 归零。<span>部件行暂不加右键菜单。</span></td></tr>
+      <tr><td>滑动框</td><td>范围 0–1，步进 0.01，锚定在被编辑行下方（空间不够时翻到上方）。<span>拖动实时写入 morph_weights，渲染线程照旧每帧读取。</span></td></tr>
+      <tr><td>归属</td><td>当前形态键 sidecar 没记录属于哪个节点，第一版固定挂在「Body mesh」（头壳）。<span>后续给 sidecar 加 node 字段后可自动挂到正确部件。</span></td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+/* ===== 图标（内联 SVG） ===== */
+const SVG = {
+  chev:'<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4V4z"/></svg>',
+  eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18M10.6 10.6A3 3 0 0 0 12 15a3 3 0 0 0 2.4-1.2M9.9 5.2A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.7M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7c1.5 0 2.8-.4 4-1"/></svg>',
+  mesh:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5l6 3.2v6.6L8 14.5l-6-3.2V4.7z"/><path d="M8 1.5v6.4M2 4.7l6 3.2 6-3.2M8 14.5V8"/></svg>',
+  file:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13"/></svg>',
+  shape:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11c2-5 4-7 6-7s4 2 6 7"/><circle cx="8" cy="11" r="2"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+  slider:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8h12"/><circle cx="10" cy="8" r="2.2" fill="var(--card)"/></svg>',
+  reset:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M3 2v3h3"/></svg>',
+  x:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+};
+
+/* ===== 数据（示例：以实际节点名 / sidecar 形名为准） ===== */
+const SHAPES = ["eyeBlinkLeft","eyeLookDownLeft","eyeLookInLeft","eyeLookOutLeft","eyeLookUpLeft","eyeSquintLeft","eyeWideLeft","eyeBlinkRight","eyeLookDownRight","eyeLookInRight","eyeLookOutRight","eyeLookUpRight","eyeSquintRight","eyeWideRight","jawForward","jawLeft","jawRight","jawOpen","mouthClose","mouthFunnel","mouthPucker","mouthRight","mouthLeft","mouthSmileLeft","mouthSmileRight","mouthFrownRight","mouthFrownLeft","mouthDimpleLeft","mouthDimpleRight","mouthStretchLeft","mouthStretchRight","mouthRollLower","mouthRollUpper","mouthShrugLower","mouthShrugUpper","mouthPressLeft","mouthPressRight","mouthLowerDownLeft","mouthLowerDownRight","mouthUpperUpLeft","mouthUpperUpRight","browDownLeft","browDownRight","browInnerUp","browOuterUpLeft","browOuterUpRight","cheekPuff","cheekSquintLeft","cheekSquintRight","noseSneerLeft","noseSneerRight","tongueOut"];
+const OBJECTS = [
+  {name:"Body mesh", shapes:SHAPES},
+  {name:"Clothes"},
+  {name:"Hair"},
+  {name:"Facial parts"}
+];
+
+/* ===== 状态 ===== */
+function freshState(){
+  return {
+    open:{0:true, "0.shape":false},      // 0 = Body mesh, "0.shape" = 形态键节点
+    hidden:{"Clothes":true},             // 示例：Clothes 被隐藏
+    q:"",
+    weights:{"eyeBlinkLeft":1,"jawOpen":0.6,"mouthSmileLeft":0.35},
+    selected:null,
+    ctx:null,      // {shape}
+    edit:null      // {shape}
+  };
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = v => (Math.round(v*100)/100).toFixed(2);
+
+/* ===== 渲染检查器 ===== */
+function render(el, st, interactive){
+  const rows = [];
+  // 根：GLB 文件
+  rows.push(`<div class="trow root open clickable" data-act="toggle" data-key="root" style="--lvl:0">
+    <span class="chev">${SVG.chev}</span><span class="ico">${SVG.file}</span>
+    <span class="name">nren-12 角色 GLB</span><span class="cnt">4</span></div>`);
+  if (st.open.root !== false){
+    OBJECTS.forEach((o, i) => {
+      const open = !!st.open[i];
+      const hasShapes = !!o.shapes;
+      const hidden = !!st.hidden[o.name];
+      rows.push(`<div class="trow obj clickable ${open?"open":""} ${hidden?"hidden-obj":""} ${st.selected==="obj"+i?"selected":""}"
+        data-act="toggle" data-key="${i}" data-name="${esc(o.name)}" style="--lvl:1">
+        <span class="chev ${hasShapes?"":"blank"}">${SVG.chev}</span><span class="ico">${SVG.mesh}</span>
+        <span class="name">${esc(o.name)}</span>${hasShapes?`<span class="cnt">${o.shapes.length} 形</span>`:""}
+        <button class="eye ${hidden?"off":""}" data-act="eye" data-name="${esc(o.name)}" title="${hidden?"显示":"隐藏"}">${hidden?SVG.eyeOff:SVG.eye}</button></div>`);
+      if (!open || !hasShapes) return;
+      // 形态键节点
+      const sOpen = !!st.open[i+".shape"];
+      rows.push(`<div class="trow shape-node clickable ${sOpen?"open":""}" data-act="toggle" data-key="${i}.shape" style="--lvl:2">
+        <span class="chev">${SVG.chev}</span><span class="ico">${SVG.shape}</span>
+        <span class="name">形态键</span><span class="cnt">${o.shapes.length}</span><span class="chev blank"></span></div>`);
+      if (!sOpen) return;
+      const q = st.q.trim().toLowerCase();
+      const list = o.shapes.filter(n => !q || n.toLowerCase().includes(q));
+      rows.push(`<div class="search"><div class="box">${SVG.search}<input id="q" placeholder="搜索形态键…" value="${esc(st.q)}" ${interactive?"":"disabled"}></div>
+        <span class="cnt">${list.length}/${o.shapes.length}</span></div>`);
+      if (!list.length) rows.push(`<div class="empty">无匹配形态键</div>`);
+      list.forEach(n => {
+        const v = st.weights[n] || 0;
+        rows.push(`<div class="trow shape ${v?"on":""} ${st.edit===n?"selected":""}" data-shape="${n}" style="--lvl:3">
+          <span class="chev blank"></span><span class="name">${n}</span><span class="val">${fmt(v)}</span></div>`);
+      });
+    });
+  }
+  // 右键菜单 + 滑块弹层
+  let overlay = "";
+  if (st.ctx){
+    overlay += `<div class="ctx" data-anchor="${st.ctx}" data-kind="ctx">
+      <div class="it" data-act="edit">${SVG.slider}<span>编辑</span></div>
+      <div class="sep"></div>
+      <div class="it ${interactive?"":"muted"}" data-act="zero">${SVG.reset}<span>归零</span></div></div>`;
+  }
+  if (st.edit){
+    const v = st.weights[st.edit] || 0;
+    overlay += `<div class="pop" data-anchor="${st.edit}" data-kind="pop">
+      <div class="ph"><span class="n">${st.edit}</span><button class="x" data-act="close" title="关闭">${SVG.x}</button></div>
+      <div class="sl"><input type="range" min="0" max="1" step="0.01" value="${v}" data-act="range">
+        <input class="num" value="${fmt(v)}" data-act="num"></div>
+      <div class="bar"><i style="width:${v*100}%"></i></div>
+      <div class="foot"><span class="hint">拖动实时预览 · Esc 关闭</span><button class="zero" data-act="popzero">归零</button></div></div>`;
+  }
+  el.innerHTML = `
+    <div class="title">检查器</div>
+    <div class="card dim"><div class="card-h"><span class="t">视角</span></div><div class="placeholder"></div></div>
+    <div class="card">
+      <div class="card-h"><span class="t">对象</span><span class="badge">52 形</span></div>
+      <div class="tree">${rows.join("")}</div>
+    </div>
+    <div class="card dim"><div class="card-h"><span class="t">关节点候选</span><span class="badge warn">草稿</span></div><div class="placeholder"></div></div>
+    <div class="card dim"><div class="card-h"><span class="t">骨架 · 蒙皮 · 姿态</span></div><div class="placeholder"></div></div>
+    <div class="note-xs">↓ 原「形态键 · BlendShape」卡片取消，改为对象树内右键编辑</div>
+    <div class="card dim"><div class="card-h"><span class="t">形态键 · BlendShape</span><span class="badge muted">已移除</span></div><div class="placeholder"></div></div>
+    ${overlay}`;
+  place(el);
+}
+
+/* 把菜单 / 弹层锚定到对应行 */
+function place(el){
+  el.querySelectorAll("[data-kind]").forEach(o => {
+    const row = el.querySelector(`[data-shape="${o.dataset.anchor}"]`);
+    if (!row){ o.style.display="none"; return; }
+    const tree = row.closest(".tree");
+    const r = row.getBoundingClientRect(), t = tree.getBoundingClientRect(), c = el.getBoundingClientRect();
+    const left = r.left - c.left;
+    if (o.dataset.kind === "ctx"){
+      o.style.left = Math.min(left + 40, c.width - o.offsetWidth - 8) + "px";
+      o.style.top = (r.top - c.top) + "px";
+    } else {
+      o.style.left = Math.max(8, Math.min(left + 14, c.width - o.offsetWidth - 12)) + "px";
+      const below = r.bottom - c.top + 4;
+      o.style.top = (below + o.offsetHeight > c.height - 8 ? r.top - c.top - o.offsetHeight - 4 : below) + "px";
+    }
+  });
+}
+
+/* ===== 交互 ===== */
+const live = document.getElementById("live");
+let st = freshState();
+function draw(){ render(live, st, true); bind(); }
+function bind(){
+  live.querySelectorAll("[data-act]").forEach(n => {
+    const act = n.dataset.act;
+    if (act === "toggle") n.onclick = () => {
+      const k = n.dataset.key;
+      if (k === "root") st.open.root = st.open.root === false;
+      else { st.open[k] = !st.open[k]; if (k.endsWith(".shape") && !st.open[k]) st.q = ""; }
+      st.ctx = null; st.edit = null; st.selected = n.dataset.name ? "obj"+k : null; draw(); };
+    if (act === "eye") n.onclick = e => { e.stopPropagation(); const name = n.dataset.name; st.hidden[name] = !st.hidden[name]; draw(); };
+    if (act === "edit") n.onclick = () => { st.edit = st.ctx; st.ctx = null; draw(); };
+    if (act === "zero") n.onclick = () => { st.weights[st.ctx] = 0; st.ctx = null; draw(); };
+    if (act === "close") n.onclick = () => { st.edit = null; draw(); };
+    if (act === "popzero") n.onclick = () => { st.weights[st.edit] = 0; draw(); };
+    if (act === "range") n.oninput = () => { st.weights[st.edit] = +n.value; const num = live.querySelector(".num"); num.value = fmt(+n.value);
+      live.querySelector(".bar i").style.width = (n.value*100)+"%"; const row = live.querySelector(`[data-shape="${st.edit}"] .val`);
+      if (row) row.textContent = fmt(+n.value); };
+    if (act === "num") n.onchange = () => { const v = Math.min(1, Math.max(0, +n.value || 0)); st.weights[st.edit] = v; draw(); };
+  });
+  const q = live.querySelector("#q");
+  if (q){ q.oninput = () => { st.q = q.value; const pos = q.selectionStart; draw(); const nq = live.querySelector("#q"); nq.focus(); nq.setSelectionRange(pos,pos); }; }
+  // 右键：形态键行弹菜单
+  live.querySelectorAll(".trow.shape").forEach(r => r.oncontextmenu = e => {
+    e.preventDefault(); st.ctx = r.dataset.shape; st.edit = null; draw(); });
+  // 点空白处 / Esc 关闭
+  live.onmousedown = e => { if (!e.target.closest(".pop") && !e.target.closest(".ctx") && !e.target.closest(".trow.shape")) { st.ctx = null; st.edit = null; draw(); } };
+  document.onkeydown = e => { if (e.key === "Escape"){ st.ctx = null; st.edit = null; draw(); } };
+}
+draw();
+
+/* ===== 静态状态 ===== */
+function scrolledTo(el, shape){
+  const row = el.querySelector(`[data-shape="${shape}"]`);
+  if (row) row.scrollIntoView({block:"center"});
+  place(el);
+}
+const A = freshState(); A.open = {0:false}; A.hidden = {}; A.weights = {}; A.selected = null;
+render(document.getElementById("snapA"), A, false);
+const B = freshState(); B.open = {0:true, "0.shape":true}; B.q = "mouth"; B.hidden = {};
+render(document.getElementById("snapB"), B, false);
+const C = freshState(); C.open = {0:true, "0.shape":true}; C.hidden = {}; C.ctx = "jawOpen";
+const elC = document.getElementById("snapC");
+render(elC, C, false); scrolledTo(elC, "jawOpen");
+const D = freshState(); D.open = {0:true, "0.shape":true}; D.hidden = {}; D.edit = "jawOpen"; D.weights = {jawOpen:0.6};
+const elD = document.getElementById("snapD");
+render(elD, D, false); scrolledTo(elD, "jawOpen");
+</script>
+</body>
+</html>

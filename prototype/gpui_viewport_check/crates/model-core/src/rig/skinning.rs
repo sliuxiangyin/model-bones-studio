@@ -69,6 +69,75 @@ impl Default for NearestSegmentSolver {
     }
 }
 
+const LEGS: [[BoneName; 4]; 2] = [
+    [BoneName::ThighL, BoneName::ShinL, BoneName::FootL, BoneName::ToeL],
+    [BoneName::ThighR, BoneName::ShinR, BoneName::FootR, BoneName::ToeR],
+];
+
+// SHA rest space: +X left, +Z up. Derive all bands from the bind skeleton.
+struct LegBands {
+    chains: [[usize; 4]; 2],
+    pelvis: usize,
+    center: f32,
+    hip: f32,
+    length: f32,
+}
+
+fn ramp(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl LegBands {
+    fn new(bones: &[&crate::skeleton::SkeletonBone]) -> Option<Self> {
+        let index = |name: BoneName| bones.iter().position(|b| b.name == name.as_str());
+        let mut chains = [[0; 4]; 2];
+        for (chain, names) in chains.iter_mut().zip(LEGS) {
+            for (slot, name) in chain.iter_mut().zip(names) {
+                *slot = index(name)?;
+            }
+        }
+        let [left, right] = chains.map(|c| bones[c[0]].head);
+        let length = (left.z + right.z - bones[chains[0][1]].head.z - bones[chains[1][1]].head.z) * 0.5;
+        if left.x <= right.x || length <= 1e-5 { return None; }
+        Some(Self { chains, pelvis: index(BoneName::Pelvis)?, center: (left.x + right.x) * 0.5,
+            hip: (left.z + right.z) * 0.5, length })
+    }
+
+    fn constrain(&self, p: Vec3, segments: &[(Vec3, Vec3)], row: &mut [f32]) {
+        let x = (p.x - self.center) / self.length;
+        let down = (self.hip - p.z) / self.length;
+        // Fade the generic torso field into pelvis before bending at the hip.
+        let torso = 1.0 - ramp(-0.32, -0.10, down);
+        for i in self.chains.into_iter().flatten() {
+            row[i] = 0.0;
+        }
+        if torso >= 1.0 { return; }
+        let scale = torso / row.iter().sum::<f32>().max(f32::EPSILON);
+        for value in row.iter_mut() { *value *= scale; }
+        let hip = ramp(-0.10, 0.24, down);
+        row[self.pelvis] += (1.0 - torso) * (1.0 - hip);
+        if hip == 0.0 { return; }
+
+        // Only the crotch bridges both sides. Below it even inner feet are exclusive.
+        let width = 0.06 * (1.0 - ramp(0.10, 0.28, down));
+        let left = if width > 0.0 { ramp(-width, width, x) } else { f32::from(x >= 0.0) };
+        for ([thigh, shin, foot, toe], share) in self.chains.into_iter().zip([left, 1.0 - left]) {
+            if share == 0.0 { continue; }
+            let len = self.length;
+            let knee = ramp(-0.09, 0.09, (segments[shin].0.z - p.z) / len);
+            let ankle = ramp(-0.11, 0.11, (segments[foot].0.z - p.z) / len);
+            let (base, tip) = segments[toe];
+            let bend = ramp(-0.07, 0.07, (p - base).dot((tip - base).normalize_or_zero()) / len);
+            let w = hip * share;
+            row[thigh] = w * (1.0 - knee);
+            row[shin] = w * knee * (1.0 - ankle);
+            row[foot] = w * knee * ankle * (1.0 - bend);
+            row[toe] = w * knee * ankle * bend;
+        }
+    }
+}
+
 impl WeightSolver for NearestSegmentSolver {
     fn name(&self) -> &'static str {
         "nearest-segment inverse-square + neighbor smoothing"
@@ -135,6 +204,12 @@ impl WeightSolver for NearestSegmentSolver {
             std::mem::swap(&mut dense, &mut next);
         }
 
+        // Project after smoothing so edges cannot reintroduce forbidden influences.
+        if let Some(legs) = LegBands::new(&deform_bones) {
+            for (&p, row) in mesh.positions.iter().zip(dense.chunks_exact_mut(n_bones)) {
+                legs.constrain(p, &segments, row);
+            }
+        }
         // Pack: normalize, keep the top `keep` influences, renormalize.
         let mut per_vertex = Vec::with_capacity(n);
         let mut order: Vec<usize> = (0..n_bones).collect();
@@ -523,6 +598,39 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
         });
     }
 
+    let deform: Vec<_> = skeleton.bones.iter().filter(|b| b.deform).collect();
+    if let Some(bands) = LegBands::new(&deform) {
+        let names: Vec<_> = weights.palette.iter().map(|n| BoneName::parse(n)).collect();
+        for (side, label) in ["left leg isolation", "right leg isolation"].into_iter().enumerate() {
+            let mut leak = 0.0_f32;
+            let mut thigh = 1.0_f32;
+            let mut follow = 1.0_f32;
+            let mut samples = 0;
+            for (p, row) in mesh.positions.iter().zip(&weights.per_vertex) {
+                let dx = (p.x - bands.center) * if side == 0 { 1.0 } else { -1.0 };
+                if dx <= 0.065 * bands.length { continue; }
+                let sum = |bones: &[BoneName]| row.iter().filter(|i| {
+                    names.get(i.bone as usize).is_some_and(|n| n.is_some_and(|b| bones.contains(&b)))
+                }).map(|i| i.weight).sum::<f32>();
+                leak = leak.max(sum(&LEGS[1 - side]));
+                let down = (bands.hip - p.z) / bands.length;
+                if down >= 0.30 {
+                    follow = follow.min(sum(&LEGS[side]));
+                }
+                if (0.35..=0.90).contains(&down) {
+                    samples += 1;
+                    thigh = thigh.min(sum(&LEGS[side][..1]));
+                }
+            }
+            checks.push(StructureCheck {
+                label,
+                passed: samples > 0 && leak <= 1e-6 && thigh >= 0.90 && follow >= 0.9999,
+                detail: format!("opposite max {leak:.7}, mid-thigh min {thigh:.5} ({samples} verts), chain min {follow:.5}"),
+                errors: Vec::new(),
+            });
+        }
+    }
+
     // 8. P2-6: skin next to each brow segment must carry that brow's weight.
     //    Otherwise brow_down moves the eyebrow strips like stickers.
     let brow_indices: std::collections::HashSet<u16> = weights
@@ -578,6 +686,158 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
             vec!["brow weight band is missing or too narrow".to_string()]
         },
     });
+
+    // 9. P2-7 hand weight hygiene: fingers must not smear into each other
+    //    (cross-finger weight is only allowed on the narrow seam fabric between
+    //    touching fingers), and the hand↔finger transition must not be a hard
+    //    0/1 cut. Both limits scale with the geometry, not with this asset.
+    for left in [true, false] {
+        let suffix = if left { "_l" } else { "_r" };
+        let hand_name = if left { BoneName::HandL.as_str() } else { BoneName::HandR.as_str() };
+        let Some(hand_index) = weights.palette.iter().position(|name| name == hand_name) else {
+            continue;
+        };
+        let mut finger_order: Vec<String> = Vec::new();
+        let mut finger_segments: HashMap<String, [Option<u16>; 3]> = HashMap::new();
+        for (name, _, _) in crate::skeleton::finger_bone_segments() {
+            let Some(stem) = name.strip_suffix(suffix) else { continue };
+            let Some((finger, segment)) = stem.rsplit_once('_') else { continue };
+            let segment = match segment {
+                "01" => 0_usize,
+                "02" => 1,
+                "03" => 2,
+                _ => continue,
+            };
+            let Some(palette_index) = weights.palette.iter().position(|entry| entry == name) else {
+                continue;
+            };
+            let entry = finger_segments.entry(finger.to_string()).or_insert_with(|| {
+                finger_order.push(finger.to_string());
+                [None; 3]
+            });
+            entry[segment] = Some(palette_index as u16);
+        }
+        let mut bone_owner: HashMap<u16, (usize, usize)> = HashMap::new();
+        let mut side_bones: std::collections::HashSet<u16> = std::collections::HashSet::new();
+        side_bones.insert(hand_index as u16);
+        for (chain, finger) in finger_order.iter().enumerate() {
+            let Some(slots) = finger_segments.get(finger) else { continue };
+            for (segment, slot) in slots.iter().enumerate() {
+                if let Some(bone) = slot {
+                    bone_owner.insert(*bone, (chain, segment));
+                    side_bones.insert(*bone);
+                }
+            }
+        }
+        if bone_owner.is_empty() {
+            continue;
+        }
+        let mask: Vec<bool> = weights
+            .per_vertex
+            .iter()
+            .map(|slot| slot[0].weight > 1e-6 && side_bones.contains(&slot[0].bone))
+            .collect();
+        let hand_weight = |vertex: usize| -> f32 {
+            weights.per_vertex[vertex]
+                .iter()
+                .filter(|influence| influence.weight > 0.0 && influence.bone == hand_index as u16)
+                .map(|influence| influence.weight)
+                .sum()
+        };
+        let mut finger_dominant = 0_usize;
+        let mut cross_sum = 0.0_f64;
+        let mut over_005 = 0_usize;
+        let mut over_020 = 0_usize;
+        let mut cross_max = 0.0_f32;
+        let mut max_chains = 0_usize;
+        for vertex in 0..weights.per_vertex.len() {
+            if !mask[vertex] {
+                continue;
+            }
+            let slot = weights.per_vertex[vertex];
+            let Some(&(own_chain, _)) = bone_owner.get(&slot[0].bone) else { continue };
+            finger_dominant += 1;
+            let mut cross = 0.0_f32;
+            let mut chains: Vec<usize> = Vec::new();
+            for influence in slot.iter() {
+                if influence.weight <= 1e-6 {
+                    continue;
+                }
+                let Some(&(chain, _)) = bone_owner.get(&influence.bone) else { continue };
+                if !chains.contains(&chain) {
+                    chains.push(chain);
+                }
+                if chain != own_chain {
+                    cross += influence.weight;
+                }
+            }
+            cross_sum += cross as f64;
+            over_005 += usize::from(cross > 0.05);
+            over_020 += usize::from(cross > 0.20);
+            cross_max = cross_max.max(cross);
+            max_chains = max_chains.max(chains.len());
+        }
+        let mean_cross = if finger_dominant > 0 {
+            (cross_sum / finger_dominant as f64) as f32
+        } else {
+            0.0
+        };
+        let share_005 = if finger_dominant > 0 {
+            over_005 as f32 / finger_dominant as f32
+        } else {
+            0.0
+        };
+        let share_020 = if finger_dominant > 0 {
+            over_020 as f32 / finger_dominant as f32
+        } else {
+            0.0
+        };
+        let cross_ok = finger_dominant >= 20
+            && mean_cross <= 0.05
+            && share_005 <= 0.20
+            && share_020 <= 0.12
+            && max_chains <= 3;
+        checks.push(StructureCheck {
+            label: if left {
+                "hand cross-finger weights left"
+            } else {
+                "hand cross-finger weights right"
+            },
+            passed: cross_ok,
+            detail: format!(
+                "{finger_dominant} finger verts; mean cross {mean_cross:.4} (≤0.05), >0.05 {:.1}% (≤20%), >0.20 {:.1}% (≤12%), max {cross_max:.3}, chains/vertex {max_chains} (≤3)",
+                share_005 * 100.0,
+                share_020 * 100.0
+            ),
+            errors: Vec::new(),
+        });
+        let mut region_triangles = 0_usize;
+        let mut seam_triangles = 0_usize;
+        for triangle in &mesh.triangles {
+            let vertices = [triangle[0] as usize, triangle[1] as usize, triangle[2] as usize];
+            if !vertices.iter().all(|&vertex| mask[vertex]) {
+                continue;
+            }
+            region_triangles += 1;
+            let has_pure_hand = vertices.iter().any(|&vertex| hand_weight(vertex) >= 0.99);
+            let has_half_finger = vertices.iter().any(|&vertex| {
+                1.0 - hand_weight(vertex) >= 0.5
+                    && bone_owner.contains_key(&weights.per_vertex[vertex][0].bone)
+            });
+            if has_pure_hand && has_half_finger {
+                seam_triangles += 1;
+            }
+        }
+        let seam_ok = region_triangles > 0 && seam_triangles * 200 <= region_triangles;
+        checks.push(StructureCheck {
+            label: if left { "hand-finger seam left" } else { "hand-finger seam right" },
+            passed: seam_ok,
+            detail: format!(
+                "{seam_triangles}/{region_triangles} hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%"
+            ),
+            errors: Vec::new(),
+        });
+    }
 
     StructureReport { checks }
 }

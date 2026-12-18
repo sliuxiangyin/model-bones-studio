@@ -29,3 +29,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# 大模型密钥（本地文件，不入库）
+prototype/turn_manager/configs/llm.key

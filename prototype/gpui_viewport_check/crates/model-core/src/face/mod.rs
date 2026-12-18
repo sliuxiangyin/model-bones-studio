@@ -8,6 +8,7 @@ pub mod faceit_weights;
 pub mod frame;
 pub mod morph;
 pub mod morph_bake;
+pub mod sculpt;
 pub mod parts;
 pub mod pose_bake;
 pub mod rig_fit;

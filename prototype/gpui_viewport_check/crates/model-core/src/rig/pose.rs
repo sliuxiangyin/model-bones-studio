@@ -4,10 +4,12 @@
 //! Public items are re-exported so existing `crate::pose::X` paths keep working.
 
 mod body_probes;
+mod controllers;
 mod finger;
 mod state;
 
 pub use body_probes::*;
+pub use controllers::*;
 pub use finger::{debug_stretch, finger_pose, FingerPoseKind};
 pub use state::*;
 
@@ -157,7 +159,43 @@ pub fn run_probes(
             if outcome.passed { "pass" } else { "FAIL" }
         ));
     }
-    report.push_str("=== note: direction/symmetry assertions only; deformation quality stays a deferred warning ===\n");
+    // Compare with skinned rest to exclude inverse-bind roundoff from drift.
+    use crate::config::BoneName;
+    let rest = PoseState::rest(bind.bone_count());
+    let neutral = cpu_skin(mesh, weights, &compute_joint_matrices(bind, &rest), &palette_to_bone);
+    for (label, bone, side, angle) in [
+        ("left hip isolation", BoneName::ThighL, 1.0, -90.0),
+        ("right hip isolation", BoneName::ThighR, -1.0, -90.0),
+        ("left knee isolation", BoneName::ShinL, 1.0, 28.0),
+        ("right knee isolation", BoneName::ShinR, -1.0, 28.0),
+    ] {
+        let mut count = 0;
+        let mut drift = 0.0_f32;
+        let mut motion = 0.0_f32;
+        if let (Some(i), Some(l), Some(r)) = (bind.bone_index(bone.as_str()),
+            bind.bone_index(BoneName::ThighL.as_str()), bind.bone_index(BoneName::ThighR.as_str())) {
+            let center = (bind.bone_head(l) + bind.bone_head(r)) * 0.5;
+            let len = bind.bone_head(l).distance(bind.bone_tail(l));
+            let mut pose = rest.clone();
+            pose.set_axis_rotation(i, 0, angle);
+            let posed = cpu_skin(mesh, weights, &compute_joint_matrices(bind, &pose), &palette_to_bone);
+            for (v, p) in mesh.positions.iter().enumerate() {
+                if p.z > center.z + 0.1 * len { continue; }
+                let dx = side * (p.x - center.x);
+                let delta = posed[v].distance(neutral[v]);
+                if dx < -0.065 * len {
+                    count += 1;
+                    drift = drift.max(delta);
+                } else if dx > 0.065 * len {
+                    motion = motion.max(delta);
+                }
+            }
+        }
+        let passed = count > 0 && drift < 1e-5 && motion > 1e-3;
+        let detail = format!("{count} opposite verts, max drift {drift:.8}, active max {motion:.5}");
+        report.push_str(&format!("{label}: {detail} {}\n", if passed { "pass" } else { "FAIL" }));
+        checks.push(crate::skeleton::StructureCheck { label, passed, detail, errors: Vec::new() });
+    }
 
     // P2-7 手指探针：握拳 / 点指 / 对掌 + 掌心刚性。
     let (finger_checks, finger_lines) = finger::run_finger_probes(bind, mesh, weights);

@@ -71,100 +71,6 @@ impl GpuRenderer {
         &self.components
     }
 
-    /// Build the screen-space view gizmo as overlay instances.
-    ///
-    /// Reference-space pixels (config::WIDTH/HEIGHT) are mapped to NDC here so
-    /// the picture stays anchored to the viewport corner at any framebuffer
-    /// size. The line and dot use the same shapes as the skeleton overlay; a
-    /// depth of -1 keeps them in front of the mesh so the gizmo is always
-    /// readable. Back axes are emitted first so front ones paint over them.
-    fn gizmo_instances(&self, yaw: f32, pitch: f32) -> [OverlayInstance; crate::gizmo::GIZMO_INSTANCE_COUNT] {
-        use crate::gizmo::{GIZMO_CENTER_PX, GlyphSegment, push_label_segments, view_gizmo_axes};
-        fn rgba(color: u32) -> [f32; 4] {
-            [
-                ((color >> 16) & 0xff) as f32 / 255.0,
-                ((color >> 8) & 0xff) as f32 / 255.0,
-                (color & 0xff) as f32 / 255.0,
-                1.0,
-            ]
-        }
-        fn to_ndc(x: f32, y: f32) -> [f32; 2] {
-            [
-                x / WIDTH as f32 * 2.0 - 1.0,
-                1.0 - y / HEIGHT as f32 * 2.0,
-            ]
-        }
-        let scale = self.width as f32 / WIDTH as f32;
-        let mut axes: Vec<_> = view_gizmo_axes(yaw, pitch).into_iter().collect();
-        axes.sort_by(|a, b| a.depth.total_cmp(&b.depth));
-        let mut instances = Vec::with_capacity(crate::gizmo::GIZMO_INSTANCE_COUNT);
-        let center = to_ndc(GIZMO_CENTER_PX.0, GIZMO_CENTER_PX.1);
-        // Backing disc first: gives the corner widget a readable surface even
-        // over a bright mesh, matching the inspector compass's two circles.
-        instances.push(OverlayInstance {
-            p0: center,
-            p1: center,
-            color: [0.106, 0.118, 0.141, 0.82],
-            occluded_color: [0.106, 0.118, 0.141, 0.82],
-            meta: [-1.0, 70.0 * scale, 1.0, 0.0],
-        });
-        for axis in &axes {
-            let end = to_ndc(GIZMO_CENTER_PX.0 + axis.screen_x, GIZMO_CENTER_PX.1 + axis.screen_y);
-            let color = rgba(axis.color);
-            instances.push(OverlayInstance {
-                p0: center,
-                p1: end,
-                color,
-                occluded_color: color,
-                meta: [-1.0, 3.0 * scale, 0.0, 0.0],
-            });
-            instances.push(OverlayInstance {
-                p0: end,
-                p1: end,
-                color,
-                occluded_color: color,
-                meta: [-1.0, if axis.positive { 9.0 } else { 5.0 } * scale, 1.0, 0.0],
-            });
-        }
-        // Direction labels are vector strokes in the same overlay pass: no
-        // font atlas and no extra draw call. Each label sits just beyond its
-        // axis end and is clamped inside the reference viewport so the +X / +Y
-        // ends (pointing toward the top-right edge) never get clipped. A
-        // negative axis's label is dimmed via its source-record colour.
-        let mut label_strokes: Vec<GlyphSegment> = Vec::new();
-        for axis in &axes {
-            label_strokes.clear();
-            let end_x = GIZMO_CENTER_PX.0 + axis.screen_x;
-            let end_y = GIZMO_CENTER_PX.1 + axis.screen_y;
-            let magnitude = axis.screen_x.hypot(axis.screen_y).max(1e-3);
-            let dx = axis.screen_x / magnitude;
-            let dy = axis.screen_y / magnitude;
-            let label_cx = (end_x + dx * 14.0).clamp(16.0, WIDTH as f32 - 16.0);
-            let label_cy = (end_y + dy * 14.0).clamp(16.0, HEIGHT as f32 - 16.0);
-            push_label_segments(axis.label, label_cx, label_cy, 15.0, 15.0, &mut label_strokes);
-            debug_assert_eq!(label_strokes.len(), crate::gizmo::label_segment_count(axis.label));
-            // Brighten the axis colour for legibility, keeping the positive /
-            // negative tint distinction from the source record.
-            let base = rgba(axis.color);
-            let color = [
-                (base[0] * 0.35 + 0.65).min(1.0),
-                (base[1] * 0.35 + 0.65).min(1.0),
-                (base[2] * 0.35 + 0.65).min(1.0),
-                1.0,
-            ];
-            for [from, to] in label_strokes.drain(..) {
-                instances.push(OverlayInstance {
-                    p0: to_ndc(from[0], from[1]),
-                    p1: to_ndc(to[0], to[1]),
-                    color,
-                    occluded_color: color,
-                    meta: [-1.0, 1.5 * scale, 0.0, 0.0],
-                });
-            }
-        }
-        instances.try_into().unwrap_or_else(|_| unreachable!("gizmo emits exactly GIZMO_INSTANCE_COUNT entries"))
-    }
-
     /// Restrict the draw to the primitives accepted by `keep`.
     ///
     /// The vertex buffer stays whole; only the index buffer is rebuilt, so
@@ -212,21 +118,22 @@ impl GpuRenderer {
         let started = Instant::now();
         // P1: nothing below is recomputed or re-uploaded unless the pose,
         // camera or selection actually changed since the previous frame.
-        let pose_changed = self.cached_pose.as_ref() != Some(pose);
+        let pose_changed = self.cached_pose.as_ref() != Some(pose)
+            || self.cached_morph.as_ref() != Some(&self.morph_state);
         let camera_changed = self.cached_camera != Some(camera);
         let selection_changed = self.cached_selected_bone != Some(selected_bone);
-        let view_projection = compute_view_projection_aspect(camera, self.center, self.radius, self.width as f32 / self.height as f32);
+        let view_projection = compute_view_projection_aspect(camera, self.center, self.radius, self.aspect);
+        // Pose-mode controller overlay: CPU-built instances, only rebuilt when
+        // pose/camera/aspect/overlay state changed.
+        self.sync_controller_overlay(pose, camera, view_projection);
+        self.sync_annotation_overlay(camera, view_projection);
         if camera_changed {
             let uniform = CameraUniform { view_projection: view_projection.to_cols_array_2d() };
             self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
-            // The view gizmo only depends on yaw/pitch, so it is regenerated
-            // here — never on pose or selection changes.
-            let gizmo = self.gizmo_instances(camera.yaw, camera.pitch);
-            self.queue.write_buffer(&self.gizmo_buffer, 0, bytemuck::cast_slice(&gizmo));
         }
 
         if pose_changed {
-            let joints = compute_joint_matrices(&self.rig_bind, pose);
+            let joints = model_core::pose::facial_joints(&self.rig_bind, pose, self.morph_names(), self.morph_weights());
             let mut joints_uniform = JointsUniform { matrices: [[[0.0; 4]; 4]; JOINT_COUNT] };
             for (index, matrix) in joints.iter().take(JOINT_COUNT).enumerate() {
                 joints_uniform.matrices[index] = matrix.to_cols_array_2d();
@@ -245,15 +152,32 @@ impl GpuRenderer {
         // P2: the GPU projection pass (dispatched below) reads the same joint
         // and camera uniforms. Only the selected bone index changes here;
         // endpoints, colours and radii were baked at construction time.
+        // `set_hidden_bones` clears `cached_selected_bone`, so a visibility
+        // change surfaces as a selection change and re-uploads the compute
+        // params (now carrying the new hide mask).
         let overlay_changed = pose_changed || camera_changed || selection_changed;
         if selection_changed {
             let params = OverlayComputeParams {
                 selected: selected_bone.map_or(u32::MAX, |index| index as u32),
                 count: self.overlay_instance_count,
-                pad: [0; 2],
+                pad: self.hidden_bone_mask,
                 viewport: [self.width as f32, self.height as f32, self.width as f32 / WIDTH as f32, 0.0],
             };
             self.queue.write_buffer(&self.overlay_compute_params_buffer, 0, bytemuck::bytes_of(&params));
+
+            // Weight heat: enabled only for a selected *deform* bone. Control
+            // bones (root/eye/lid) are never in a weight palette; leaving heat
+            // off for them keeps non-skinned meshes (all pointing at root) from
+            // lighting up as a false full-body gradient.
+            let heat: (u32, u32) = selected_bone
+                .filter(|&index| self.skeleton.bones.get(index).is_some_and(|bone| bone.deform))
+                .map(|index| (index as u32, 1))
+                .unwrap_or((u32::MAX, 0));
+            if self.cached_weight_heat != Some(heat) {
+                let uniform = WeightHeatUniform { selected: heat.0, enabled: heat.1 };
+                self.queue.write_buffer(&self.weight_heat_buffer, 0, bytemuck::bytes_of(&uniform));
+                self.cached_weight_heat = Some(heat);
+            }
         }
 
         // Pick parameters go in before the encoder is built so the compute
@@ -382,12 +306,36 @@ impl GpuRenderer {
             pass.set_pipeline(&self.overlay_pipeline);
             pass.set_bind_group(2, &self.overlay_params_group, &[]);
             pass.set_bind_group(3, &self.overlay_depth_group, &[]);
-            pass.set_vertex_buffer(0, self.overlay_buffer.slice(..));
-            pass.draw(0..6, 0..self.overlay_instance_count);
-            // View-axis gizmo: same overlay shader/pipeline, separate instance
-            // buffer. Drawn last so its lines/dots sit above the bone overlay.
-            pass.set_vertex_buffer(0, self.gizmo_buffer.slice(..));
-            pass.draw(0..6, 0..crate::gizmo::GIZMO_INSTANCE_COUNT as u32);
+            if !self.sculpt_active {
+                if !self.annotation_overlay.visible {
+                    pass.set_vertex_buffer(0, self.overlay_buffer.slice(..));
+                    pass.draw(0..6, 0..self.overlay_instance_count);
+                }
+                // Pose-mode controllers sit above the skeleton overlay.
+                if self.controller_count > 0 {
+                    pass.set_vertex_buffer(0, self.controller_buffer.slice(..));
+                    pass.draw(0..6, 0..self.controller_count);
+                }
+                // Editable body/face annotations sit on top of the skeleton overlay.
+                if self.annotation_count > 0 {
+                    pass.set_vertex_buffer(0, self.annotation_buffer.slice(..));
+                    pass.draw(0..6, 0..self.annotation_count);
+                }
+            }
+            // Sculpt blink marks reuse the old gizmo instance buffer: same
+            // overlay shader/pipeline, drawn last so they sit above the bone
+            // overlay. The view-axis gizmo itself is drawn by GPUI now.
+            if self.sculpt_active && !self.blink_marks.is_empty() {
+                // Viewport data: red paired points, teal target seam, gold selection.
+                let project=|p|view_projection.project_point3(p).truncate().to_array();
+                let marks:Vec<_>=self.blink_marks.iter().take(256).map(|&(a,b,k)|{
+                    let color=match k {0=>[1.,1.,1.,0.65],1=>[0.,0.85,0.8,1.],2=>[1.,0.16,0.18,1.],3=>[1.,0.8,0.1,1.],_=>[1.;4]};
+                    OverlayInstance{p0:project(a),p1:project(b),color,occluded_color:color,meta:[-1.,[1.5,3.,7.,11.,4.][k],if k>=2{1.}else{0.},0.]}
+                }).collect();
+                self.queue.write_buffer(&self.gizmo_buffer,0,bytemuck::cast_slice(&marks));
+                pass.set_vertex_buffer(0,self.gizmo_buffer.slice(..));
+                pass.draw(0..6,0..marks.len() as u32);
+            }
         }
         if selected_part.is_some_and(|id| id != 0) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

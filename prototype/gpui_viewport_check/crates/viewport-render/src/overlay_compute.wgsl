@@ -46,8 +46,11 @@ struct OverlayInstance {
 struct ComputeParams {
     selected: u32,
     count: u32,
-    pad0: u32,
-    pad1: u32,
+    // Bone visibility bitmask: pad0 covers bones 0..31, pad1 covers 32..59.
+    // A set bit hides that bone's line + head dot (kind 0 / 1). Landmarks
+    // (kind 2) are never hidden by it.
+    hide_lo: u32,
+    hide_hi: u32,
     // xy = target size, z = radius scale (width / reference width).
     viewport: vec4<f32>,
 };
@@ -103,6 +106,17 @@ fn cs_project_overlay(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         instance.p0 = head.xy;
         instance.p1 = tail.xy;
+    }
+    // Bone visibility: hide line + head-dot instances whose joint index has
+    // its bit set. Only bone sources (kind 0 / 1) participate; landmarks stay.
+    let kind = source.source_meta.y;
+    if (kind < 1.5 && anchor < 60u) {
+        let word = select(compute_params.hide_lo, compute_params.hide_hi, anchor >= 32u);
+        let bit = anchor % 32u;
+        if (((word >> bit) & 1u) == 1u) {
+            instance.color.a = 0.0;
+            instance.occluded_color.a = 0.0;
+        }
     }
     overlay_instances[index] = instance;
 }

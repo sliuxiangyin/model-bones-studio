@@ -1,0 +1,20 @@
+[package]
+name = "turn_debugger"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["mic", "asr-voxnexus", "silero-vad", "llm-siliconflow"]
+mic = ["turn_manager/mic"]
+asr-voxnexus = ["turn_manager/asr-voxnexus"]
+silero-vad = ["turn_manager/silero-vad"]
+llm-siliconflow = ["turn_manager/llm-siliconflow"]
+
+[dependencies]
+gpui-kit = "=1.0.0"
+turn_manager = { path = ".." }
+serde_json = "1"
+anyhow = "1"
+
+[profile.dev]
+debug = 0

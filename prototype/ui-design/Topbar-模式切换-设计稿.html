@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Topbar 拉通 + 编辑/姿态模式 · UI 设计稿</title>
+<style>
+  /* ===== 设计 token：对应 gpui-kit Dark 语义色（近似，沿用现有设计稿） ===== */
+  :root{
+    --bg:#17191e;
+    --panel:#252830;
+    --card:#2a2d35;
+    --card2:#22252c;
+    --menubar:#292c34;
+    --input:#1e2127;
+    --border:#3a3e48;
+    --fg:#e6e8ec;
+    --muted:#9aa1ad;
+    --accent:#4f8ff7;
+    --accent-fg:#ffffff;
+    --warning:#e0a640;
+    --success:#4fb67a;
+    --danger:#e06a6a;
+    --hover:rgba(255,255,255,.05);
+    --shadow:0 8px 24px rgba(0,0,0,.45);
+    --mono:"Consolas","Cascadia Mono","JetBrains Mono",monospace;
+    /* 视窗叠加数据语义色（与 UI 主题无关，保留原色） */
+    --amber:#ffbe37; --blue:#41cdff; --pink:#ff699b; --silver:#b8c0cc;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);overflow-x:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .page{max-width:1280px;margin:0 auto;padding:28px 24px 56px;display:flex;flex-direction:column;gap:32px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  h2{font-size:15px;margin:0}
+  .section{display:flex;flex-direction:column;gap:14px}
+  .note{font-size:12px;color:var(--muted)}
+  .kbd{font:11px var(--mono);background:var(--input);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--fg)}
+
+  /* ===== 通用小窗（现状对比用） ===== */
+  .mini{width:100%;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel);font-size:11px}
+  .mini .mb{display:flex;align-items:center;gap:12px;height:28px;padding:0 12px;background:var(--menubar);color:var(--fg)}
+  .mini .mb .app{font-weight:700}
+  .mini .mb .menu{color:var(--fg)}
+  .mini .mb .tag{margin-left:auto;color:var(--muted)}
+  .mini .mbody{display:flex;height:210px}
+  .mini .mcol{padding:10px}
+  .mini .mleft{width:200px;background:var(--panel);border-right:1px solid var(--border)}
+  .mini .mcenter{flex:1;background:var(--bg)}
+  .mini .mright{width:230px;background:var(--panel);border-left:1px solid var(--border)}
+  .strip{display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;background:var(--card2);color:var(--muted);border-bottom:1px solid var(--border)}
+  .mright .strip{border-bottom:1px solid var(--border)}
+  .chip{padding:2px 8px;border-radius:6px;background:#383c46;color:var(--fg);font-size:11px;white-space:nowrap}
+  .chip.on{background:#315b4b}
+  .tree-line{padding:2px 0;color:var(--fg)}
+  .tree-line .ind{padding-left:14px;color:var(--muted)}
+  .redbox{outline:1.5px dashed var(--danger);outline-offset:-1px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+
+  /* ===== 主原型窗口 ===== */
+  .window{width:100%;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--panel);
+    box-shadow:var(--shadow);display:flex;flex-direction:column}
+  .menubar{display:flex;align-items:center;gap:14px;height:36px;padding:0 16px;background:var(--menubar);font-size:13px;flex:none}
+  .menubar .app{font-weight:700}
+  .menubar .menu{color:var(--fg)}
+  .menubar .tag{margin-left:auto;color:var(--muted);font-size:12px}
+
+  /* —— 新拉通 Topbar —— */
+  .topbar{display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;background:var(--card2);
+    border-bottom:1px solid var(--border);flex:none}
+  .tb-left{display:flex;align-items:center;gap:8px;flex:none}
+  .tb-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .tb-select{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--border);
+    background:var(--input);border-radius:6px;color:var(--fg);font-size:12px;cursor:pointer;white-space:nowrap}
+  .tb-select:hover{background:var(--hover)}
+  .tb-select .chev{width:10px;height:10px;color:var(--muted)}
+  .tb-select .chev svg{width:10px;height:10px}
+  .tb-select.mode{border-color:var(--accent);background:rgba(79,143,247,.12)}
+  .tb-hint{flex:1;min-width:0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tb-right{display:flex;align-items:center;gap:10px;flex:none}
+  .tb-toggle{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--border);
+    background:#383c46;border-radius:6px;color:var(--fg);font-size:12px;cursor:pointer;white-space:nowrap}
+  .tb-toggle.on{background:#315b4b;border-color:#3f7a64}
+  .tb-toggle svg{width:12px;height:12px}
+  .tb-pipe{color:var(--muted);font-size:11px;white-space:nowrap}
+
+  /* 模式下拉 */
+  .mode-wrap{position:relative}
+  .mode-menu{position:absolute;top:30px;left:0;z-index:30;min-width:132px;background:var(--card);
+    border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow);padding:4px;display:flex;flex-direction:column;gap:2px}
+  .mode-menu.hidden{display:none}
+  .mode-menu .mi{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border-radius:5px;font-size:12px;cursor:pointer}
+  .mode-menu .mi:hover{background:rgba(79,143,247,.25)}
+  .mode-menu .mi .dot{width:6px;height:6px;border-radius:50%;background:var(--muted)}
+  .mode-menu .mi.active .dot{background:var(--accent)}
+  .mode-menu .mi.active{color:var(--fg);font-weight:600}
+
+  /* —— 三栏主体 —— */
+  .body{display:flex;flex:1;min-height:0}
+  .left{width:220px;flex:none;background:var(--panel);border-right:1px solid var(--border);padding:12px;
+    display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+  .right{width:260px;flex:none;background:var(--panel);border-left:1px solid var(--border);padding:12px;
+    display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+  .viewport{flex:1;min-width:0;background:var(--bg);position:relative;display:flex;align-items:center;justify-content:center}
+  .viewport svg{width:100%;height:100%;display:block}
+
+  .panel-title{font-size:13px;font-weight:700;color:var(--fg)}
+  .group-h{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;margin-top:4px}
+  .tree{display:flex;flex-direction:column;gap:2px}
+  .trow{display:flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:5px;font-size:12px;white-space:nowrap;overflow:hidden}
+  .trow:hover{background:var(--hover)}
+  .trow .chev{width:11px;height:11px;flex:none;color:var(--muted);display:inline-flex}
+  .trow .chev svg{width:10px;height:10px}
+  .trow .ico{width:12px;height:12px;flex:none;color:var(--muted);display:inline-flex}
+  .trow .ico svg{width:12px;height:12px}
+  .trow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .trow .cnt{font-size:10px;color:var(--muted);font-family:var(--mono)}
+  .trow .eye{width:18px;height:18px;flex:none;border:0;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center;border-radius:4px;cursor:pointer}
+  .trow .eye svg{width:13px;height:13px}
+  .trow.root .name{font-weight:600}
+  .trow.shape .name{font-family:var(--mono);font-size:11px}
+  .trow.shape .val{font-family:var(--mono);font-size:11px;color:var(--muted);flex:none;min-width:34px;text-align:right}
+  .trow.shape.on .val{color:var(--accent);font-weight:600}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .card-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-h .t{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
+  .badge{font-size:11px;padding:1px 8px;border-radius:999px;background:rgba(79,143,247,.18);color:var(--accent)}
+  .badge.warn{background:rgba(224,166,64,.18);color:var(--warning)}
+  .badge.muted{background:rgba(154,161,173,.15);color:var(--muted)}
+  .note-xs{font-size:11px;color:var(--muted);line-height:1.4}
+  .legend-row{display:flex;align-items:center;gap:8px;font-size:11px}
+  .legend-row i{width:9px;height:9px;border-radius:50%;flex:none}
+
+  .probe-grid{display:flex;flex-wrap:wrap;gap:6px}
+  .pbtn{padding:5px 9px;border-radius:6px;background:#383c46;color:var(--fg);font-size:11px;cursor:pointer;white-space:nowrap}
+  .pbtn.face{background:#51392e}
+  .pbtn.reset{width:100%;text-align:center;background:#51392e;margin-top:2px}
+  .axis-row{display:flex;gap:6px;flex-wrap:wrap}
+  .axis{padding:4px 9px;border-radius:6px;background:#383c46;font-size:11px;cursor:pointer}
+  .status-line{display:flex;gap:6px;font-size:11px;line-height:1.4}
+  .status-line .dot{flex:none;font-family:var(--mono)}
+  .status-line .dot.ok{color:var(--success)}
+  .status-line .dot.warn{color:var(--warning)}
+  .status-line .body-t{color:var(--fg)}
+  .status-line.muted .body-t{color:var(--muted)}
+
+  .statusbar{display:flex;align-items:center;gap:14px;height:26px;padding:0 12px;background:var(--menubar);
+    color:var(--muted);font-size:11px;flex:none}
+
+  /* ===== 槽位拆解特写 ===== */
+  .zoom-wrap{overflow:hidden}
+  .zoom{transform-origin:top left;transform:scale(1.12);margin-bottom:40px}
+  .callouts{display:flex;gap:24px;flex-wrap:wrap;margin-top:18px}
+  .callout{display:flex;gap:10px;max-width:260px}
+  .callout .num{width:20px;height:20px;flex:none;border-radius:50%;background:var(--accent);color:#fff;
+    display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+  .callout .ct{font-size:12px}
+  .callout .ct b{display:block;margin-bottom:2px}
+  .callout .ct span{color:var(--muted)}
+
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  td span{color:var(--muted)}
+  .q{display:flex;flex-direction:column;gap:8px;font-size:13px}
+  .q li{margin-left:18px}
+  .q li span{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div>
+    <h1>Topbar 拉通 + 编辑/姿态模式 · UI 设计稿（待确认）</h1>
+    <div class="sub">Model Bones Studio · 红框区域左右拉通为统一 Topbar，新增「编辑模式 / 姿态模式」切换 · 2026-12-17 · 颜色为 gpui-kit Dark 语义色近似值</div>
+  </div>
+
+  <!-- ===== ① 现状 vs 新结构 对比 ===== -->
+  <div class="section">
+    <h2>① 现状：红框被三栏拆成三段（左 SCENE 标题 / 中操作提示 / 右固定视角）</h2>
+    <div class="mini">
+      <div class="mb"><span class="app">Model Bones Studio</span><span class="menu">File　Edit　View　Rig　Help</span><span class="tag">GPUI Kit + WGPU GLB viewport</span></div>
+      <div class="mbody">
+        <div class="mleft mcol redbox">
+          <div class="strip" style="border-bottom:0">SCENE</div>
+          <div class="tree-line">▾ Character</div>
+          <div class="tree-line ind">Body mesh</div>
+          <div class="tree-line ind">Clothes</div>
+          <div class="tree-line ind">Hair</div>
+          <div class="tree-line ind">Facial parts</div>
+        </div>
+        <div class="mcenter mcol redbox">
+          <div class="strip">自由视角：左键拖动旋转 · 点击选中骨骼+组件(描边/名称) · Alt+左键旋转… · R 复位 · 滚轮缩放</div>
+          <div style="height:150px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px">视口（角色 + 骨骼叠加）</div>
+        </div>
+        <div class="mright mcol redbox">
+          <div class="strip"><span class="chip">固定视角</span></div>
+          <div style="margin-top:8px;color:var(--muted);font-size:11px">视角轴向按钮 + 对象树 + 候选图例…</div>
+        </div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--danger)"></i>红虚线：同一条信息带目前被左 / 中 / 右三栏切断，高度与对齐不一致</span>
+    </div>
+  </div>
+
+  <!-- ===== ② 可交互原型 ===== -->
+  <div class="section">
+    <h2>② 新布局 · 可交互原型 — 点 Topbar 右侧「模式」下拉，切换 编辑 / 姿态</h2>
+    <div class="window" id="proto">
+      <!-- 菜单条（保持现状） -->
+      <div class="menubar">
+        <span class="app">Model Bones Studio</span>
+        <span class="menu">File　Edit　View　Rig　Help</span>
+        <span class="tag">GPUI Kit + WGPU GLB viewport</span>
+      </div>
+
+      <!-- 新拉通 Topbar -->
+      <div class="topbar">
+        <div class="tb-left">
+          <span class="tb-label">场景</span>
+          <button class="tb-select" id="sceneBtn">
+            nren-12 角色 GLB
+            <span class="chev"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4V4z"/></svg></span>
+          </button>
+          <span class="tb-label">模式</span>
+          <div class="mode-wrap">
+            <button class="tb-select mode" id="modeBtn">
+              <span id="modeLabel">编辑模式</span>
+              <span class="chev"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4V4z"/></svg></span>
+            </button>
+            <div class="mode-menu hidden" id="modeMenu">
+              <div class="mi active" data-mode="edit"><span class="dot"></span>编辑模式</div>
+              <div class="mi" data-mode="pose"><span class="dot"></span>姿态模式</div>
+            </div>
+          </div>
+        </div>
+        <div class="tb-hint" id="hintText">自由视角：左键拖动旋转 · 点击选中骨骼+组件(描边/名称) · Alt+左键旋转(X/Shift=Y/Ctrl=Z) · Shift+左键平移 · R 复位 · 滚轮缩放</div>
+        <div class="tb-right">
+          <button class="tb-toggle" id="fixedBtn">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="7" width="8" height="6" rx="1"/><path d="M6 7V5a2 2 0 1 1 4 0v2"/></svg>
+            <span id="fixedLabel">固定视角</span>
+          </button>
+          <span class="tb-pipe">GLB mesh → WGPU → GPU overlay + FXAA → swapchain</span>
+        </div>
+      </div>
+
+      <!-- 三栏主体 -->
+      <div class="body">
+        <aside class="left" id="leftPanel"></aside>
+        <main class="viewport" id="viewport">
+          <!-- 角色 + 骨骼叠加占位（数据语义色保留原色） -->
+          <svg viewBox="0 0 400 420" preserveAspectRatio="xMidYMid meet">
+            <rect width="400" height="420" fill="#17191e"/>
+            <!-- 头发 -->
+            <path d="M200 52c-34 0-52 26-52 58 0 30 10 52 6 78-4 26-14 40-14 40l16-8s6 18 16 24c-4-22-2-40 0-58 4 26 20 44 44 44s40-18 44-44c2 18 4 36 0 58 10-6 16-24 16-24l16 8s-10-14-14-40c-4-26 6-48 6-78 0-32-18-58-52-58z" fill="#3d7bd6"/>
+            <!-- 脸 -->
+            <ellipse cx="200" cy="104" rx="30" ry="34" fill="#f2d7c9"/>
+            <!-- 身体：白上衣 + 蓝裙 -->
+            <path d="M170 150h60l10 58-14 34h-52l-14-34z" fill="#eef1f6"/>
+            <path d="M162 242h76l20 78h-116z" fill="#3d6fd6"/>
+            <!-- 手臂 -->
+            <path d="M172 158 96 196" stroke="#eef1f6" stroke-width="18" stroke-linecap="round"/>
+            <path d="M228 158 304 196" stroke="#eef1f6" stroke-width="18" stroke-linecap="round"/>
+            <!-- 叠加：中轴琥珀 / 左臂蓝 / 右臂粉 -->
+            <line x1="200" y1="70" x2="200" y2="330" stroke="var(--amber)" stroke-width="2"/>
+            <line x1="200" y1="180" x2="96" y2="196" stroke="var(--blue)" stroke-width="2"/>
+            <line x1="200" y1="180" x2="304" y2="196" stroke="var(--pink)" stroke-width="2"/>
+            <circle cx="200" cy="70" r="4" fill="var(--amber)"/>
+            <circle cx="200" cy="180" r="4" fill="var(--amber)"/>
+            <circle cx="96" cy="196" r="4" fill="var(--blue)"/>
+            <circle cx="304" cy="196" r="4" fill="var(--pink)"/>
+          </svg>
+        </main>
+        <aside class="right" id="rightPanel"></aside>
+      </div>
+
+      <div class="statusbar">
+        <span>GPU render → swapchain: 1.91 ms</span><span>|</span>
+        <span>WGPU adapter: NVIDIA GeForce RTX 3050 Laptop GPU (Vulkan)</span>
+      </div>
+    </div>
+    <div class="note">提示：Topbar 一行内从左到右依次是「场景选择 → 模式下拉 → 操作提示（弹性占位）→ 固定视角开关 + 管线状态」；原来分散在三栏的控件全部归到这一行。</div>
+  </div>
+
+  <!-- ===== ③ Topbar 槽位拆解 + 下拉特写 ===== -->
+  <div class="section">
+    <h2>③ Topbar 槽位拆解与下拉展开态（放大特写）</h2>
+    <div class="zoom-wrap">
+      <div class="zoom">
+      <div class="topbar" style="width:100%">
+        <div class="tb-left">
+          <span class="tb-label">场景</span>
+          <button class="tb-select">nren-12 角色 GLB
+            <span class="chev"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4V4z"/></svg></span>
+          </button>
+          <span class="tb-label">模式</span>
+          <div class="mode-wrap">
+            <button class="tb-select mode" id="zoomModeBtn">
+              <span>编辑模式</span>
+              <span class="chev"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4V4z"/></svg></span>
+            </button>
+            <div class="mode-menu" id="zoomMenu" style="display:block">
+              <div class="mi active"><span class="dot"></span>编辑模式</div>
+              <div class="mi"><span class="dot"></span>姿态模式</div>
+            </div>
+          </div>
+        </div>
+        <div class="tb-hint">自由视角：左键拖动旋转 · 点击选中骨骼+组件(描边/名称) · Alt+左键旋转… · R 复位 · 滚轮缩放</div>
+        <div class="tb-right">
+          <button class="tb-toggle on">视角固定</button>
+          <span class="tb-pipe">GLB mesh → WGPU → GPU overlay</span>
+        </div>
+      </div>
+    </div>
+    </div>
+    <div class="callouts">
+      <div class="callout"><span class="num">1</span><div class="ct"><b>场景槽（左）</b><span>显示当前 GLB 文件名，下拉可切场景；由原左面板「SCENE」标题上移而来。</span></div></div>
+      <div class="callout"><span class="num">2</span><div class="ct"><b>模式 select（左中）</b><span>新增控件：编辑模式 / 姿态模式；选中态用强调色描边，下拉当前项打勾点。</span></div></div>
+      <div class="callout"><span class="num">3</span><div class="ct"><b>操作提示（中，弹性占位）</b><span>视角快捷键/鼠标说明，muted 色，超长截断不换行；由原视口工具栏提示上移。</span></div></div>
+      <div class="callout"><span class="num">4</span><div class="ct"><b>视角固定 + 管线（右）</b><span>固定视角开关由检查器移入；其后为渲染管线状态文字，muted 不抢视线。</span></div></div>
+    </div>
+  </div>
+
+  <!-- ===== ④ 规则表 ===== -->
+  <div class="section">
+    <h2>④ 布局规则（确认后据此改 gpui-kit 代码）</h2>
+    <table>
+      <tr><th style="width:120px">Topbar 槽位</th><th>内容</th><th>来源 / 迁移说明</th></tr>
+      <tr><td>左 · 场景</td><td>当前 GLB 名下拉（如 nren-12 角色 GLB）</td><td><span>原左面板顶部「SCENE」标题上移；面板内不再重复标题。</span></td></tr>
+      <tr><td>左中 · 模式</td><td>Select：编辑模式 / 姿态模式</td><td><span>新增；状态存 StudioPrototype，切换只换左右面板内容，不改视口与菜单条。</span></td></tr>
+      <tr><td>中 · 提示</td><td>视角操作说明（快捷键 + 鼠标）</td><td><span>原视口工具栏左侧提示文字上移；超长省略号截断。</span></td></tr>
+      <tr><td>右 · 视角开关</td><td>固定视角 / 视角固定 切换按钮</td><td><span>原检查器「视角」卡片内的开关上移；卡片内只留轴向按钮与罗盘。</span></td></tr>
+      <tr><td>右 · 管线</td><td>GLB mesh → WGPU → GPU overlay → swapchain/readback</td><td><span>原视口工具栏右侧状态文字上移，muted 色。</span></td></tr>
+    </table>
+
+    <table>
+      <tr><th style="width:120px">模式</th><th>左面板</th><th>右面板（检查器）</th></tr>
+      <tr>
+        <td>编辑模式</td>
+        <td>场景对象树：Character → Body mesh / Clothes / Hair / Facial parts（部件显隐 + 形态键节点）</td>
+        <td>视角 · 对象（对象树 + 形态键编辑）· 关节点候选 · 骨架 · 蒙皮 · 姿态草稿</td>
+      </tr>
+      <tr>
+        <td>姿态模式</td>
+        <td>POSE PROBES 肢体探针网格 + FACE POSES 表情探针 + 复位姿态</td>
+        <td>视角 · 姿态状态（骨数 / 探针 / 表情）· 探针当前状态说明</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- ===== ⑤ 待确认项 ===== -->
+  <div class="section">
+    <h2>⑤ 待你确认的 3 个点</h2>
+    <ul class="q">
+      <li><b>模式控件形态</b>：本稿用下拉 Select（编辑模式 / 姿态模式）。<span>也可改成两段式分段控件「编辑 | 姿态」点选切换，哪种更合你习惯？</span></li>
+      <li><b>场景槽是否可交互</b>：第一版仅显示当前 GLB 文件名（不可切），还是直接做成可切换 GLB 的下拉？</li>
+      <li><b>固定视角开关</b>：移入 Topbar 后，右侧「视角」卡片只留罗盘 + 轴向按钮（+X / −Y 前 / −X / +Y 后 / +Z 顶 / −Z 底），是否可以？</li>
+    </ul>
+    <div class="note">确认以上三点后，再按 UI-样式规范（语义 token、4px 阶梯间距、圆角/字体规则）落到 gpui_viewport_check 源码，并跑 cargo check / test / --check 验收。</div>
+  </div>
+
+</div>
+
+<script>
+/* ===== 原型状态 ===== */
+const state = { mode:'edit', fixed:false };
+
+const SVG = {
+  chev:'<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4V4z"/></svg>',
+  file:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13"/></svg>',
+  mesh:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5l6 3.2v6.6L8 14.5l-6-3.2V4.7z"/><path d="M8 1.5v6.4M2 4.7l6 3.2 6-3.2M8 14.5V8"/></svg>',
+  blend:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11c2-5 4-7 6-7s4 2 6 7"/><circle cx="8" cy="11" r="2"/></svg>',
+  eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+};
+
+/* ===== 左面板 ===== */
+function renderLeft(){
+  const el = document.getElementById('leftPanel');
+  if (state.mode === 'edit'){
+    el.innerHTML = `
+      <div class="panel-title">场景</div>
+      <div class="tree">
+        <div class="trow root open"><span class="chev">${SVG.chev}</span><span class="ico">${SVG.file}</span><span class="name">nren-12 角色 GLB</span><span class="cnt">4</span></div>
+        <div class="trow open"><span class="chev">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">Body mesh</span><span class="cnt">52 形</span><button class="eye">${SVG.eye}</button></div>
+        <div class="trow"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">Clothes</span><button class="eye">${SVG.eye}</button></div>
+        <div class="trow"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">Hair</span><button class="eye">${SVG.eye}</button></div>
+        <div class="trow"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">Facial parts</span><button class="eye">${SVG.eye}</button></div>
+      </div>`;
+  } else {
+    const probes = ['左抬臂 25°','右抬臂 25°','左屈肘 35°','右屈肘 35°','左屈膝 28°','右屈膝 28°','转颈 15°','转头 15°','转躯干 15°'];
+    const faces = ['左眨眼','右眨眼','张嘴','皱眉','扬眉'];
+    el.innerHTML = `
+      <div class="group-h">POSE PROBES · P1-4</div>
+      <div class="probe-grid">${probes.map(p=>`<span class="pbtn">${p}</span>`).join('')}</div>
+      <div class="group-h">FACE POSES · P2-3</div>
+      <div class="probe-grid">${faces.map(p=>`<span class="pbtn face">${p}</span>`).join('')}</div>
+      <div class="pbtn reset">复位姿态</div>`;
+  }
+}
+
+/* ===== 右面板 ===== */
+function renderRight(){
+  const el = document.getElementById('rightPanel');
+  const axis = ['+X','−Y 前','−X','+Y 后','+Z 顶','−Z 底'];
+  const viewCard = `
+    <div class="card">
+      <div class="card-h"><span class="t">视角</span></div>
+      <div class="axis-row">${axis.map(a=>`<span class="axis">${a}</span>`).join('')}</div>
+    </div>`;
+
+  if (state.mode === 'edit'){
+    el.innerHTML = `
+      <div class="panel-title">检查器</div>
+      ${viewCard}
+      <div class="card">
+        <div class="card-h"><span class="t">对象</span><span class="badge">52 形</span></div>
+        <div class="tree">
+          <div class="trow root open"><span class="chev">${SVG.chev}</span><span class="ico">${SVG.file}</span><span class="name">nren-12 角色 GLB</span><span class="cnt">16 对象</span></div>
+          <div class="trow open"><span class="chev">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">3d人物头部模型</span><span class="cnt">52 形</span><button class="eye">${SVG.eye}</button></div>
+          <div class="trow"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">上牙齿</span><button class="eye">${SVG.eye}</button></div>
+          <div class="trow"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="ico">${SVG.mesh}</span><span class="name">下牙齿</span><button class="eye">${SVG.eye}</button></div>
+          <div class="trow shape on"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="name">jawOpen</span><span class="val">0.60</span></div>
+          <div class="trow shape"><span class="chev" style="visibility:hidden">${SVG.chev}</span><span class="name">eyeBlinkLeft</span><span class="val">0.00</span></div>
+        </div>
+        <div class="note-xs">右键形态键 → 编辑，才展开滑块</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="t">关节点候选</span><span class="badge warn">草稿</span></div>
+        <div class="note-xs">26 个低置信度 T-Pose 候选点</div>
+        <div class="legend-row"><i style="background:var(--amber)"></i>琥珀 · 中心 / 面部</div>
+        <div class="legend-row"><i style="background:var(--blue)"></i>蓝 · 角色左侧 (+X)</div>
+        <div class="legend-row"><i style="background:var(--pink)"></i>粉 · 角色右侧 (-X)</div>
+        <div class="legend-row"><i style="background:var(--silver)"></i>银环 · 位于几何体后方（X-Ray）</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="t">骨架 · SHA 1.2</span><span class="badge warn">草稿</span></div>
+        <div class="status-line muted"><span class="dot warn">●</span><span class="body-t">60 骨 · 55 deform + 5 control</span></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="t">蒙皮 · P1-2</span></div>
+        <div class="status-line muted"><span class="dot ok">●</span><span class="body-t">自动权重已烘焙（指管分区）</span></div>
+      </div>`;
+  } else {
+    el.innerHTML = `
+      <div class="panel-title">检查器</div>
+      ${viewCard}
+      <div class="card">
+        <div class="card-h"><span class="t">姿态 · P1-3 草稿</span></div>
+        <div class="status-line"><span class="dot ok">●</span><span class="body-t">骨架 60 骨 · 探针 9 · 表情 5</span></div>
+        <div class="status-line muted"><span class="dot"> </span><span class="body-t">当前探针：未选中（T-Pose）</span></div>
+        <div class="status-line muted"><span class="dot"> </span><span class="body-t">点击左侧探针按钮，复位后施加单骨旋转</span></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="t">探针状态</span></div>
+        <div class="legend-row"><i style="background:var(--amber)"></i>中轴 / 面部锚点</div>
+        <div class="legend-row"><i style="background:var(--blue)"></i>角色左侧 (+X)</div>
+        <div class="legend-row"><i style="background:var(--pink)"></i>角色右侧 (-X)</div>
+        <div class="note-xs">仅取主体网格 · 确认前需复核与修正</div>
+      </div>`;
+  }
+}
+
+function render(){
+  document.getElementById('modeLabel').textContent = state.mode === 'edit' ? '编辑模式' : '姿态模式';
+  document.querySelectorAll('#modeMenu .mi').forEach(mi => {
+    mi.classList.toggle('active', mi.dataset.mode === state.mode);
+  });
+  document.getElementById('fixedLabel').textContent = state.fixed ? '视角固定' : '固定视角';
+  document.getElementById('fixedBtn').classList.toggle('on', state.fixed);
+  document.getElementById('hintText').textContent = state.fixed
+    ? '固定视角：8/2/4/6/7/9 切视角 · 点击选中骨骼+组件(描边/名称) · Alt+拖动旋转(X/Shift=Y/Ctrl=Z) · Shift+左键平移 · R 复位'
+    : '自由视角：左键拖动旋转 · 点击选中骨骼+组件(描边/名称) · Alt+左键旋转(X/Shift=Y/Ctrl=Z) · Shift+左键平移 · R 复位 · 滚轮缩放';
+  renderLeft(); renderRight();
+}
+
+/* ===== 交互：模式下拉 ===== */
+const modeBtn = document.getElementById('modeBtn');
+const modeMenu = document.getElementById('modeMenu');
+modeBtn.onclick = e => { e.stopPropagation(); modeMenu.classList.toggle('hidden'); };
+modeMenu.querySelectorAll('.mi').forEach(mi => {
+  mi.onclick = () => { state.mode = mi.dataset.mode; modeMenu.classList.add('hidden'); render(); };
+});
+document.onclick = () => modeMenu.classList.add('hidden');
+
+/* 固定视角开关 */
+document.getElementById('fixedBtn').onclick = () => { state.fixed = !state.fixed; render(); };
+
+render();
+</script>
+</body>
+</html>

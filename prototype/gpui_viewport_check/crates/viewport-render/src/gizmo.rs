@@ -10,7 +10,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::Vec3;
 
-use crate::config::{WIDTH, WORLD_UP_SWITCH_DOT};
+use crate::config::{HEIGHT, WIDTH, WORLD_UP_SWITCH_DOT};
 
 /// Reference-space (1280×1280) distance from the viewport corner to an axis end.
 pub const GIZMO_RADIUS_PX: f32 = 52.0;
@@ -20,6 +20,36 @@ pub const GIZMO_RADIUS_PX: f32 = 52.0;
 pub const GIZMO_CENTER_PX: (f32, f32) = (WIDTH as f32 - 78.0, 78.0);
 /// Hit radius around each axis end, in reference pixels.
 pub const GIZMO_HIT_RADIUS_PX: f32 = 24.0;
+/// Reference-space side of the top-right box reserved for the GPUI-drawn
+/// gizmo, measured from the panel's top-right corner. The centre sits 78 ref
+/// px from the corner and the farthest label reaches about 157 ref px, leaving
+/// a small margin.
+pub const GIZMO_BOX_REF_PX: f32 = 164.0;
+
+/// Panel logical pixels per reference pixel for the corner gizmo. Reference
+/// space is `HEIGHT` px tall and the square framebuffer folds the panel aspect
+/// into the projection, so the gizmo scales uniformly with the panel height.
+pub fn gizmo_panel_scale(panel_height: f32) -> f32 {
+    panel_height.max(0.0) / HEIGHT as f32
+}
+
+/// Gizmo centre in panel logical pixels, measured from the panel's top-left.
+pub fn gizmo_panel_center(panel_width: f32, panel_height: f32) -> (f32, f32) {
+    let scale = gizmo_panel_scale(panel_height);
+    (
+        panel_width - (WIDTH as f32 - GIZMO_CENTER_PX.0) * scale,
+        GIZMO_CENTER_PX.1 * scale,
+    )
+}
+
+/// Top-right cutout rect `(x, y, width, height)` in panel logical pixels that
+/// the native viewport releases to GPUI for the view gizmo.
+pub fn gizmo_panel_rect(panel_width: f32, panel_height: f32) -> (f32, f32, f32, f32) {
+    let side = GIZMO_BOX_REF_PX * gizmo_panel_scale(panel_height);
+    let width = side.min(panel_width.max(0.0));
+    let height = side.min(panel_height.max(0.0));
+    ((panel_width - width).max(0.0), 0.0, width, height)
+}
 /// One backing disc + six axes × (line + dot) + the axis labels below.
 /// Label strokes: X=2, −X=3, Y=3, −Y=4, Z=3, −Z=4 → 19.
 pub const GIZMO_LABEL_SEGMENT_COUNT: usize = 19;
@@ -147,19 +177,47 @@ pub fn view_gizmo_axes(yaw: f32, pitch: f32) -> [ViewGizmoAxis; 6] {
 /// Hit-test a click given in reference 1280×1280 viewport pixels. Returns the
 /// fixed view (yaw, pitch) of the axis end under the cursor, if any.
 pub fn view_gizmo_hit(x: f32, y: f32, yaw: f32, pitch: f32) -> Option<(f32, f32)> {
-    let (cx, cy) = GIZMO_CENTER_PX;
-    let mut best: Option<(f32, (f32, f32))> = None;
-    for axis in view_gizmo_axes(yaw, pitch) {
+    view_gizmo_hit_aspect(x, y, yaw, pitch, 1.0)
+}
+
+/// Same hit-test with an explicit display aspect. `x` is in reference pixels
+/// whose width is `WIDTH * aspect`, matching the aspect-aware gizmo drawing;
+/// y stays in the square reference height. Returns the index of the axis in
+/// `view_gizmo_axes` order so callers can highlight the matching widget.
+pub fn view_gizmo_axis_hit_aspect(
+    x: f32,
+    y: f32,
+    yaw: f32,
+    pitch: f32,
+    aspect: f32,
+) -> Option<usize> {
+    let cx = WIDTH as f32 * aspect - (WIDTH as f32 - GIZMO_CENTER_PX.0);
+    let cy = GIZMO_CENTER_PX.1;
+    let mut best: Option<(f32, usize)> = None;
+    for (index, axis) in view_gizmo_axes(yaw, pitch).into_iter().enumerate() {
         let dx = x - (cx + axis.screen_x);
         let dy = y - (cy + axis.screen_y);
         let distance = dx * dx + dy * dy;
         if distance <= GIZMO_HIT_RADIUS_PX * GIZMO_HIT_RADIUS_PX
             && best.map_or(true, |(previous, _)| distance < previous)
         {
-            best = Some((distance, (axis.view_yaw, axis.view_pitch)));
+            best = Some((distance, index));
         }
     }
-    best.map(|(_, view)| view)
+    best.map(|(_, index)| index)
+}
+
+/// Fixed view (yaw, pitch) of the axis end under a reference-space point.
+pub fn view_gizmo_hit_aspect(
+    x: f32,
+    y: f32,
+    yaw: f32,
+    pitch: f32,
+    aspect: f32,
+) -> Option<(f32, f32)> {
+    let index = view_gizmo_axis_hit_aspect(x, y, yaw, pitch, aspect)?;
+    let axis = view_gizmo_axes(yaw, pitch)[index];
+    Some((axis.view_yaw, axis.view_pitch))
 }
 
 #[cfg(test)]
@@ -180,6 +238,20 @@ mod tests {
             );
         }
         assert_eq!(view_gizmo_hit(320.0, 320.0, yaw, pitch), None);
+    }
+
+    #[test]
+    fn gizmo_hit_follows_the_wide_viewport_anchor() {
+        let (yaw, pitch, aspect) = (0.3_f32, 0.2_f32, 1.5_f32);
+        let cx = WIDTH as f32 * aspect - (WIDTH as f32 - GIZMO_CENTER_PX.0);
+        for axis in view_gizmo_axes(yaw, pitch) {
+            assert_eq!(
+                view_gizmo_hit_aspect(cx + axis.screen_x, GIZMO_CENTER_PX.1 + axis.screen_y, yaw, pitch, aspect),
+                Some((axis.view_yaw, axis.view_pitch)),
+                "axis {} must stay clickable on a wide panel",
+                axis.label,
+            );
+        }
     }
 
     #[test]
@@ -207,5 +279,38 @@ mod tests {
         let back = axes.iter().find(|axis| (axis.view_yaw, axis.view_pitch) == (PI, 0.0)).unwrap();
         assert!(front.depth > 0.9, "the near axis must point toward the camera");
         assert!(back.depth < -0.9, "the opposite axis must point away");
+    }
+
+    #[test]
+    fn panel_rect_and_center_follow_the_panel_height_scale() {
+        let (panel_w, panel_h) = (900.0_f32, 720.0_f32);
+        let scale = gizmo_panel_scale(panel_h);
+        let (x, y, width, height) = gizmo_panel_rect(panel_w, panel_h);
+        let (cx, cy) = gizmo_panel_center(panel_w, panel_h);
+        assert!((width - GIZMO_BOX_REF_PX * scale).abs() < 1e-3);
+        assert!((height - GIZMO_BOX_REF_PX * scale).abs() < 1e-3);
+        assert!((x - (panel_w - width)).abs() < 1e-3);
+        assert_eq!(y, 0.0);
+        assert!((panel_w - cx - (WIDTH as f32 - GIZMO_CENTER_PX.0) * scale).abs() < 1e-3);
+        assert!((cy - GIZMO_CENTER_PX.1 * scale).abs() < 1e-3);
+    }
+
+    #[test]
+    fn axis_hit_returns_the_drawn_axis_index() {
+        let (yaw, pitch, aspect) = (0.3_f32, 0.2_f32, 1.5_f32);
+        let cx = WIDTH as f32 * aspect - (WIDTH as f32 - GIZMO_CENTER_PX.0);
+        for (index, axis) in view_gizmo_axes(yaw, pitch).iter().enumerate() {
+            assert_eq!(
+                view_gizmo_axis_hit_aspect(
+                    cx + axis.screen_x,
+                    GIZMO_CENTER_PX.1 + axis.screen_y,
+                    yaw,
+                    pitch,
+                    aspect,
+                ),
+                Some(index),
+            );
+        }
+        assert_eq!(view_gizmo_axis_hit_aspect(0.0, 0.0, yaw, pitch, aspect), None);
     }
 }

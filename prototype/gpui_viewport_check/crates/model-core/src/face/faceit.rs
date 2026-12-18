@@ -277,6 +277,10 @@ pub struct MappedLandmark {
     /// 可读的来源说明（如 `mp:152`、`jaw@0.36`、`blend(61/291, 50/280)@0.4`）。
     pub source: String,
     pub position: Option<Vec3>,
+    /// 自动标注的原始位置（未被手动调整前的位置），用于「恢复自动值」。
+    pub auto_position: Option<Vec3>,
+    /// 用户手动调整并保存过该点。
+    pub edited: bool,
     /// 缺失原因（MediaPipe 该点无深度等）。
     pub note: Option<String>,
 }
@@ -476,6 +480,8 @@ pub fn map(mp: &[Option<Vec3>]) -> FaceItLandmarks {
             tier: spec.tier,
             source: resolver.sources[i].clone(),
             position: resolver.results[i],
+            auto_position: resolver.results[i],
+            edited: false,
             note: resolver.notes[i].clone(),
         })
         .collect();
@@ -622,6 +628,12 @@ struct SidecarLandmark {
     source: String,
     /// `None` 表示 MediaPipe 该点没有可用深度，需要人工补。
     position: Option<[f32; 3]>,
+    /// 自动标注原值；旧 sidecar 没有该字段时以加载时的 position 为基线。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_position: Option<[f32; 3]>,
+    /// 是否被手动微调并保存过。
+    #[serde(default)]
+    edited: bool,
 }
 
 /// `<glb 同目录>/<stem>_faceit_landmarks.json`。
@@ -649,17 +661,28 @@ pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
                 tier: lm.tier.label().to_string(),
                 source: lm.source.clone(),
                 position: lm.position.map(|p| p.to_array()),
+                auto_position: lm
+                    .auto_position
+                    .or(lm.position)
+                    .filter(|p| p.is_finite())
+                    .map(|p| p.to_array()),
+                edited: lm.edited,
             })
             .collect(),
     };
     let path = sidecar_path(glb);
-    std::fs::write(&path, serde_json::to_string_pretty(&file)?)
-        .with_context(|| format!("failed to write {}", path.display()))?;
+    if path.try_exists()? {
+        let backup = path.with_extension("json.bak");
+        std::fs::copy(&path, &backup).with_context(|| format!("failed to back up {}", path.display()))?;
+    }
+    let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&temp, serde_json::to_string_pretty(&file)?)
+        .with_context(|| format!("failed to write {}", temp.display()))?;
+    std::fs::rename(&temp, &path).with_context(|| format!("failed to replace {}", path.display()))?;
     Ok(path)
 }
 
-/// 读 sidecar（给后续 S3 骨网放置用）。版本不符返回 `None`。
-pub fn load(glb: &Path) -> Result<Option<Vec<Option<Vec3>>>> {
+fn read_sidecar(glb: &Path) -> Result<Option<SidecarFile>> {
     let path = sidecar_path(glb);
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(None);
@@ -668,13 +691,63 @@ pub fn load(glb: &Path) -> Result<Option<Vec<Option<Vec3>>>> {
     if file.version != SIDECAR_VERSION {
         anyhow::bail!("faceit landmark sidecar version {} != {SIDECAR_VERSION} (re-run --faceit-landmarks)", file.version);
     }
-    let mut points = vec![None; LANDMARK_COUNT];
-    for lm in file.landmarks {
-        if (lm.index as usize) < LANDMARK_COUNT {
-            points[lm.index as usize] = lm.position.map(Vec3::from_array);
+    Ok(Some(file))
+}
+
+/// 读完整 sidecar（含名称/档位/自动值/是否手动改过），供 Studio 标注显示与微调用。
+/// 旧 sidecar 没有 `auto_position`/`edited` 字段时：自动值取当前位置，未编辑。
+pub fn load_document(glb: &Path) -> Result<Option<FaceItLandmarks>> {
+    let Some(file) = read_sidecar(glb)? else {
+        return Ok(None);
+    };
+    let landmarks = TABLE
+        .iter()
+        .map(|spec| {
+            let saved = file.landmarks.iter().find(|lm| lm.index == spec.index);
+            let position = saved
+                .and_then(|lm| lm.position)
+                .map(Vec3::from_array)
+                .filter(|p| p.is_finite());
+            let auto_position = saved
+                .and_then(|lm| lm.auto_position)
+                .map(Vec3::from_array)
+                .filter(|p| p.is_finite())
+                .or(position);
+            MappedLandmark {
+                index: spec.index,
+                name: spec.name,
+                side: spec.side,
+                tier: spec.tier,
+                source: saved.map(|lm| lm.source.clone()).unwrap_or_default(),
+                position,
+                auto_position,
+                edited: saved.is_some_and(|lm| lm.edited),
+                note: None,
+            }
+        })
+        .collect();
+    let finite = |value: Option<[f32; 3]>| value.map(Vec3::from_array).filter(|p| p.is_finite());
+    Ok(Some(FaceItLandmarks {
+        landmarks,
+        sides_flipped: file.sides_flipped,
+        iris_left: finite(file.iris_left),
+        iris_right: finite(file.iris_right),
+        center_x: file.center_x,
+        mp_points: Vec::new(),
+    }))
+}
+
+/// 读 sidecar（给后续 S3 骨网放置用）。版本不符返回 `None`。
+pub fn load(glb: &Path) -> Result<Option<Vec<Option<Vec3>>>> {
+    Ok(load_document(glb)?.map(|set| {
+        let mut points = vec![None; LANDMARK_COUNT];
+        for lm in set.landmarks {
+            if (lm.index as usize) < LANDMARK_COUNT {
+                points[lm.index as usize] = lm.position;
+            }
         }
-    }
-    Ok(Some(points))
+        points
+    }))
 }
 
 #[cfg(test)]
@@ -842,5 +915,45 @@ mod tests {
         // 范式和注释里记的比例：chin_center 在 152→17 的 28.18% 处。
         let expected = chin.z + (5.63 - chin.z) * 0.2818;
         assert!((p2.z - expected).abs() < 1e-4, "chin_center 未按遮罩比例外推：{} vs {}", p2.z, expected);
+    }
+
+    #[test]
+    fn sidecar_roundtrip_preserves_auto_position_and_edited() {
+        let mut mp = vec![None; MP_POINT_COUNT];
+        for (i, slot) in mp.iter_mut().enumerate() {
+            *slot = Some(Vec3::new(synthetic_x(i as u16), 0.0, i as f32 * 1e-3));
+        }
+        let mut set = map(&mp);
+        let auto = set.landmarks[0].position.unwrap();
+        let moved = auto + Vec3::new(0.02, -0.01, 0.03);
+        set.landmarks[0].position = Some(moved);
+        set.landmarks[0].auto_position = Some(auto);
+        set.landmarks[0].edited = true;
+
+        let dir = std::env::temp_dir().join(format!("model-core-faceit-annot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let glb = dir.join("sample.glb");
+        let path = save(&glb, &set).expect("save sidecar");
+        let loaded = load_document(&glb).expect("load document").expect("document");
+        let lm = loaded.landmarks.iter().find(|lm| lm.index == 0).unwrap();
+        assert!(lm.edited);
+        assert!((lm.position.unwrap() - moved).length() < 1e-5);
+        assert!((lm.auto_position.unwrap() - auto).length() < 1e-5);
+
+        // Legacy sidecar without auto_position/edited: auto falls back to position.
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for landmark in json["landmarks"].as_array_mut().unwrap() {
+            let object = landmark.as_object_mut().unwrap();
+            object.remove("auto_position");
+            object.remove("edited");
+        }
+        std::fs::write(&path, serde_json::to_string(&json).unwrap()).unwrap();
+        let legacy = load_document(&glb).unwrap().unwrap();
+        let legacy_lm = legacy.landmarks.iter().find(|lm| lm.index == 0).unwrap();
+        assert!(!legacy_lm.edited);
+        assert!((legacy_lm.position.unwrap() - moved).length() < 1e-5);
+        assert!((legacy_lm.auto_position.unwrap() - moved).length() < 1e-5);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

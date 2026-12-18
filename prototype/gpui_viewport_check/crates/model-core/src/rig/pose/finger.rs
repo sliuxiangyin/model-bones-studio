@@ -12,10 +12,10 @@ use super::{compute_joint_matrices, cpu_skin, palette_to_bone_indices, PoseState
 /// 指节屈曲的符号：局部 `+X` 是铰链轴，`+Y` 沿指骨，`+Z = +X × +Y` 指向掌心，
 /// 所以**正角度就是屈曲**。背侧法线在 `append_hand_bones` 里按每只手各自判定
 /// （拇指在哪一侧定掌心），两侧用同一个符号。
-const CURL_SIGN: f32 = 1.0;
+pub(super) const CURL_SIGN: f32 = 1.0;
 
 /// 握拳时三节的角度分配（近节最大，远节略小，符合真实握拳）。
-const FIST_DEGREES: [f32; 3] = [55.0, 65.0, 50.0];
+pub(super) const FIST_DEGREES: [f32; 3] = [55.0, 65.0, 50.0];
 
 /// 对掌：拇指根（掌骨段 `thumb_01`）绕掌心法线（局部 Z）横摆的角度。
 ///
@@ -27,15 +27,15 @@ const FIST_DEGREES: [f32; 3] = [55.0, 65.0, 50.0];
 ///
 /// 横摆超过 60° 会把拇指指间关节重新顶回掌面（65° 时右侧只有 −0.092），所以这里
 /// 取 55°：收拢量和掌面余量都要。
-const OPPOSITION_SWING: f32 = 55.0;
+pub(super) const OPPOSITION_SWING: f32 = 55.0;
 /// 对掌：拇指根绕自身铰链轴（局部 X）向掌侧外展的角度，把拇指抬离掌面。
 ///
 /// 只横摆会把拇指整根压进掌肉：这只手掌根处的掌面在背侧法线 −0.086，纯横摆后
 /// 拇指指间关节在 −0.089，而拇指管半径约 0.014——管壁正好擦在掌面上，掌侧出图
 /// 是一片锯齿状穿插。外展 30° 把它压到 −0.121（左）/ −0.106（右），留出管壁余量。
-const OPPOSITION_ABDUCT: f32 = 40.0;
+pub(super) const OPPOSITION_ABDUCT: f32 = 40.0;
 /// 对掌时拇指近节/远节的少量屈曲。
-const OPPOSITION_FLEX: [f32; 2] = [10.0, 10.0];
+pub(super) const OPPOSITION_FLEX: [f32; 2] = [10.0, 10.0];
 /// 对掌探针要求的收拢比例（掌平面内，静息时拇指远节到小指远节的距离）。
 ///
 /// 旧阈值是绝对量 0.01：实际只缩 0.032，阈值低到拇指朝任何方向挪 1cm 都能过。
@@ -69,7 +69,7 @@ fn apply_curl(
 /// 两侧符号相反是**伪矢量**的结果：铰链轴取的是同一个语义方向（掌心法线），
 /// 镜像手的旋转方向必须反号。旧实现把符号写死成"左 −1、右 +1"，换一只拇指朝向
 /// 不同的资产就会静默摆反；这里按当前骨架实测，探针和出图用同一个符号。
-fn opposition_sign(bind: &RigBind, left: bool) -> f32 {
+pub(super) fn opposition_sign(bind: &RigBind, left: bool) -> f32 {
     let side = if left { 'l' } else { 'r' };
     let (Some(thumb_01), Some(thumb_03), Some(pinky_03)) = (
         bind.bone_index(&format!("thumb_01_{side}")),
@@ -316,6 +316,158 @@ fn mean_displacement(before: &[Vec3], after: &[Vec3], indices: &[usize]) -> f32 
         / indices.len() as f32
 }
 
+// Exercise the actual drag controller. A low average displacement can
+// hide a single spike on the side of a stationary finger.
+fn controller_checks(
+    side: char,
+    bind: &RigBind,
+    mesh: &BodyMesh,
+    weights: &SkinWeights,
+    bind_positions: &[Vec3],
+    palette_to_bone: &[usize],
+) -> ([StructureCheck; 2], [String; 2]) {
+    let side_index = usize::from(side == 'r');
+    let palm_length = bind
+        .bone_index(&format!("hand_{side}"))
+        .map(|i| bind.bone_tail(i).distance(bind.bone_head(i)))
+        .unwrap_or_default();
+    let drag_limit = palm_length * 0.015;
+    let owners: Vec<_> = weights
+        .per_vertex
+        .iter()
+        .map(|slot| {
+            let name = weights.palette.get(slot[0].bone as usize)?;
+            super::FINGER_BONES[side_index]
+                .iter()
+                .position(|bones| bones.contains(&name.as_str()))
+        })
+        .collect();
+    let mut edges = Vec::new();
+    for triangle in &mesh.triangles {
+        let [a, b, c] = triangle.map(|v| v as usize);
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            if owners[u].is_none() && owners[v].is_none() {
+                continue;
+            }
+            let length = bind_positions[u].distance(bind_positions[v]);
+            // Discard coincident splits and near-zero edges only.
+            if length > palm_length * 0.001 {
+                edges.push((u, v, length));
+            }
+        }
+    }
+    let mut sampled = 0;
+    let mut worst_drag = 0.0_f32;
+    let mut worst_finger = "none";
+    let mut worst_moving = 0.0_f32;
+    let mut worst_stretch = 0.0_f32;
+    let mut worst_pose = "none";
+    let mut combined_stretch = 0.0_f32;
+    for (digit, label) in [
+        "thumb",
+        "index",
+        "middle",
+        "ring",
+        "pinky",
+        "alternate",
+        "opposition+curl",
+        "staggered",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut values = super::ControllerValues::default();
+        match digit {
+            5 => values.finger_curl[side_index] = [0., 0., 1., 0., 1.],
+            6 => {
+                values.thumb_opposition[side_index] = 1.;
+                values.finger_curl[side_index][0] = 1.;
+            }
+            7 => values.finger_curl[side_index] = [0.4, 0.85, 0.25, 1., 0.55],
+            _ => values.finger_curl[side_index][digit] = 1.,
+        }
+        let mut pose = PoseState::rest(bind.bone_count());
+        super::apply_finger_controllers(bind, &mut pose, &values);
+        let joints = compute_joint_matrices(bind, &pose);
+        let skinned = cpu_skin(mesh, weights, &joints, palette_to_bone);
+        let mut stretch = 0.0_f32;
+        for &(a, b, length) in &edges {
+            let ratio = skinned[a].distance(skinned[b]) / length;
+            stretch = if ratio.is_finite() {
+                stretch.max(ratio)
+            } else {
+                f32::INFINITY
+            };
+        }
+        if digit == 6 {
+            combined_stretch = stretch;
+            continue;
+        }
+        if stretch > worst_stretch {
+            worst_stretch = stretch;
+            worst_pose = label;
+        }
+        if !(1..=4).contains(&digit) {
+            continue;
+        }
+        let mut total = 0_usize;
+        let mut sum_displacement = 0.0_f32;
+        let mut moving = 0_usize;
+        for (vertex, &owner) in owners.iter().enumerate() {
+            if !owner.is_some_and(|index| index != 0 && index != digit) {
+                continue;
+            }
+            let displacement = skinned[vertex].distance(bind_positions[vertex]);
+            sum_displacement += displacement;
+            total += 1;
+            moving += usize::from(displacement > drag_limit);
+        }
+        if total == 0 {
+            continue;
+        }
+        sampled += 1;
+        if sum_displacement / total as f32 > worst_drag {
+            worst_drag = sum_displacement / total as f32;
+            worst_finger = label;
+            worst_moving = moving as f32 / total as f32;
+        }
+    }
+    let isolation = StructureCheck {
+        label: if side == 'l' {
+            "finger isolation left"
+        } else {
+            "finger isolation right"
+        },
+        passed: sampled == 4 && palm_length > 0.0 && worst_drag <= drag_limit,
+        detail: format!(
+            "worst single-finger curl drag mean {worst_drag:.5} ({worst_finger} curls; need ≤ {drag_limit:.5} = 1.5% palm length); verts moving > limit {:.1}%",
+            worst_moving * 100.0
+        ),
+        errors: Vec::new(),
+    };
+    let drag_line = format!(
+        "  isolate_{side} worst {worst_finger} drag mean {worst_drag:.5} (verts > limit {:.1}%)",
+        worst_moving * 100.0
+    );
+    let detail = format!(
+        "max edge stretch {worst_stretch:.2}x ({worst_pose}, limit 2.5x), thumb opposition+curl {combined_stretch:.2}x (limit 3.0x)"
+    );
+    let stretch = StructureCheck {
+        label: if side == 'l' {
+            "finger stretch left"
+        } else {
+            "finger stretch right"
+        },
+        passed: !edges.is_empty() && worst_stretch <= 2.5 && combined_stretch <= 3.0,
+        detail: detail.clone(),
+        errors: Vec::new(),
+    };
+    (
+        [isolation, stretch],
+        [drag_line, format!("  stretch_{side} {detail}")],
+    )
+}
+
 /// P2-7 手指语义探针：握拳、点指、对掌，外加"掌心不被指根拖走"的刚性检查。
 ///
 /// 全部用**主导骨**选区，不用坐标盒子：指骨的位置来自 sidecar，盒子写死会把
@@ -463,6 +615,12 @@ pub(super) fn run_finger_probes(
         lines.push(format!(
             "  point_{side:<1} index tip {index_move:.5} vs ring tip {ring_move:.5}"
         ));
+
+        let (curl_checks, curl_lines) = controller_checks(
+            side, bind, mesh, weights, &bind_positions, &palette_to_bone,
+        );
+        checks.extend(curl_checks);
+        lines.extend(curl_lines);
 
         // 4. 对掌：拇指根横摆 + 掌侧外展，拇指远节必须在**掌平面内**明显靠近小指
         //    远节，并且整根拇指管留在掌面以下——穿进掌肉就是锯齿状穿插。

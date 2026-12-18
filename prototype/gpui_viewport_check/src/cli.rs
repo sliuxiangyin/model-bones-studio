@@ -2,12 +2,12 @@ use std::path::PathBuf;
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
-
 use crate::{
     app::StudioPrototype,
     face, face_annotate, face_bones, face_pose, face_shot, faceit_landmarks, hand_bake,
     hand_landmarker, loader, pipeline, pose, runtime,
     face_shot::FaceShotOptions,
+    ui::palette,
 };
 
 fn selected_model() -> PathBuf {
@@ -47,8 +47,19 @@ fn parse_vec3(text: &str) -> Option<glam::Vec3> {
     }
 }
 
+/// Parse `1400x800` for `STUDIO_WINDOW_SIZE`.
+fn parse_window_size(text: &str) -> Option<Bounds<Pixels>> {
+    let (width, height) = text.split_once('x')?;
+    let width = width.trim().parse::<f32>().ok()?;
+    let height = height.trim().parse::<f32>().ok()?;
+    if width < 900.0 || height < 560.0 {
+        return None;
+    }
+    Some(Bounds::new(point(px(0.), px(0.)), size(px(width), px(height))))
+}
+
 /// S3 摆骨用的定位器输入：眼球枢轴取 C3 校正后的球心，牙齿/舌头取部件顶点。
-fn build_faceit_locators(loaded: &loader::LoadedCharacter) -> model_core::face::rig_fit::LocatorInputs {
+pub(crate) fn build_faceit_locators(loaded: &loader::LoadedCharacter) -> model_core::face::rig_fit::LocatorInputs {
     let mut locators = model_core::face::rig_fit::LocatorInputs::default();
     for pivot in &loaded.eye_pivots {
         match pivot.bone {
@@ -86,6 +97,22 @@ pub(crate) fn run() {
             .and_then(|path| runtime::select_model(std::path::Path::new(path)));
         if let Err(error) = result { eprintln!("导入失败: {error:#}"); std::process::exit(1); }
         args.drain(i..=i + 1);
+    }
+    if let Some(i) = args.iter().position(|s| s == "--body-node") {
+        let Some(index) = args.get(i + 1).and_then(|s| s.parse::<usize>().ok()) else {
+            eprintln!("--body-node 需要节点编号"); std::process::exit(1);
+        };
+        let _ = runtime::BODY_NODE_INDEX.set(index);
+        args.drain(i..=i + 1);
+    }
+    if let Some(i) = args.iter().position(|s| s == "--export-glb") {
+        let result = args.get(i + 1).ok_or_else(|| anyhow::anyhow!("--export-glb 需要新文件路径"))
+            .and_then(|out| model_core::export::export_glb(&selected_model(), std::path::Path::new(out)));
+        match result {
+            Ok(report) => println!("{report:#}"),
+            Err(error) => { eprintln!("导出失败: {error:#}"); std::process::exit(1); }
+        }
+        return;
     }
     if args.iter().any(|s| s == "--rough-scan" || s == "--preflight") {
         let path = selected_model();
@@ -423,113 +450,7 @@ pub(crate) fn run() {
     // P2-5 S4：逐形烘焙稀疏 BlendShape delta（先跑 12 形子集验证全链）。
     // 输入：重锚定姿态表 + 权重 sidecar + 头壳顶点；产物 <stem>_faceit_morphs.json。
     if args.iter().any(|arg| arg == "--faceit-bake") {
-        use model_core::face::morph_bake::bake_with_palette;
-        use model_core::face::pose_bake::PoseTable;
-
-        let model_path = selected_model();
-        let loaded = match loader::load_glb(&model_path) {
-            Ok(loaded) => loaded,
-            Err(error) => {
-                eprintln!("faceit-bake failed: {error:#}");
-                std::process::exit(1);
-            }
-        };
-        let Some(shell) = loader::welded_head_shell(&loaded) else {
-            eprintln!("faceit-bake failed: 找不到头壳部件");
-            std::process::exit(1);
-        };
-        let pose_path = resource_path("assets/characters/nren-12_preview_faceit_pose_reanchored.json");
-        let table = match PoseTable::load(&pose_path) {
-            Ok(table) => table,
-            Err(error) => {
-                eprintln!("faceit-bake failed: 读取重锚定姿态表失败（先跑 --faceit-reanchor）: {error:#}");
-                std::process::exit(1);
-            }
-        };
-        let w_path = resource_path("assets/characters/nren-12_preview_faceit_weights.json");
-        let w_text = match std::fs::read_to_string(&w_path) {
-            Ok(text) => text,
-            Err(error) => {
-                eprintln!("faceit-bake failed: 读取权重失败（先跑 --faceit-weights）: {error:#}");
-                std::process::exit(1);
-            }
-        };
-        #[derive(serde::Deserialize)]
-        struct WFile {
-            palette: Vec<String>,
-            per_vertex: Vec<Vec<model_core::face::morph_bake::WeightRow>>,
-        }
-        let w: WFile = match serde_json::from_str(&w_text) {
-            Ok(w) => w,
-            Err(error) => {
-                eprintln!("faceit-bake failed: 解析权重失败: {error:#}");
-                std::process::exit(1);
-            }
-        };
-        // 数据层保持 FaceIt 原始完整语义：52 形全量导出，不做任何剔除。
-        // eyeLook* / jawOpen 是否与眼球骨 / jaw 骨并用，由调用方决定，
-        // 烘焙侧不替调用方做减法（见 §10 拍板更新）。
-        let subset: Vec<&str> = table
-            .expressions
-            .iter()
-            .map(|expr| expr.name.as_str())
-            .collect();
-        println!("bake: 全量导出 {} 形（FaceIt 原始语义，未剔除任何形）", subset.len());
-        match bake_with_palette(
-            &shell.mesh.positions,
-            &w.per_vertex,
-            &w.palette,
-            &table,
-            1e-4,
-            &subset,
-        ) {
-            Ok(morphs) => {
-                let total: usize = morphs.shapes.iter().map(|s| s.count).sum();
-                println!(
-                    "bake: {} 形, {} 顶点, 稀疏 delta {} 条, 最大位移 {:.4}",
-                    morphs.shapes.len(),
-                    morphs.vertex_count,
-                    total,
-                    morphs.shapes.iter().map(|s| s.max_displacement).fold(0.0f32, f32::max)
-                );
-                for shape in &morphs.shapes {
-                    println!(
-                        "  {:<20} {:>5} 顶点  max {:.4}  质心 ({:+.3},{:+.3},{:+.3})  平均位移 ({:+.4},{:+.4},{:+.4})",
-                        shape.name,
-                        shape.count,
-                        shape.max_displacement,
-                        shape.centroid[0],
-                        shape.centroid[1],
-                        shape.centroid[2],
-                        shape.mean_delta[0],
-                        shape.mean_delta[1],
-                        shape.mean_delta[2]
-                    );
-                }
-                let out = model_path.with_file_name(format!(
-                    "{}_faceit_morphs.json",
-                    model_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-                ));
-                // 稀疏 delta 有 20 万条，pretty JSON 会到 32 MB；用紧凑格式。
-                match serde_json::to_string(&morphs) {
-                    Ok(text) => match std::fs::write(&out, text) {
-                        Ok(()) => println!("wrote {}", out.display()),
-                        Err(error) => {
-                            eprintln!("faceit-bake failed: {error:#}");
-                            std::process::exit(1);
-                        }
-                    },
-                    Err(error) => {
-                        eprintln!("faceit-bake failed: {error:#}");
-                        std::process::exit(1);
-                    }
-                }
-            }
-            Err(error) => {
-                eprintln!("faceit-bake failed: {error:#}");
-                std::process::exit(1);
-            }
-        }
+        if let Err(e)=generate::run(&selected_model(),!args.iter().any(|v|v=="--reset-lids"),None,|msg|println!("{msg}")){eprintln!("faceit-bake failed: {e:#}");std::process::exit(1);}
         return;
     }
 
@@ -1087,18 +1008,74 @@ pub(crate) fn run() {
         return;
     }
 
-    application().with_assets(assets::Assets).run(|cx| {
+    // AllAssets carries the full Lucide catalog (including lock-keyhole for
+    // the topbar fixed-view toggle); the curated default bundle omits it.
+    application().with_assets(assets::AllAssets).run(|cx| {
         init(cx);
         // Studio is a dark workspace; `init` defaults to Light. See the frozen
         // style contract in ../../UI-样式规范-gpui-kit-1.0.md.
         Theme::change(ThemeMode::Dark, None, cx);
+        // Align the component theme tokens with the studio palette from the
+        // topbar design draft, so inputs, sliders and popups inherit the same
+        // blue-gray surfaces and accent as the hand-built chrome.
+        Theme::update(cx, |theme| {
+            let fg = palette::fg();
+            let accent = palette::accent();
+            theme.colors.background = palette::bg();
+            theme.colors.foreground = fg;
+            theme.colors.border = palette::border();
+            theme.colors.input = palette::input();
+            theme.colors.muted = palette::panel();
+            theme.colors.muted_foreground = palette::muted();
+            theme.colors.accent = accent;
+            theme.colors.accent_foreground = palette::accent_fg();
+            theme.colors.primary = accent;
+            theme.colors.primary_foreground = palette::accent_fg();
+            theme.colors.primary_hover = rgb(0x6aa0f9).into();
+            theme.colors.primary_active = rgb(0x3f7fe8).into();
+            theme.colors.secondary = palette::control();
+            theme.colors.secondary_foreground = fg;
+            theme.colors.secondary_hover = rgb(0x424651).into();
+            theme.colors.secondary_active = rgb(0x2f333c).into();
+            theme.colors.popover = palette::card();
+            theme.colors.popover_foreground = fg;
+            theme.colors.list_hover = palette::hover();
+            theme.colors.list_active = accent.alpha(0.22);
+            theme.colors.list_active_border = accent;
+            theme.colors.tab_foreground = palette::muted();
+            theme.colors.tab_active_foreground = fg;
+            theme.colors.success = palette::success();
+            theme.colors.success_foreground = palette::success();
+            theme.colors.warning = palette::warning();
+            theme.colors.warning_foreground = palette::warning();
+            theme.colors.danger = palette::danger();
+            theme.colors.danger_foreground = palette::danger();
+            theme.colors.ring = accent;
+            theme.colors.selection = accent.alpha(0.3);
+            theme.colors.scrollbar = palette::hover();
+            theme.colors.scrollbar_thumb = hsla(0.0, 0.0, 1.0, 0.15);
+            theme.colors.scrollbar_thumb_hover = hsla(0.0, 0.0, 1.0, 0.25);
+        });
         let mut options = WindowOptions::default();
         options.window_min_size = Some(size(px(900.), px(560.)));
+        // `STUDIO_WINDOW_SIZE=1400x800` opens at an explicit size. Used for
+        // screenshot verification on displays narrower than the default window,
+        // where the inspector would otherwise start off-screen.
+        if let Some(bounds) = std::env::var_os("STUDIO_WINDOW_SIZE")
+            .and_then(|value| value.to_str().and_then(parse_window_size))
+        {
+            options.window_bounds = Some(WindowBounds::Windowed(bounds));
+        }
         options.titlebar = Some(TitlebarOptions {
             title: Some("Model Bones Studio — Viewport Check".into()),
             ..Default::default()
         });
-        open_window(options, cx, |_, cx| cx.new(StudioPrototype::new))
-            .detach_and_log_err(cx);
+        open_window(options, cx, |window, cx| {
+            cx.new(|cx| StudioPrototype::new(window, cx))
+        })
+        .detach_and_log_err(cx);
     });
 }
+
+#[path="generate.rs"]
+pub(crate) mod generate;

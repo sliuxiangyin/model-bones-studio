@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>姿态控制面板 · 分组美化设计稿（待确认）</title>
+<style>
+  :root{
+    --bg:#17191e; --panel:#252830; --card:#2a2d35; --card2:#22252c; --menubar:#292c34;
+    --input:#1e2127; --border:#3a3e48; --fg:#e6e8ec; --muted:#9aa1ad;
+    --accent:#4f8ff7; --warning:#e0a640; --success:#4fb67a; --danger:#e06a6a;
+    --control:#383c46; --face:#51392e; --hover:rgba(255,255,255,.05);
+    --shadow:0 8px 24px rgba(0,0,0,.45);
+    --amber:#ffbe37; --blue:#41cdff; --pink:#ff699b; --silver:#b8c0cc;
+    --mono:"Consolas","Cascadia Mono","JetBrains Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);overflow-x:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .page{max-width:1280px;margin:0 auto;padding:28px 24px 56px;display:flex;flex-direction:column;gap:30px}
+  h1{font-size:20px;margin:0}
+  h2{font-size:15px;margin:0;display:flex;align-items:center;gap:8px}
+  h2 .n{font:600 11px var(--mono);color:var(--accent);border:1px solid rgba(79,143,247,.45);
+    background:rgba(79,143,247,.12);border-radius:5px;padding:1px 6px}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  .note{font-size:12px;color:var(--muted)}
+  .kbd{font:11px var(--mono);background:var(--input);border:1px solid var(--border);border-radius:4px;
+    padding:1px 5px;color:var(--fg);white-space:nowrap}
+  code{font:12px var(--mono);background:var(--input);border:1px solid var(--border);border-radius:4px;padding:0 4px;color:#cfd5df}
+
+  /* ===== hero ===== */
+  .hero{display:flex;flex-direction:column;gap:10px}
+  .kicker{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--warning);letter-spacing:.04em}
+  .kicker i{width:7px;height:7px;border-radius:50%;background:var(--warning);display:inline-block}
+  .hero-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:6px}
+  .hcard{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+  .hcard .t{font-size:12px;font-weight:700;display:flex;align-items:center;gap:7px}
+  .hcard .t .dot{width:8px;height:8px;border-radius:2px;background:var(--accent)}
+  .hcard:nth-child(2) .t .dot{background:var(--amber)}
+  .hcard:nth-child(3) .t .dot{background:var(--success)}
+  .hcard .d{font-size:12px;color:var(--muted);line-height:1.6}
+  .hcard .d b{color:var(--fg);font-weight:600}
+
+  /* ===== 窗体内框 ===== */
+  .window{width:100%;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--panel);box-shadow:var(--shadow);display:flex;flex-direction:column}
+  .menubar{display:flex;align-items:center;gap:14px;height:32px;padding:0 14px;background:var(--menubar);font-size:12.5px;flex:none}
+  .menubar .app{font-weight:700}
+  .menubar .menu{color:#c8cdd6}
+  .menubar .tag{margin-left:auto;color:var(--muted);font-size:11.5px}
+  .topbar{display:flex;align-items:center;gap:12px;height:32px;padding:0 12px;background:var(--card2);border-bottom:1px solid var(--border);flex:none}
+  .topbar .lbl{font-size:11px;color:var(--muted)}
+  .tb-select{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--border);background:var(--input);border-radius:6px;color:var(--fg);font-size:12px;white-space:nowrap}
+  .tb-select.mode{border-color:var(--accent);background:rgba(79,143,247,.12);color:#dbe8ff}
+  .tb-select .chev{width:10px;height:10px;color:var(--muted)}
+  .tb-hint{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:11.5px}
+  .tb-hint b{color:#cfd5df;font-weight:600}
+
+  .body{display:flex;height:920px;min-height:0}
+  .left{width:252px;flex:none;background:var(--panel);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+  .viewport{flex:1;min-width:0;background:#13161b;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;position:relative}
+  .vp-badge{position:absolute;left:12px;top:10px;display:flex;align-items:center;gap:6px;font-size:11px;color:#cfd5df;background:rgba(25,28,34,.78);border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:3px 8px}
+  .vp-badge i{width:6px;height:6px;border-radius:50%;background:var(--amber)}
+  .right{width:264px;flex:none;background:var(--panel);border-left:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+  .statusbar{display:flex;align-items:center;gap:10px;height:28px;padding:0 12px;background:var(--menubar);border-top:1px solid var(--border);font-size:11.5px;color:#aeb6c2;white-space:nowrap;overflow:hidden;flex:none}
+  .statusbar .lead{color:var(--amber);font-weight:700}
+  .statusbar .msg{color:var(--warning);font-weight:600}
+  .statusbar .sep{color:#4a505c}
+
+  /* ===== 卡片 ===== */
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .card-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-h .t{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .badge{font-size:10.5px;padding:1px 8px;border-radius:999px;background:rgba(79,143,247,.18);color:#8fb8ff}
+  .badge.warn{background:rgba(224,166,64,.18);color:var(--warning)}
+  .badge.face{background:rgba(224,166,64,.14);color:#d9a06a}
+  .note-xs{font-size:10.5px;color:#7d8592;line-height:1.5}
+
+  /* 视图分段 */
+  .seg{display:flex;background:var(--input);border:1px solid var(--border);border-radius:7px;padding:2px;gap:2px}
+  .seg button{flex:1;height:26px;border:0;border-radius:5px;background:transparent;color:var(--muted);font-size:12px;cursor:pointer;font-family:inherit;white-space:nowrap}
+  .seg button:hover{color:var(--fg);background:var(--hover)}
+  .seg button.on{background:rgba(79,143,247,.22);color:#dbe8ff;font-weight:600;box-shadow:inset 0 0 0 1px rgba(79,143,247,.45)}
+
+  /* 控制器行 */
+  .check-row{display:flex;align-items:center;gap:8px;height:24px;padding:0 4px;border-radius:6px;font-size:12px;color:var(--fg);cursor:pointer;user-select:none}
+  .check-row:hover{background:var(--hover)}
+  .check-row input{appearance:none;width:14px;height:14px;border:1px solid var(--border);border-radius:4px;background:var(--input);margin:0;display:inline-grid;place-content:center;cursor:pointer}
+  .check-row input:checked{background:var(--accent);border-color:var(--accent)}
+  .check-row input:checked::after{content:"";width:8px;height:4px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(1px,-1px)}
+  .check-row .hint{margin-left:auto;font-size:10px;color:#7d8592}
+  .ctrl-list{display:flex;flex-direction:column;gap:1px}
+  .crow{display:flex;align-items:center;gap:7px;height:24px;padding:0 7px;border-radius:5px;font-size:12px;color:#cfd5df;cursor:pointer;white-space:nowrap;border:1px solid transparent}
+  .crow:hover{background:var(--hover)}
+  .crow .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .crow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .crow .val{font:10.5px var(--mono);color:#8b93a0;flex:none}
+  .crow.sel{background:rgba(79,143,247,.16);border-color:rgba(79,143,247,.4);color:#fff}
+  .crow.sel .val{color:#8fb8ff}
+
+  /* 探针分组 */
+  .probe-group{display:flex;flex-direction:column;gap:6px}
+  .pg-h{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:600;color:#b7bec9}
+  .pg-h .gdot{width:6px;height:6px;border-radius:50%;flex:none}
+  .pg-h .cnt{margin-left:auto;font:10px var(--mono);color:#7d8592}
+  .chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .chips.wrap{grid-template-columns:repeat(3,1fr)}
+  .chip{display:flex;align-items:center;justify-content:space-between;gap:6px;height:28px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:var(--control);font-size:11.5px;color:var(--fg);cursor:pointer;white-space:nowrap;overflow:hidden;font-family:inherit}
+  .chip:hover{background:#414653}
+  .chip .ang{font:10px var(--mono);color:#8b93a0;flex:none}
+  .chip.on{background:rgba(79,143,247,.18);border-color:var(--accent);color:#dbe8ff}
+  .chip.on .ang{color:#8fb8ff}
+  .chip.face{background:var(--face)}
+  .chip.face:hover{background:#63453a}
+  .chip.face.on{background:rgba(224,166,64,.18);border-color:var(--warning);color:#ffd9a0}
+  .chip.face.on .ang{color:#e0a640}
+
+  /* 底部复位条 */
+  .reset-bar{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:4px}
+  .reset-btn{display:flex;align-items:center;justify-content:center;gap:7px;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--face);font-size:12px;color:var(--fg);cursor:pointer;font-family:inherit}
+  .reset-btn:hover{background:#63453a}
+  .reset-btn .ic{font-size:13px}
+  .reset-note{font-size:10.5px;color:#7d8592;text-align:center}
+
+  /* 可选人形剪影 */
+  .silhouette{display:flex;align-items:center;gap:10px}
+  .silhouette svg{flex:none}
+  .sil-hint{font-size:10.5px;color:#7d8592;line-height:1.5}
+  .sil-hint b{color:#cfd5df;font-weight:600}
+
+  /* 右面板细节 */
+  .kv{display:flex;flex-direction:column;gap:2px}
+  .kv .k{font-size:10.5px;color:#7d8592}
+  .kv .v{font-size:12px;color:var(--fg);word-break:break-word}
+  .kv .v.mono{font-family:var(--mono);font-size:11.5px}
+  .legend{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#b7bec9}
+  .legend .li{display:flex;align-items:center;gap:8px}
+  .legend .li i{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+
+  /* ===== 文档区 ===== */
+  .section{display:flex;flex-direction:column;gap:14px}
+  .doc-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;align-items:start}
+  .tbl-wrap{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.03em;background:var(--card2);padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+  td{padding:7px 10px;border-bottom:1px solid rgba(58,62,72,.62);vertical-align:top;color:#d3d8e0;line-height:1.55}
+  tr:last-child td{border-bottom:0}
+  td.mono{font-family:var(--mono);font-size:11.5px}
+  .doc-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 15px;display:flex;flex-direction:column;gap:8px}
+  .doc-card .t{font-size:12.5px;font-weight:700;color:var(--fg)}
+  .doc-card ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:5px;font-size:12px;color:#b7bec9;line-height:1.6}
+  .doc-card li b{color:var(--fg);font-weight:600}
+  .doc-card li::marker{color:var(--accent)}
+  .q-list{display:flex;flex-direction:column;gap:10px}
+  .q{border:1px solid var(--border);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:5px;background:var(--card)}
+  .q .qt{font-size:12.5px;font-weight:600;color:var(--fg)}
+  .q .qd{font-size:11.5px;color:var(--muted);line-height:1.6}
+  .q .qtag{font-size:10px;color:var(--accent);border:1px solid rgba(79,143,247,.45);border-radius:999px;padding:0 8px;align-self:flex-start}
+  .callout{border-left:3px solid var(--amber);background:rgba(224,166,64,.08);border-radius:0 8px 8px 0;padding:9px 12px;font-size:12px;color:#d6c9ad;line-height:1.65}
+  .callout b{color:#ffd27a;font-weight:600}
+  @media (max-width:1100px){
+    .hero-cards,.doc-grid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ============ 头部 ============ -->
+  <header class="hero">
+    <div class="kicker"><i></i>设计稿 · 姿态模式左面板 · 待确认</div>
+    <h1>姿态控制面板美化：卡片分组 + 部位探针组 + 底部复位条</h1>
+    <p class="sub">在现有暗色 gpui-kit 语义 token 不变的前提下，把当前扁平堆叠的「视图 / 显示 / 控制器 / 复位 / 探针」重排为独立卡片；探针按身体部位分组，表情探针单独成组。参考 Rigify 部位分组、CloudRig 分区与 Reset、AccuPOSE / MotionBuilder 人形打点（可选）、Unity 肌肉分组滑块。</p>
+    <div class="hero-cards">
+      <div class="hcard">
+        <div class="t"><span class="dot"></span>分组结构</div>
+        <div class="d">左面板自上而下：<b>视图</b> → <b>控制器</b>（含骨骼叠加开关）→ <b>姿态探针</b>（躯干·头颈 / 手臂 / 腿）→ <b>表情探针</b>，底部固定 <b>复位条</b>。每段独立卡片，标题为小写大写的次要文字 + 计数徽章。</div>
+      </div>
+      <div class="hcard">
+        <div class="t"><span class="dot"></span>探针组件</div>
+        <div class="d">探针 = 预设姿态按钮：按钮内左侧动作名，右侧 <b>等宽角度</b>；点击后描边高亮 + 浅蓝底，状态栏同步显示已应用动作。表情按钮沿用现有棕色底（<code>#51392e</code>），与肢体探针区分。</div>
+      </div>
+      <div class="hcard">
+        <div class="t"><span class="dot"></span>改动边界</div>
+        <div class="d">只改 <b>面板排版与分组</b>：探针 / 控制器数据、姿态状态、GPU 蒙皮与出图链路不变；控制器列表、骨骼叠加开关的现有行为保留。</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ 可交互原型 ============ -->
+  <section class="section">
+    <h2><span class="n">01</span>可交互原型（示意）</h2>
+    <div class="window">
+      <div class="menubar">
+        <span class="app">Model Bones Studio</span>
+        <span class="menu">文件</span><span class="menu">编辑</span><span class="menu">视图</span><span class="menu">绑定</span><span class="menu">帮助</span>
+        <span class="tag">姿态面板美化 · 可点击 · 待确认</span>
+      </div>
+      <div class="topbar">
+        <span class="lbl">场景</span>
+        <span class="tb-select">nren-12 角色 GLB <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span class="lbl">模式</span>
+        <span class="tb-select mode">姿态模式 <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span class="tb-hint"><b>姿态模式</b> · 探针按部位分组 · 点击探针按钮直接应用预设姿态</span>
+      </div>
+
+      <div class="body">
+        <!-- 左栏：美化后面板 -->
+        <aside class="left" id="leftPanel">
+
+          <!-- 视图卡片 -->
+          <div class="card">
+            <div class="card-h"><span class="t">视图</span><span class="badge" id="viewBadge">全身</span></div>
+            <div class="seg" id="viewSeg">
+              <button data-view="body" class="on">全身</button>
+              <button data-view="face">面部特写</button>
+              <button data-view="hand">手部特写</button>
+            </div>
+            <div class="note-xs"><span class="kbd">1</span> / <span class="kbd">2</span> / <span class="kbd">3</span> 切换；滚轮放大到面部 / 手部自动切换控制器</div>
+          </div>
+
+          <!-- 控制器卡片 -->
+          <div class="card">
+            <div class="card-h"><span class="t">控制器</span><span class="badge" id="ctrlBadge">人体 · 10</span></div>
+            <label class="check-row"><input type="checkbox" id="chkBones" checked><span>显示骨骼（叠加）</span><span class="hint">60 骨</span></label>
+            <div class="ctrl-list" id="ctrlList"></div>
+          </div>
+
+          <!-- 姿态探针卡片 -->
+          <div class="card">
+            <div class="card-h"><span class="t">姿态探针</span><span class="badge warn">P1-4</span></div>
+
+            <div class="probe-group">
+              <div class="pg-h"><span class="gdot" style="background:var(--amber)"></span>躯干 · 头颈<span class="cnt">3</span></div>
+              <div class="chips" data-group="torso">
+                <button class="chip" data-probe="torso_twist" data-label="转躯干 15°" data-ang="15°"><span>转躯干</span><span class="ang">15°</span></button>
+                <button class="chip" data-probe="neck_turn" data-label="转颈 15°" data-ang="15°"><span>转颈</span><span class="ang">15°</span></button>
+                <button class="chip" data-probe="head_turn" data-label="转头 15°" data-ang="15°"><span>转头</span><span class="ang">15°</span></button>
+              </div>
+            </div>
+
+            <div class="probe-group">
+              <div class="pg-h"><span class="gdot" style="background:var(--blue)"></span>手臂<span class="cnt">4</span></div>
+              <div class="chips" data-group="arm">
+                <button class="chip" data-probe="left_arm" data-label="左抬臂 25°" data-ang="25°"><span>左抬臂</span><span class="ang">25°</span></button>
+                <button class="chip" data-probe="right_arm" data-label="右抬臂 25°" data-ang="25°"><span>右抬臂</span><span class="ang">25°</span></button>
+                <button class="chip" data-probe="left_elbow" data-label="左屈肘 35°" data-ang="35°"><span>左屈肘</span><span class="ang">35°</span></button>
+                <button class="chip" data-probe="right_elbow" data-label="右屈肘 35°" data-ang="35°"><span>右屈肘</span><span class="ang">35°</span></button>
+              </div>
+            </div>
+
+            <div class="probe-group">
+              <div class="pg-h"><span class="gdot" style="background:var(--pink)"></span>腿<span class="cnt">2</span></div>
+              <div class="chips" data-group="leg">
+                <button class="chip" data-probe="left_knee" data-label="左屈膝 28°" data-ang="28°"><span>左屈膝</span><span class="ang">28°</span></button>
+                <button class="chip" data-probe="right_knee" data-label="右屈膝 28°" data-ang="28°"><span>右屈膝</span><span class="ang">28°</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 表情探针卡片 -->
+          <div class="card">
+            <div class="card-h"><span class="t">表情探针</span><span class="badge face">P2-3</span></div>
+            <div class="chips wrap" data-group="face">
+              <button class="chip face" data-probe="blink_l" data-label="左眨眼 52°" data-ang="52°"><span>左眨眼</span><span class="ang">52°</span></button>
+              <button class="chip face" data-probe="blink_r" data-label="右眨眼 52°" data-ang="52°"><span>右眨眼</span><span class="ang">52°</span></button>
+              <button class="chip face" data-probe="jaw_open" data-label="张嘴 20°" data-ang="20°"><span>张嘴</span><span class="ang">20°</span></button>
+              <button class="chip face" data-probe="brow_down" data-label="皱眉 25°" data-ang="25°"><span>皱眉</span><span class="ang">25°</span></button>
+              <button class="chip face" data-probe="brow_up" data-label="扬眉 25°" data-ang="25°"><span>扬眉</span><span class="ang">25°</span></button>
+            </div>
+          </div>
+
+          <!-- 可选：人形剪影打点（参考 AccuPOSE / MotionBuilder） -->
+          <div class="card" style="border-style:dashed">
+            <div class="card-h"><span class="t">人形打点（可选）</span><span class="badge warn">未决定</span></div>
+            <div class="silhouette">
+              <svg width="64" height="96" viewBox="0 0 64 96" fill="none" stroke="#9aa1ad" stroke-width="1.6" stroke-linecap="round">
+                <circle cx="32" cy="12" r="7"/>
+                <line x1="32" y1="19" x2="32" y2="52"/>
+                <line x1="14" y1="28" x2="50" y2="28"/>
+                <line x1="32" y1="52" x2="22" y2="84"/>
+                <line x1="32" y1="52" x2="42" y2="84"/>
+                <circle cx="32" cy="12" r="2.6" fill="#ffbe37" stroke="none"/>
+                <circle cx="32" cy="30" r="2.6" fill="#ffbe37" stroke="none"/>
+                <circle cx="14" cy="28" r="2.6" fill="#41cdff" stroke="none"/>
+                <circle cx="50" cy="28" r="2.6" fill="#ff699b" stroke="none"/>
+                <circle cx="22" cy="84" r="2.6" fill="#41cdff" stroke="none"/>
+                <circle cx="42" cy="84" r="2.6" fill="#ff699b" stroke="none"/>
+              </svg>
+              <div class="sil-hint">人形轮廓上按部位打点；<b>点标记 = 探针组</b>，点击定位 / 高亮对应分组。第一版可先不做，仅保留按钮分组。</div>
+            </div>
+          </div>
+
+          <!-- 底部复位条 -->
+          <div class="reset-bar">
+            <button class="reset-btn" id="btnReset"><span class="ic">↺</span>复位全部姿态</button>
+            <div class="reset-note">清除所有控制器与探针预设，回到 rest 姿态</div>
+          </div>
+        </aside>
+
+        <!-- 视口占位 -->
+        <main class="viewport">
+          <div class="vp-badge"><i></i>姿态模式 · <span id="vpView">全身视图</span></div>
+          <div>3D 视口占位（GLB + GPU 蒙皮）</div>
+        </main>
+
+        <!-- 右栏：检查器（沿用现有结构） -->
+        <aside class="right">
+          <div class="card">
+            <div class="card-h"><span class="t">视角</span></div>
+            <div class="note-xs">轴向按钮 + 视角固定开关（沿用现有卡片，不在本次改动范围）</div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">当前状态</span><span class="badge" id="stateBadge">未选中</span></div>
+            <div class="kv"><span class="k">选中控制器 / 探针</span><span class="v" id="stateTarget">—</span></div>
+            <div class="kv"><span class="k">动作 / 角度</span><span class="v mono" id="stateValue">—</span></div>
+            <div class="legend">
+              <div class="li"><i style="background:var(--amber)"></i>中轴 / 面部中线</div>
+              <div class="li"><i style="background:var(--blue)"></i>角色左（+X）</div>
+              <div class="li"><i style="background:var(--pink)"></i>角色右（-X）</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">探针验收</span><span class="badge warn">离线出图</span></div>
+            <div class="note-xs">肢体探针 P1-4 · 表情探针 P2-3；验收结果以 <code>--check</code> 离线出图为准，本面板只做预设应用入口。</div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="statusbar" id="statusbar">
+        <span class="lead">姿态模式</span><span class="sep">|</span><span id="statusMsg">空闲 · 等待选择控制器或探针</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 设计规则 ============ -->
+  <section class="section">
+    <h2><span class="n">02</span>排版规则（对齐 gpui-kit 样式规范）</h2>
+    <div class="doc-grid">
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th style="width:150px">元素</th><th>规则</th></tr></thead>
+          <tbody>
+            <tr><td>卡片</td><td>表面 <code>popover</code> 底 + 1px <code>border</code>，圆角 <code>rounded_lg</code>，内边距 <code>p_3</code>（12px），卡片间距 <code>gap_2</code>（8px）</td></tr>
+            <tr><td>卡片标题</td><td><code>text_xs</code> + <code>muted_foreground</code>，大写字母间距；右侧计数徽章 <code>rounded_full</code>，蓝色浅底</td></tr>
+            <tr><td>探针分组</td><td>组标题 11px 次要色 + 部位色点（琥珀=躯干头颈 / 蓝=左 / 粉=右）+ 等宽计数；组内按钮 <code>gap_2</code>（6px）网格</td></tr>
+            <tr><td>探针按钮</td><td>高 28px，圆角 <code>rounded_md</code>，中性底 <code>#383c46</code>；表情按钮棕色底 <code>#51392e</code>；右侧角度等宽 <code>mono</code> + <code>text_xs</code></td></tr>
+            <tr><td>选中态</td><td>描边 <code>accent</code> + 浅蓝底 <code>accent.alpha(.18)</code> + 前景加粗；表情选中用 <code>warning</code> 描边区分</td></tr>
+            <tr><td>控制器行</td><td>色点（语义色）+ 名称 + 等宽数值右对齐；选中行浅蓝底 + 描边，沿用现有控制器列表</td></tr>
+            <tr><td>复位条</td><td><code>margin-top:auto</code> 固定在面板底部；主按钮棕色底圆角 8px；下方一行 10.5px 次要色说明</td></tr>
+            <tr><td>间距阶梯</td><td>只用 4 / 8 / 12 / 16px，不出现 1 / 3 / 7px；数值列等宽右对齐</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div class="doc-card">
+          <div class="t">参考来源 → 本稿取值</div>
+          <ul>
+            <li><b>Rigify 侧栏</b>：部位分组按钮行（Face / Torso / Arms / Legs / Root）→ 探针按 <b>躯干头颈 / 手臂 / 腿</b> 分组。</li>
+            <li><b>CloudRig Settings</b>：折叠分区 + 顶部 Reset 按钮 → 独立卡片分区 + 底部 <b>复位全部</b> 条。</li>
+            <li><b>AccuPOSE / MotionBuilder</b>：人形剪影部位打点 → <b>可选</b>人形打点导航（第一版可不做）。</li>
+            <li><b>Unity Muscles &amp; Settings</b>：肌肉组预览 + 分组滑块 → 分组结构沿用；本稿探针是预设按钮，滑块留待后续控制器微调。</li>
+          </ul>
+        </div>
+        <div class="callout"><b>口径说明：</b>探针按钮本质是「复位后施加单骨角度」的验收入口，美化后行为不变；选中态只表示最近一次应用的预设，不代表控制器选中。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 待确认 ============ -->
+  <section class="section">
+    <h2><span class="n">03</span>待确认项</h2>
+    <div class="q-list">
+      <div class="q">
+        <span class="qtag">Q1 分组</span>
+        <span class="qt">探针按「躯干·头颈 / 手臂 / 腿」三段、表情单独一组，是否可以？</span>
+        <span class="qd">现状是 9 个肢体探针 + 5 个表情探针混在两行 wrap 里；本稿按部位拆组，组内 2 列网格。如需更紧凑也可改为一组一行标签的折叠分区。</span>
+      </div>
+      <div class="q">
+        <span class="qtag">Q2 按钮信息</span>
+        <span class="qt">探针按钮上保留动作名 + 角度，骨名放悬停提示，是否可以？</span>
+        <span class="qd">现状按钮只显示中文标签；本稿右侧加等宽角度（如 25°），骨名（如 upper_arm_l）作为 tooltip，不在按钮上常驻，避免拥挤。</span>
+      </div>
+      <div class="q">
+        <span class="qtag">Q3 人形打点</span>
+        <span class="qt">是否加入人形剪影打点导航（点部位高亮 / 定位探针组）？</span>
+        <span class="qd">参考 AccuPOSE / MotionBuilder；建议第一版先不做，保留按钮分组，等控制器交互稳定后再补。</span>
+      </div>
+      <div class="q">
+        <span class="qtag">Q4 控制器列表位置</span>
+        <span class="qt">控制器列表（人体 10 / 面部 7 / 手指 5）继续留在左面板，还是挪到右面板？</span>
+        <span class="qd">现状在左面板；本稿保留在左面板「控制器」卡片。若右面板走「视角 + 姿态 + 探针状态」结构，列表也可整体右移，左面板只留探针组。</span>
+      </div>
+      <div class="q">
+        <span class="qtag">Q5 复位位置</span>
+        <span class="qt">「复位全部姿态」固定在左面板底部，还是放回顶部 Topbar？</span>
+        <span class="qd">现状在探针列表上方；本稿按 CloudRig 习惯放到面板底部固定条。Topbar 已有固定视角开关，复位是姿态专属操作，建议留在面板内。</span>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function(){
+  var state = { view: "body", selectedCtrl: null, activeProbe: null };
+
+  var controllers = {
+    body: [
+      { id:"root",    side:"center", label:"root（地面环）", val:"0°" },
+      { id:"pelvis",  side:"center", label:"骨盆 · COG",     val:"0°" },
+      { id:"spine",   side:"center", label:"腰 spine_01",    val:"0°" },
+      { id:"chest",   side:"center", label:"胸 chest",       val:"0°" },
+      { id:"head",    side:"center", label:"头 head",        val:"0°" },
+      { id:"hand_l",  side:"left",   label:"手 IK · 左",     val:"0°" },
+      { id:"hand_r",  side:"right",  label:"手 IK · 右",     val:"0°" },
+      { id:"foot_l",  side:"left",   label:"脚 IK · 左",     val:"0°" },
+      { id:"foot_r",  side:"right",  label:"脚 IK · 右",     val:"0°" }
+    ],
+    face: [
+      { id:"jaw",      side:"center", label:"下颌 jaw",     val:"0%" },
+      { id:"lid_l",    side:"left",   label:"上睑 · 左",     val:"0%" },
+      { id:"lid_r",    side:"right",  label:"上睑 · 右",     val:"0%" },
+      { id:"brow_l",   side:"left",   label:"眉 · 左",        val:"0" },
+      { id:"brow_r",   side:"right",  label:"眉 · 右",      val:"0" },
+      { id:"eye_l",    side:"left",   label:"眼 · 左",       val:"—" },
+      { id:"eye_r",    side:"right",  label:"眼 · 右",        val:"—" }
+    ],
+    hand: [
+      { id:"thumb_l",  side:"left",   label:"拇指 · 左",  val:"对 0% 屈 0%" },
+      { id:"index_l",  side:"left",   label:"食指 · 左",  val:"屈 0%" },
+      { id:"middle_l", side:"left",   label:"中指 · 左",  val:"屈 0%" },
+      { id:"ring_l",   side:"left",   label:"无名指 · 左",val:"屈 0%" },
+      { id:"pinky_l",  side:"left",   label:"小指 · 左",  val:"屈 0%" }
+    ]
+  };
+  var groupMeta = { body:["人体 · 10", "全身视图"], face:["面部 · 7", "面部特写"], hand:["手指 · 5", "手部特写 · 左"] };
+
+  function dotColor(side){
+    if(side==="center") return "var(--amber)";
+    if(side==="left")   return "var(--blue)";
+    return "var(--pink)";
+  }
+
+  function renderCtrls(){
+    var list = document.getElementById("ctrlList");
+    list.innerHTML = "";
+    controllers[state.view].forEach(function(c){
+      var row = document.createElement("div");
+      row.className = "crow" + (state.selectedCtrl === c.id ? " sel" : "");
+      row.innerHTML =
+        '<span class="dot" style="background:'+dotColor(c.side)+'"></span>' +
+        '<span class="nm">'+c.label+'</span>' +
+        '<span class="val">'+c.val+'</span>';
+      row.addEventListener("click", function(){
+        state.selectedCtrl = c.id;
+        state.activeProbe = null;
+        clearChips();
+        renderCtrls();
+        setStatus("选中控制器："+c.label, c.label, c.val);
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function clearChips(){
+    document.querySelectorAll(".chip").forEach(function(ch){ ch.classList.remove("on"); });
+  }
+
+  function setStatus(msg, target, value){
+    document.getElementById("statusMsg").textContent = msg;
+    var t = document.getElementById("stateTarget");
+    var v = document.getElementById("stateValue");
+    var b = document.getElementById("stateBadge");
+    if(target){
+      t.textContent = target; v.textContent = value || "—";
+      b.textContent = "已应用";
+    } else {
+      t.textContent = "—"; v.textContent = "—"; b.textContent = "未选中";
+    }
+  }
+
+  // 视图分段
+  document.getElementById("viewSeg").addEventListener("click", function(e){
+    var btn = e.target.closest("button"); if(!btn) return;
+    state.view = btn.dataset.view;
+    state.selectedCtrl = null;
+    this.querySelectorAll("button").forEach(function(b){ b.classList.toggle("on", b===btn); });
+    var meta = groupMeta[state.view];
+    document.getElementById("ctrlBadge").textContent = meta[0];
+    document.getElementById("viewBadge").textContent = meta[1];
+    document.getElementById("vpView").textContent = meta[1];
+    renderCtrls();
+    setStatus("切换到"+meta[1], null);
+  });
+
+  // 探针按钮
+  document.querySelectorAll(".chip").forEach(function(ch){
+    ch.addEventListener("click", function(){
+      document.querySelectorAll(".chip").forEach(function(x){ x.classList.remove("on"); });
+      ch.classList.add("on");
+      state.activeProbe = ch.dataset.probe;
+      state.selectedCtrl = null;
+      renderCtrls();
+      setStatus("已应用预设："+ch.dataset.label, ch.dataset.label, ch.dataset.ang);
+    });
+  });
+
+  // 复位
+  document.getElementById("btnReset").addEventListener("click", function(){
+    state.selectedCtrl = null; state.activeProbe = null;
+    clearChips(); renderCtrls();
+    setStatus("已复位全部姿态，回到 rest 姿态", null);
+  });
+
+  renderCtrls();
+})();
+</script>
+</body>
+</html>

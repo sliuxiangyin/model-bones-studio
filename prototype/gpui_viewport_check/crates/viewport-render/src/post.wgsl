@@ -118,7 +118,10 @@ fn fs_outline(input: FullscreenOut) -> @location(0) vec4<f32> {
 // sampled from the mesh pass depth texture, so no CPU depth readback is needed.
 
 struct OverlayParams {
-    viewport: vec4<f32>, // xy = target size in pixels
+    // xy = framebuffer size, z = display aspect (panel width / height). The
+    // square framebuffer is stretched to the panel, so x radii must shrink by
+    // that aspect to keep bone dots/lines round on screen.
+    viewport: vec4<f32>,
 };
 
 struct OverlayInstance {
@@ -151,7 +154,10 @@ fn vs_overlay(instance: OverlayInstance, @builtin(vertex_index) vertex: u32) -> 
         vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0),
         vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
     );
-    let radius_ndc = instance.overlay_meta.y * 2.0 / overlay_params.viewport.xy;
+    let radius_ndc = vec2<f32>(
+        instance.overlay_meta.y * 2.0 / (overlay_params.viewport.x * overlay_params.viewport.z),
+        instance.overlay_meta.y * 2.0 / overlay_params.viewport.y,
+    );
     var ndc: vec2<f32>;
     var local: vec2<f32>;
     if instance.overlay_meta.z < 0.5 {

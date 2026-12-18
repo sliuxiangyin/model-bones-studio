@@ -49,10 +49,11 @@
   p { margin: 8px 0; }
   .meta { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
   .lead { color: var(--muted); margin-bottom: 20px; }
-  .legend { display: flex; gap: 20px; align-items: center; margin: 16px 0 8px; font-size: 12px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin: 16px 0 8px; font-size: 12px; color: var(--muted); }
   .legend span { display: inline-flex; align-items: center; gap: 8px; }
   .lg { display: inline-block; width: 28px; height: 0; border-top: 2px solid var(--fg); }
-  .lg.dash { border-top: 2px dashed var(--fg); }
+  .lg.part { border-top: 2px solid var(--coral-border); }
+  .lg.todo { border-top: 2px dashed var(--coral-border); }
   .chart { margin: 12px 0 8px; }
   .chart svg { display: block; width: 100%; height: auto; }
   .t  { font-size: 14px; font-weight: 400; }
@@ -82,21 +83,22 @@
 <div class="wrap">
 
 <h1>流程图 · 骨骼自动绑定与形态键</h1>
-<p class="meta">model-bones-studio · 2026-12-16</p>
-<p class="lead">从导入 3D 人物模型到导出团结引擎的完整链路。骨骼绑定一路已基本实现，形态键（路线 D 骨网烘焙）与导出环节尚未开工。</p>
+<p class="meta">model-bones-studio · 2026-12-17</p>
+<p class="lead">从导入 3D 人物模型到导出团结引擎的完整链路。骨骼绑定与形态键烘焙 / 运行时已打通，导出器已能产出带 52 个形态键的 GLB；剩余卡点是交互式编辑（鼠标拖拽修形、人工标注确认）、衣物绑定、法线 delta 与正式发布验证。</p>
 
 <div class="legend">
   <span><i class="lg"></i>已实现</span>
-  <span><i class="lg dash"></i>未开工</span>
+  <span><i class="lg part"></i>部分完成 / 有缺口</span>
+  <span><i class="lg todo"></i>未开工</span>
 </div>
 
 <h2>一、总流程</h2>
-<p>导入模型后先做地标探测与人工微调，然后分两路：左路生成骨骼绑定，右路生成 52 个形态键，最后汇合导出到团结引擎。</p>
+<p>导入模型后先做地标探测与人工微调，然后分两路：左路生成骨骼绑定，右路生成 52 个形态键，最后汇合导出到团结引擎。当前自动探测、绑定、烘焙、运行时和基础导出均已跑通，但两条支路的「人工修正」与「导出验证」仍有缺口。</p>
 
 <div class="chart">
 <svg viewBox="0 0 680 508" role="img" xmlns="http://www.w3.org/2000/svg">
 <title>人物模型自动绑定与形态键总流程</title>
-<desc>导入模型后经 MediaPipe 探测地标与人工微调，分两路生成骨骼绑定与 52 个形态键，最后导出 GLB 到团结引擎。实线表示已实现，虚线表示未开工。</desc>
+<desc>导入模型后经 MediaPipe 地标探测与人工微调，分两路生成骨骼绑定与 52 个形态键，最后导出 GLB 到团结引擎。绿色实线为已实现，橙色实线为部分完成，橙色虚线为未开工。</desc>
 <defs>
 <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
 <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -108,46 +110,46 @@
 <text class="ts" x="340" y="86" text-anchor="middle" dominant-baseline="central">GLB / OBJ · 部件分类</text>
 </g>
 <line class="arr" x1="340" y1="104" x2="340" y2="140" marker-end="url(#ah)"/>
-<g class="c-blue">
+<g class="c-coral">
 <rect x="40" y="144" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="164" text-anchor="middle" dominant-baseline="central">MediaPipe 探测地标 + 人工微调</text>
-<text class="ts" x="340" y="182" text-anchor="middle" dominant-baseline="central">面部 478 → 72 语义点 · 手部 · 身体</text>
+<text class="th" x="340" y="164" text-anchor="middle" dominant-baseline="central">MediaPipe 地标探测 + 人工微调</text>
+<text class="ts" x="340" y="182" text-anchor="middle" dominant-baseline="central">自动探测已完成（面部 478 → 72 语义点 · 手部 · 身体）· 人工微调 / 确认 UI 未开工</text>
 </g>
 <line class="arr" x1="182" y1="200" x2="182" y2="236" marker-end="url(#ah)"/>
 <line class="arr" x1="497" y1="200" x2="497" y2="236" marker-end="url(#ah)"/>
 <g class="c-teal">
 <rect x="40" y="240" width="285" height="56" rx="8" stroke-width="0.5"/>
 <text class="th" x="182" y="260" text-anchor="middle" dominant-baseline="central">骨骼自动绑定</text>
-<text class="ts" x="182" y="278" text-anchor="middle" dominant-baseline="central">60 根骨 + 权重求解</text>
+<text class="ts" x="182" y="278" text-anchor="middle" dominant-baseline="central">60 根骨 + 权重求解 · 腿部左右隔离</text>
 </g>
 <g class="c-coral">
-<rect x="355" y="240" width="285" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
+<rect x="355" y="240" width="285" height="56" rx="8" stroke-width="0.5"/>
 <text class="th" x="497" y="260" text-anchor="middle" dominant-baseline="central">形态键自动生成</text>
-<text class="ts" x="497" y="278" text-anchor="middle" dominant-baseline="central">52 个 · 路线 D 骨网烘焙</text>
+<text class="ts" x="497" y="278" text-anchor="middle" dominant-baseline="central">52 形已烘焙 · 51 有位移 · tongueOut 空</text>
 </g>
 <line class="arr" x1="182" y1="296" x2="182" y2="332" marker-end="url(#ah)"/>
 <line class="arr" x1="497" y1="296" x2="497" y2="332" marker-end="url(#ah)"/>
-<g class="c-gray">
+<g class="c-coral">
 <rect x="40" y="336" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="356" text-anchor="middle" dominant-baseline="central">导出 GLB</text>
-<text class="ts" x="340" y="374" text-anchor="middle" dominant-baseline="central">形名 · 法线 delta · 权重归零</text>
+<text class="th" x="340" y="356" text-anchor="middle" dominant-baseline="central">导出 GLB（部分打通）</text>
+<text class="ts" x="340" y="374" text-anchor="middle" dominant-baseline="central">targetNames ✓ · 位置 delta ✓ · 法线 delta ✗ · 衣鞋 5 部件 PENDING</text>
 </g>
 <line class="arr" x1="340" y1="392" x2="340" y2="428" marker-end="url(#ah)"/>
-<g class="c-gray">
-<rect x="40" y="432" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="452" text-anchor="middle" dominant-baseline="central">团结引擎</text>
-<text class="ts" x="340" y="470" text-anchor="middle" dominant-baseline="central">BlendShape · ARKit 52 名面捕自动绑定</text>
+<g class="c-coral">
+<rect x="40" y="432" width="600" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
+<text class="th" x="340" y="452" text-anchor="middle" dominant-baseline="central">团结引擎 · BlendShape</text>
+<text class="ts" x="340" y="470" text-anchor="middle" dominant-baseline="central">ARKit 52 名面捕自动绑定 · 实机导入验证 / 正式发布配置未做</text>
 </g>
 </svg>
 </div>
 
-<h2>二、骨骼自动绑定（已实现）</h2>
-<p>左路七步全部打通。MediaPipe 探测出的点位经映射得到 FaceIt 72 语义点，人工只需拖偏的点；骨骼位置由地标决定，权重由自家求解器计算。换任何模型都能自动重跑。</p>
+<h2>二、骨骼自动绑定（主体链路已实现）</h2>
+<p>左路核心步骤已打通：MediaPipe 探测出的点位经映射得到 FaceIt 72 语义点，骨骼位置由地标决定，权重由自家求解器计算。2026-12-17 补齐腿部左右隔离（<code>thigh/shin/foot/toe</code> 不再串到对侧，大腿中段 100% 跟随腿链）。仍缺「人工微调」交互界面，以及头颈接缝、肘膝折叠、拇指对掌穿插、掌指权重悬崖等变形质量遗留。</p>
 
 <div class="chart">
 <svg viewBox="0 0 680 620" role="img" xmlns="http://www.w3.org/2000/svg">
 <title>骨骼自动绑定的七个步骤</title>
-<desc>从导入模型与部件分类开始，经 MediaPipe 探测、FaceIt 72 语义点映射、人工微调、生成 60 根骨骼、权重求解、手指分链修正，得到完整绑定角色。全流程已实现。</desc>
+<desc>从导入模型与部件分类开始，经 MediaPipe 探测、FaceIt 72 语义点映射、人工微调（未开工）、生成 60 根骨骼、权重求解（含腿部隔离）、手指分链修正，得到完整绑定角色。</desc>
 <g class="c-gray">
 <rect x="40" y="44" width="250" height="56" rx="8" stroke-width="0.5"/>
 <text class="th" x="165" y="64" text-anchor="middle" dominant-baseline="central">导入模型 + 部件分类</text>
@@ -162,14 +164,14 @@
 <line class="arr" x1="512" y1="100" x2="512" y2="140" marker-end="url(#ah)"/>
 <g class="c-blue">
 <rect x="384" y="144" width="256" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="512" y="164" text-anchor="middle" dominant-baseline="central">FaceIt 72 语义点</text>
+<text class="th" x="512" y="164" text-anchor="middle" dominant-baseline="central">FaceIt 72 语义点（S2）</text>
 <text class="ts" x="512" y="182" text-anchor="middle" dominant-baseline="central">A direct · B ring · C derived</text>
 </g>
 <line class="arr" x1="384" y1="172" x2="294" y2="172" marker-end="url(#ah)"/>
-<g class="c-blue">
-<rect x="40" y="144" width="250" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="165" y="164" text-anchor="middle" dominant-baseline="central">人工微调</text>
-<text class="ts" x="165" y="182" text-anchor="middle" dominant-baseline="central">拖偏的点，重点复核 C 档</text>
+<g class="c-coral">
+<rect x="40" y="144" width="250" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
+<text class="th" x="165" y="164" text-anchor="middle" dominant-baseline="central">人工微调（未开工）</text>
+<text class="ts" x="165" y="182" text-anchor="middle" dominant-baseline="central">拖偏的点 · 重点复核 C 档 15 点</text>
 </g>
 <line class="arr" x1="165" y1="200" x2="165" y2="240" marker-end="url(#ah)"/>
 <g class="c-teal">
@@ -180,8 +182,8 @@
 <line class="arr" x1="165" y1="300" x2="165" y2="340" marker-end="url(#ah)"/>
 <g class="c-teal">
 <rect x="40" y="344" width="250" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="165" y="364" text-anchor="middle" dominant-baseline="central">权重求解</text>
-<text class="ts" x="165" y="382" text-anchor="middle" dominant-baseline="central">最近骨段 + 口裂线分区</text>
+<text class="th" x="165" y="364" text-anchor="middle" dominant-baseline="central">权重求解 + 腿部隔离</text>
+<text class="ts" x="165" y="382" text-anchor="middle" dominant-baseline="central">最近骨段 + 口裂线分区 + LegBands</text>
 </g>
 <line class="arr" x1="165" y1="400" x2="165" y2="420" marker-end="url(#ah)"/>
 <g class="c-teal">
@@ -204,6 +206,7 @@
 <text class="th" x="354" y="484" dominant-baseline="central" fill="var(--fg)">两道安全设计</text>
 <text class="ts" x="354" y="508" dominant-baseline="central" fill="var(--muted)">左右自检：眼环质心 x 反了则整体对调并报告</text>
 <text class="ts" x="354" y="532" dominant-baseline="central" fill="var(--muted)">眼球中心 / 牙齿 / 舌头不入 72 点，另有几何推导</text>
+<text class="ts" x="354" y="556" dominant-baseline="central" fill="var(--muted)">腿部隔离：对侧 leg 权重 0，中段 thigh 权重 1.0</text>
 </g>
 </svg>
 </div>
@@ -214,117 +217,127 @@
 <tbody>
 <tr><td><strong>A direct</strong></td><td>MediaPipe 有同语义点，直接取（嘴角、鼻尖、下巴、眼角）</td><td>一般不需要</td></tr>
 <tr><td><strong>B ring</strong></td><td>落在 MediaPipe 已有的轮廓弧上（上下睑弧、眉弓、下颌线），按弧长比例取</td><td>抽查</td></tr>
-<tr><td><strong>C derived</strong></td><td>MediaPipe 没有对应表面点（额头、太阳穴、脸颊中部），外推估算</td><td><strong>优先复核</strong></td></tr>
+<tr><td><strong>C derived</strong></td><td>MediaPipe 没有对应表面点（额头、太阳穴、脸颊中部），外推估算</td><td><strong>优先复核</strong>（界面未做）</td></tr>
 </tbody>
 </table>
 
-<h2>三、形态键（路线 D 骨网烘焙 · 未开工）</h2>
-<p>右路核心。FaceIt 的 199 骨网与 52 姿势表作为<strong>一次性静态资产</strong>入库，与具体模型无关；之后复用左路的 72 地标摆骨、复用自家权重求解器，<strong>全程不需要 Blender</strong>。199 骨只是离线生产工具，不进最终资产。</p>
+<h2>三、形态键（路线 D · 已打通 51/52 形）</h2>
+<p>右路核心。FaceIt 的 199 骨网与 52 姿势表作为<strong>一次性静态资产</strong>入库，与具体模型无关；之后复用左路的 72 地标摆骨、复用自家权重求解器，<strong>全程不需要 Blender</strong>。199 骨只是离线生产工具，不进最终资产。S1–S5 已完成，S6 导出初步打通；<strong>鼠标直接拖拽修形、法线 delta、tongueOut 空键</strong>仍未完成。</p>
 
 <div class="chart">
 <svg viewBox="0 0 680 656" role="img" xmlns="http://www.w3.org/2000/svg">
 <title>形态键路线 D 骨网烘焙流程</title>
-<desc>FaceIt 骨网与 52 姿势表作为一次性静态资产入库，复用左路的 72 地标与权重求解器，逐形摆姿势烘焙出 52 份稀疏 delta，最后在运行时叠加到面部顶点。S3 至 S5 全部未开工。</desc>
+<desc>FaceIt 骨网与 52 姿势表作为一次性静态资产入库，S1/S2 地标与 S3 摆骨权重、S4 52 姿势烘焙、S5 运行时叠加均已完成；S6 导出 GLB 部分完成（形名与位置 delta 已写入，法线 delta 与发布配置待补）。</desc>
+<defs>
+<marker id="ah2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
 <g class="c-gray">
 <rect x="40" y="44" width="600" height="56" rx="8" stroke-width="0.5"/>
 <text class="th" x="340" y="64" text-anchor="middle" dominant-baseline="central">FaceIt 静态资产（一次性入库）</text>
 <text class="ts" x="340" y="82" text-anchor="middle" dominant-baseline="central">199 骨网 + 52 姿势表 · 与具体模型无关</text>
 </g>
-<line class="arr" x1="340" y1="100" x2="340" y2="136" marker-end="url(#ah)"/>
+<line class="arr" x1="340" y1="100" x2="340" y2="128" marker-end="url(#ah2)"/>
 <g class="c-blue">
-<rect x="40" y="140" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="160" text-anchor="middle" dominant-baseline="central">复用左路 72 地标</text>
-<text class="ts" x="340" y="178" text-anchor="middle" dominant-baseline="central">把 199 骨摆到你的模型上 · 换模型自动重跑</text>
+<rect x="40" y="132" width="600" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="152" text-anchor="middle" dominant-baseline="central">S1 / S2 · 解析数据 + 复用 72 地标</text>
+<text class="ts" x="340" y="170" text-anchor="middle" dominant-baseline="central">72 点映射 17 direct / 40 ring / 15 derived · 换模型自动重跑</text>
 </g>
-<line class="arr" x1="340" y1="196" x2="340" y2="232" marker-end="url(#ah)"/>
+<line class="arr" x1="340" y1="188" x2="340" y2="216" marker-end="url(#ah2)"/>
+<g class="c-teal">
+<rect x="40" y="220" width="600" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="240" text-anchor="middle" dominant-baseline="central">S3 · 199 骨摆位 + 90 DEF 骨权重求解</text>
+<text class="ts" x="340" y="258" text-anchor="middle" dominant-baseline="central">复用自家求解器 · 骨网内生 epsilon · 不需要 Blender</text>
+</g>
+<line class="arr" x1="340" y1="276" x2="340" y2="304" marker-end="url(#ah2)"/>
+<g class="c-teal">
+<rect x="40" y="308" width="600" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="328" text-anchor="middle" dominant-baseline="central">S4 · 52 姿势逐形烘焙</text>
+<text class="ts" x="340" y="346" text-anchor="middle" dominant-baseline="central">全量 52 形 · 51 形有位移 · tongueOut 为空（0 顶点）</text>
+</g>
+<line class="arr" x1="340" y1="364" x2="340" y2="392" marker-end="url(#ah2)"/>
+<g class="c-teal">
+<rect x="40" y="396" width="600" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="416" text-anchor="middle" dominant-baseline="central">52 份稀疏 delta sidecar（CSR）</text>
+<text class="ts" x="340" y="434" text-anchor="middle" dominant-baseline="central">逐顶点位移 + 签名链 · 法线 delta 未存</text>
+</g>
+<line class="arr" x1="340" y1="452" x2="340" y2="480" marker-end="url(#ah2)"/>
+<g class="c-teal">
+<rect x="40" y="484" width="600" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="504" text-anchor="middle" dominant-baseline="central">S5 · 运行时叠加</text>
+<text class="ts" x="340" y="522" text-anchor="middle" dominant-baseline="central">GPU 顶点 morph + 52 形滑杆（对象树右键「编辑」内联展开）</text>
+</g>
+<line class="arr" x1="340" y1="540" x2="340" y2="568" marker-end="url(#ah2)"/>
 <g class="c-coral">
-<rect x="40" y="236" width="600" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="340" y="256" text-anchor="middle" dominant-baseline="central">S3 · 199 骨权重求解</text>
-<text class="ts" x="340" y="274" text-anchor="middle" dominant-baseline="central">复用自家求解器 · 不需要 Blender</text>
-</g>
-<line class="arr" x1="340" y1="292" x2="340" y2="328" marker-end="url(#ah)"/>
-<g class="c-coral">
-<rect x="40" y="332" width="600" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="340" y="352" text-anchor="middle" dominant-baseline="central">S4 · 逐形摆姿势烘焙</text>
-<text class="ts" x="340" y="370" text-anchor="middle" dominant-baseline="central">52 帧蒙皮求值 · 跳过 181/191 归零帧</text>
-</g>
-<line class="arr" x1="340" y1="388" x2="340" y2="424" marker-end="url(#ah)"/>
-<g class="c-coral">
-<rect x="40" y="428" width="600" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="340" y="448" text-anchor="middle" dominant-baseline="central">52 份稀疏 delta sidecar</text>
-<text class="ts" x="340" y="466" text-anchor="middle" dominant-baseline="central">逐顶点位移 + 法线 delta + 签名链</text>
-</g>
-<line class="arr" x1="340" y1="484" x2="340" y2="520" marker-end="url(#ah)"/>
-<g class="c-coral">
-<rect x="40" y="524" width="600" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="340" y="544" text-anchor="middle" dominant-baseline="central">S5 · 运行时叠加</text>
-<text class="ts" x="340" y="562" text-anchor="middle" dominant-baseline="central">面部顶点 · 与骨骼分工不双计</text>
-</g>
-<line class="arr" x1="340" y1="580" x2="340" y2="592" marker-end="url(#ah)"/>
-<g class="c-gray">
-<rect x="40" y="596" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="616" text-anchor="middle" dominant-baseline="central">形态键不挂在骨骼上</text>
-<text class="ts" x="340" y="634" text-anchor="middle" dominant-baseline="central">199 骨只是离线生产工具 · 不进最终资产</text>
+<rect x="40" y="572" width="600" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="340" y="592" text-anchor="middle" dominant-baseline="central">S6 · 导出 GLB（部分打通）</text>
+<text class="ts" x="340" y="610" text-anchor="middle" dominant-baseline="central">targetNames + 位置 delta 已写入 · 法线 delta / 显式归零 / 发布配置待补</text>
 </g>
 </svg>
 </div>
 
 <div class="note">
-<p><strong>姿势表已核实的要点</strong>（源码依据 <code>animate/animate_operators.py:552-556</code>）</p>
+<p><strong>已落地与缺口（2026-12-17）</strong></p>
 <ul>
-<li>帧映射规则 <code>frame = (i+1)*10</code>，<code>i</code> 为 <code>expressions</code> 键顺序；52 形对应帧 10…520，52/52 帧均有姿势数据。</li>
-<li>文件内另有 <strong>2 个归零帧 181 / 191</strong>，是源码 <code>zero_frames</code> 规则（<code>frame+1</code> / <code>frame-9</code>）的产物，<strong>不是表达式帧，烘焙必须跳过</strong>。</li>
-<li><code>rig_type</code> 字段缺失，按旧版 <code>FACEIT</code> 绑定处理；若目标骨架是 <code>new_rigify_rig</code>，导入时会自动走旧→新转换路径，不能直接把帧数据套上去。</li>
-<li>已入库：<code>assets/faceit/arkit_expressions.face</code>（52 形 / 90 通道 / 68 骨）+ <code>arkit_expressions_summary.json</code>。</li>
+<li>52/52 形全部烘出，<strong>51 形有位移</strong>（eyeBlink L/R 镜像、mouthSmile 左嘴角、jawOpen 下半脸等语义审计通过）；<code>tongueOut</code> 恒为 0 顶点——舌头是独立部件，<code>DEF-tongue*</code> 不驱动头壳。</li>
+<li>口径：<strong>全 52 形原始语义导出</strong>（含 <code>jawOpen</code>、<code>eyeLook*</code> 8 形、<code>mouthClose</code> 不减 <code>jawOpen</code>）；是否与 <code>jaw</code> / <code>eye_l,r</code> 骨并用由调用方决定。</li>
+<li>帧映射 <code>frame = (i+1)*10</code>，跳过归零帧 181/191；姿态表去污染后残留 0/52。</li>
+<li>缺口：鼠标拖拽修形（目前只有滑杆 + 复位）、法线 delta（烘焙 / GPU / GLB 全链未做）、<code>tongueOut</code> 空键、8 激活上限与互斥策略。</li>
 </ul>
 </div>
 
-<h2>四、导出到团结引擎（未开工）</h2>
-<p>两路汇合。四个必做项每项都对应一个具体的失败模式，缺一不可。</p>
+<h2>四、导出到团结引擎（部分打通）</h2>
+<p>两路汇合。<code>--export-glb</code> 已能产出 60 骨、17 个蒙皮图元、52 个形态键（含 <code>mesh.extras.targetNames</code> 与内嵌缺项报告），并通过 Blender 5.2.3 回读。尚未完成：法线 delta、显式权重归零 / 正式发布配置、团结引擎实机导入验证。</p>
 
 <div class="chart">
-<svg viewBox="0 0 680 470" role="img" xmlns="http://www.w3.org/2000/svg">
-<title>导出 GLB 到团结引擎的四个必做项</title>
-<desc>绑定角色与 52 形态键汇合后，导出前必须完成四项：形名写入 targetNames、法线 delta 随形输出、权重归零、骨骼与形态键分工写死，否则引擎里形名退化、光照错误或位移双计。</desc>
+<svg viewBox="0 0 680 500" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>导出 GLB 到团结引擎的必做项与当前状态</title>
+<desc>绑定角色与 52 形态键汇合后，导出前四项：形名写入 targetNames 已完成；法线 delta 未做；形态键权重归零基本满足但显式配置待做；骨骼与形态键分工改为由调用方决定。导出 GLB 已可运行，团结引擎实机验证未做。</desc>
+<defs>
+<marker id="ah3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
 <g class="c-teal">
 <rect x="40" y="44" width="600" height="56" rx="8" stroke-width="0.5"/>
 <text class="th" x="340" y="64" text-anchor="middle" dominant-baseline="central">绑定角色 + 52 个形态键</text>
-<text class="ts" x="340" y="82" text-anchor="middle" dominant-baseline="central">60 骨蒙皮 · 52 份 delta</text>
+<text class="ts" x="340" y="82" text-anchor="middle" dominant-baseline="central">60 骨蒙皮 · 52 份 delta（51 有位移）</text>
 </g>
-<line class="arr" x1="340" y1="100" x2="340" y2="136" marker-end="url(#ah)"/>
-<g class="c-coral">
-<rect x="40" y="140" width="290" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="185" y="160" text-anchor="middle" dominant-baseline="central">形名写进 targetNames</text>
+<line class="arr" x1="340" y1="100" x2="340" y2="136" marker-end="url(#ah3)"/>
+<g class="c-teal">
+<rect x="40" y="140" width="290" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="185" y="160" text-anchor="middle" dominant-baseline="central">形名写进 targetNames ✓</text>
 <text class="ts" x="185" y="178" text-anchor="middle" dominant-baseline="central">否则退化成 Target0 / Target1</text>
 </g>
 <g class="c-coral">
 <rect x="350" y="140" width="290" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="495" y="160" text-anchor="middle" dominant-baseline="central">法线 delta 随形输出</text>
+<text class="th" x="495" y="160" text-anchor="middle" dominant-baseline="central">法线 delta 随形输出（未做）</text>
 <text class="ts" x="495" y="178" text-anchor="middle" dominant-baseline="central">否则形变区光照错误</text>
 </g>
-<line class="arr" x1="185" y1="196" x2="185" y2="232" marker-end="url(#ah)"/>
-<line class="arr" x1="495" y1="196" x2="495" y2="232" marker-end="url(#ah)"/>
+<line class="arr" x1="185" y1="196" x2="185" y2="232" marker-end="url(#ah3)"/>
+<line class="arr" x1="495" y1="196" x2="495" y2="232" marker-end="url(#ah3)"/>
 <g class="c-coral">
-<rect x="40" y="236" width="290" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="185" y="256" text-anchor="middle" dominant-baseline="central">形态键权重归零</text>
-<text class="ts" x="185" y="274" text-anchor="middle" dominant-baseline="central">否则模型带着表情进引擎</text>
+<rect x="40" y="236" width="290" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="185" y="256" text-anchor="middle" dominant-baseline="central">形态键权重归零（部分）</text>
+<text class="ts" x="185" y="274" text-anchor="middle" dominant-baseline="central">未写 weights 默认 0 · 显式配置待做</text>
 </g>
 <g class="c-coral">
-<rect x="350" y="236" width="290" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text class="th" x="495" y="256" text-anchor="middle" dominant-baseline="central">骨骼与形态键分工写死</text>
-<text class="ts" x="495" y="274" text-anchor="middle" dominant-baseline="central">jaw 与 jawOpen 二选一</text>
+<rect x="350" y="236" width="290" height="56" rx="8" stroke-width="0.5"/>
+<text class="th" x="495" y="256" text-anchor="middle" dominant-baseline="central">骨骼 / 形态键分工（交调用方）</text>
+<text class="ts" x="495" y="274" text-anchor="middle" dominant-baseline="central">全量导出 · 避免双计由调用方负责</text>
 </g>
-<line class="arr" x1="185" y1="292" x2="185" y2="328" marker-end="url(#ah)"/>
-<line class="arr" x1="495" y1="292" x2="495" y2="328" marker-end="url(#ah)"/>
-<g class="c-gray">
+<line class="arr" x1="185" y1="292" x2="185" y2="328" marker-end="url(#ah3)"/>
+<line class="arr" x1="495" y1="292" x2="495" y2="328" marker-end="url(#ah3)"/>
+<g class="c-teal">
 <rect x="40" y="332" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="352" text-anchor="middle" dominant-baseline="central">导出 GLB</text>
-<text class="ts" x="340" y="370" text-anchor="middle" dominant-baseline="central">形挂 LOD0 · eyeLook* 8 形不导出</text>
+<text class="th" x="340" y="352" text-anchor="middle" dominant-baseline="central">导出 GLB（已可导出）</text>
+<text class="ts" x="340" y="370" text-anchor="middle" dominant-baseline="central">60 骨 · 17 蒙皮图元 · 52 键 · 内嵌 draft/complete 质量报告</text>
 </g>
-<line class="arr" x1="340" y1="388" x2="340" y2="424" marker-end="url(#ah)"/>
-<g class="c-gray">
-<rect x="40" y="428" width="600" height="56" rx="8" stroke-width="0.5"/>
-<text class="th" x="340" y="448" text-anchor="middle" dominant-baseline="central">团结引擎 · BlendShape</text>
+<line class="arr" x1="340" y1="388" x2="340" y2="424" marker-end="url(#ah3)"/>
+<g class="c-coral">
+<rect x="40" y="428" width="600" height="56" rx="8" stroke-width="0.5" stroke-dasharray="4 3"/>
+<text class="th" x="340" y="448" text-anchor="middle" dominant-baseline="central">团结引擎 · BlendShape（未实机验证）</text>
 <text class="ts" x="340" y="466" text-anchor="middle" dominant-baseline="central">ARKit 52 名面捕自动绑定 · 移动端 8 激活上限</text>
 </g>
 </svg>
@@ -332,12 +345,12 @@
 
 <h3>四个必做项</h3>
 <table>
-<thead><tr><th style="width:150px">事项</th><th>为什么必须做</th></tr></thead>
+<thead><tr><th style="width:150px">事项</th><th style="width:110px">状态</th><th>为什么必须做</th></tr></thead>
 <tbody>
-<tr><td><strong>形名写进 targetNames</strong></td><td>glTF 2.0 规范本身不存 morph target 名称，业界惯例放 <code>mesh.extras.targetNames</code>。不写的话引擎里形名退化成 <code>Target0/Target1/…</code>，面捕绑不上。</td></tr>
-<tr><td><strong>法线 delta 随形输出</strong></td><td>BlendShape 改了顶点位置，法线不跟着更新则形变区光照错误、贴纸感。导入设置需 Normals = Import / Calculate。</td></tr>
-<tr><td><strong>形态键权重归零</strong></td><td>否则模型带着表情进引擎，默认就是一张怪脸。</td></tr>
-<tr><td><strong>骨骼与形态键分工写死</strong></td><td>形态键本身由骨姿势烘出，两者同时激活必然重复位移。需在导出配置里写死 <code>jaw</code> 骨与 <code>jawOpen</code> 形二选一。</td></tr>
+<tr><td><strong>形名写进 targetNames</strong></td><td>已完成</td><td>glTF 2.0 规范本身不存 morph target 名称，业界惯例放 <code>mesh.extras.targetNames</code>。不写的话引擎里形名退化成 <code>Target0/Target1/…</code>，面捕绑不上。</td></tr>
+<tr><td><strong>法线 delta 随形输出</strong></td><td><strong>未做</strong></td><td>BlendShape 改了顶点位置，法线不跟着更新则形变区光照错误、贴纸感。当前 sidecar / shader / GLB 都只写 POSITION delta，<code>NORMAL</code> target 缺失。</td></tr>
+<tr><td><strong>形态键权重归零</strong></td><td>基本满足</td><td>否则模型带着表情进引擎。当前 GLB 不写 <code>mesh.weights</code>（规范默认 0），但正式发布配置里应显式归零并断言。</td></tr>
+<tr><td><strong>骨骼与形态键分工</strong></td><td>口径变更（交调用方）</td><td>形态键本身由骨姿势烘出，两者同时激活会重复位移。2026-12-17 起数据层全量导出，调用方自行决定 <code>jaw</code> 骨与 <code>jawOpen</code>、眼球骨与 <code>eyeLook*</code> 怎么并用。</td></tr>
 </tbody>
 </table>
 
@@ -345,8 +358,9 @@
 <ul>
 <li><strong>骨骼</strong>管刚性旋转：下颌开合、眼球转动（<code>eye_l</code> / <code>eye_r</code>）。</li>
 <li><strong>形态键</strong>管皮肤拉伸与表情细节：嘴角弧度、脸颊、皱纹。</li>
-<li><code>eyeLook*</code> 8 形<strong>不导出</strong>——眼球是旋转运动，线性插值轨迹不对，继续用骨骼。</li>
-<li>形挂 LOD0 网格；移动端有 8 个同时激活上限，报告里给提示。</li>
+<li><strong>全量 52 形导出</strong>：含 <code>eyeLook*</code> 8 形、<code>jawOpen</code> 与原始语义的 <code>mouthClose</code>；是否改用骨骼、如何避免双计由调用方决定。</li>
+<li>形挂 LOD0 网格；移动端有 8 个同时激活上限，互斥 / clamp 策略待做。</li>
+<li><strong>衣鞋 5 部件仍是 PENDING</strong>（置信度 0.60，不自动绑定），会以 <code>pendingParts</code> 写入导出报告。</li>
 </ul>
 
 <h2>五、换模型时的影响面</h2>
@@ -355,19 +369,33 @@
 <thead><tr><th style="width:190px">保留（与模型无关）</th><th style="width:190px">需重跑（绑死当前模型）</th><th>说明</th></tr></thead>
 <tbody>
 <tr><td>Studio 应用本体、60 骨契约、导出器</td><td>72 地标标注</td><td>自动探测 + 人工复核 C 档点，是唯一的真实人工成本</td></tr>
-<tr><td>三段管线脚本（地标 / 绑定 / 烘焙）</td><td>FaceIt 199 骨权重</td><td>绑死顶点编号，拓扑一变即作废</td></tr>
+<tr><td>地标 / 摆骨 / 权重 / 烘焙管线</td><td>FaceIt 199 骨权重</td><td>绑死顶点编号，拓扑一变即作废</td></tr>
 <tr><td>FaceIt 骨网 + 52 姿势表</td><td>52 份形态键 delta</td><td>同样绑死顶点编号</td></tr>
 <tr><td>形态键数据结构与加载逻辑</td><td>三份 artifacts 基线哈希</td><td>靠签名链自动判断作废</td></tr>
 </tbody>
 </table>
 <p>三种情况：<strong>只换贴图材质</strong>——什么都不用做；<strong>换角色但拓扑完全相同</strong>——权重与 delta 可能可复用，取决于顶点编号是否稳定，由签名链自动判断；<strong>换拓扑不同的模型</strong>——走一遍完整管线，脚本几分钟 + 少量人工校准。</p>
 
-<div class="note">
-<p><strong>签名链的作用</strong>：资产顶点签名 → 地标 sidecar → morph sidecar 三级依赖。签名不一致就明确作废重跑，绝不拿旧数据套新模型算出鬼脸。建议 <code>MorphSet</code> 补 <code>asset_signature</code> / <code>landmark_signature</code> 字段，回退行为比照 <code>hand_joints</code>（缺失或过期则不加 morph，报告明说，绝不编造）。</p>
-</div>
+<h2>六、尚未完成的高难度功能</h2>
+<p>2026-12-17 已补上的：52 形全量烘焙与形态键滑杆、对象树内联编辑、<code>--export-glb</code> + Blender 回读、腿部左右权重隔离。下面按难度与阻塞程度列出仍未完成的部分。</p>
+
+<table>
+<thead><tr><th style="width:180px">功能</th><th style="width:72px">状态</th><th>难点 / 当前缺口</th></tr></thead>
+<tbody>
+<tr><td><strong>形态键鼠标拖拽修形</strong>（P2-5 重要需求）</td><td>未开工</td><td>目前只有滑杆 + 复位。需屏幕点到表面命中、局部平滑衰减与影响半径、按住拖动实时重算 delta、按次撤销、按角色 / 形态键保存并在重开后保留。</td></tr>
+<tr><td><strong>人工标注与确认闭环</strong></td><td>未开工</td><td>72 地标微调、关节候选拖动 / 补删 / 确认 / 保存重开、部件显隐与深度遮挡、唇缘曲线可视化、部件归属确认均无 UI；「未确认候选不能生成正式骨架」门槛尚未恢复。</td></tr>
+<tr><td><strong>衣物 ×3 / 鞋 ×2 绑定</strong></td><td>未开工</td><td>5 个部件置信度 0.60 保持 PENDING；需人工确认类别后按跨躯干 / 跨足部权重求解，并验收抬臂、屈膝、躯干旋转时的穿插与脱离。</td></tr>
+<tr><td><strong>法线 delta 全链路</strong></td><td>未开工</td><td>烘焙 sidecar、GPU 顶点 shader、GLB <code>NORMAL</code> target 都只处理位置；缺法线重算 / 切线空间与导出后引擎光照验证。</td></tr>
+<tr><td><strong><code>tongueOut</code> 空键</strong></td><td>部分</td><td>舌头是独立部件，<code>DEF-tongue*</code> 不驱动头壳，烘焙结果为 0 顶点；需让口腔 / 舌部件参与形态键烘焙与多网格导出，或显式降级。</td></tr>
+<tr><td><strong>形态键组合策略</strong></td><td>未开工</td><td>8 激活上限 / 互斥 / clamp 与 <code>jaw</code> 骨 ↔ <code>jawOpen</code>、眼球骨 ↔ <code>eyeLook*</code> 的分工配置和双计校验。</td></tr>
+<tr><td><strong>变形质量遗留</strong></td><td>有 warning</td><td>头颈大角度低头开缝、肘部折叠偏硬、对掌时拇指远节穿进掌面（左 75 / 右 49 顶点）、掌指边界权重悬崖、指间 web 薄面片翻边。</td></tr>
+<tr><td><strong>测试动作与发布验证</strong></td><td>未开工</td><td>腕 / 踝单关节、组合动作与局部变形质量探针；正式导出配置与版本元数据、团结引擎实机导入（形名、8 激活上限、LOD0 挂形）。</td></tr>
+<tr><td><strong>后续版本能力</strong></td><td>明确后置</td><td>复杂服装模拟、长发 / 饰品动态模拟、AI 辅助诊断与修复。</td></tr>
+</tbody>
+</table>
 
 <div class="foot">
-<p>相关文档：<code>P2-形态键方案.md</code>（方案与前置清单）· <code>SHA-V1-骨架约定.md</code>（骨名冻结契约）· <code>P2-面部骨骼绑定方案.md</code></p>
+<p>相关文档：<code>STATUS.md</code>（唯一状态事实源）· <code>P2-形态键方案.md</code>（S1–S6 细节）· <code>SHA-V1-骨架约定.md</code>（骨名冻结契约）· <code>artifacts/蒙皮权重问题汇总-2026-12-17.md</code>（腿部隔离修复记录）</p>
 <p>本文档为流程示意，不含实现细节。骨数口径以 <code>config.rs</code> 的 <code>BoneName::ALL</code> 为准（60 根 = 55 变形 + 5 控制）。</p>
 </div>
 

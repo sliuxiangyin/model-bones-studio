@@ -14,7 +14,7 @@
 //!
 //! ```text
 //! offsets: array<u32>          // 长度 = GPU 顶点数 + 1；顶点 i 的条目是 [offsets[i], offsets[i+1])
-//! entries: array<vec4<f32>>    // xyz = delta，w = 形索引（存成 f32，≤ 64 精确可表示）
+//! entries: array<vec4<f32>>    // xyz = delta，w = 形索引 + 64 × 阶段 + 法线标记（256）
 //! weights: array<f32, 64>      // 每形的当前权重，uniform
 //! ```
 //!
@@ -31,6 +31,13 @@ use anyhow::{Context as _, Result};
 
 use super::morph_bake::MorphSet;
 
+#[path = "morph_normals.rs"]
+mod morph_normals;
+pub use morph_normals::surface_rotations;
+
+/// 第 0 阶段是终点，1..=3 是中间帧相对于线性插值的修正。与 character.wgsl 同步。
+pub const MORPH_NORMAL_OFFSET: usize = 4 * MORPH_WEIGHT_SLOTS;
+
 /// uniform 里的形权重槽位数。烘焙导出集是 43 形，64 留出余量。
 pub const MORPH_WEIGHT_SLOTS: usize = 64;
 
@@ -41,7 +48,7 @@ pub struct MorphRuntime {
     pub names: Vec<String>,
     /// CSR 偏移，长度 = GPU 顶点数 + 1。
     pub offsets: Vec<u32>,
-    /// CSR 条目：`[dx, dy, dz, shape_index]`。
+    /// CSR 条目：`[dx, dy, dz, encoded_id]`。
     pub entries: Vec<[f32; 4]>,
     /// 单个顶点最多的条目数（用于着色器循环上界与诊断）。
     pub max_entries_per_vertex: u32,

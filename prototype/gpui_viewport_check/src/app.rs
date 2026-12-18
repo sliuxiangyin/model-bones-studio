@@ -1,10 +1,12 @@
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, OnceLock, mpsc},
+    sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
 use glam::{Mat4, Vec3};
+use gpui_kit::component::ResizableState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::{Point, *};
 use image::{Frame, RgbaImage};
@@ -13,19 +15,47 @@ use crate::{
     config::{self, BONE_PICK_RADIUS_PX, HEIGHT, LEFT_PANEL_WIDTH, RIGHT_PANEL_WIDTH,
         STATUS_BAR_HEIGHT, TOP_BAR_HEIGHT, VIEWPORT_TOOLBAR_HEIGHT, WIDTH},
     pose::{compute_joint_matrices, PoseState},
-    render::{compute_view_projection, project_to_screen, spawn_renderer, CameraState, FrameMessage, PickRequest, SharedRigHandle, SurfaceBridge},
+    render::{
+        compute_view_projection_aspect, project_to_screen_size, spawn_renderer, CameraState,
+        FrameMessage, PickRequest, SharedRigHandle, SurfaceBridge,
+    },
 };
 
 pub(crate) mod controls;
+mod pose_controls;
+pub(crate) use pose_controls::PoseView;
+pub(crate) mod annotations;
+mod sculpt;
+mod visibility;
 pub(crate) mod native_viewport;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DragMode {
     Orbit,
     Pan,
     /// Rotate the selected bone around one bind-local axis
     /// (0 = +X flexion, 1 = +Y twist, 2 = +Z bend).
     BoneRotate { axis: usize },
+}
+
+/// Studio work mode switched from the topbar select. The viewport and camera
+/// stay identical; only the left panel and the inspector cards swap.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AppMode {
+    /// 对象 / 形态键 / 候选点 / 骨架蒙皮编辑。
+    Edit,
+    /// 肢体探针 + 表情探针姿态验收。
+    Pose,
+}
+
+/// Which tab of the merged inspector card is showing. Stored on
+/// `StudioPrototype` so switching modes (Edit/Pose) keeps the last choice.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum InspectorTab {
+    /// 「对象」：对象树 + 形态键。
+    Object,
+    /// 「骨骼」：搜索框 + 骨骼树 + 变形/控制图例。
+    Bone,
 }
 
 /// A component pick waiting for the render thread's answer.
@@ -38,12 +68,62 @@ pub(crate) struct PendingPick {
 /// highlighted before the flash is cleared.
 pub(crate) const SCENE_FLASH_DURATION: Duration = Duration::from_secs(1);
 
+/// One row of the inspector's "对象" tree, in paint order.
+///
+/// The tree is built as data before it is drawn so the pick-reveal can map a
+/// component id onto the row index `scene_scroll` expects without repeating
+/// the render loop's arithmetic (expanded objects, filtered shapes, and the
+/// inline editor all shift the rows below them).
+#[derive(Clone)]
+pub(crate) enum TreeSlot {
+    /// The GLB file itself: one row, collapsible.
+    Root { open: bool, count: usize },
+    /// One GLB node. `shapes` is 0 for nodes without a morph target set.
+    Object { id: u32, name: String, hidden: bool, open: bool, shapes: usize },
+    /// The "形态键" node under the node that owns the morph sidecar.
+    Shapes { open: bool, count: usize },
+    /// The filter field + match counter, only while the shapes node is open.
+    Search { matched: usize, total: usize },
+    /// One shape key row.
+    Shape { index: usize, name: String, value: f32, editing: bool },
+    /// The right-click editor panel, drawn directly under its shape row.
+    Editor { index: usize, name: String },
+    /// "无匹配形态键" placeholder for a filter that matches nothing.
+    Empty,
+}
+
+/// One row of the inspector's "骨骼列表" card, in paint order (parent-first).
+/// Built from the frozen skeleton so the row index is the whole-skeleton joint
+/// index used by the vertex weights and `selected_bone`.
+#[derive(Clone)]
+pub(crate) struct BoneRow {
+    pub(crate) index: usize,
+    pub(crate) name: String,
+    pub(crate) depth: usize,
+    pub(crate) deform: bool,
+    pub(crate) hidden: bool,
+    /// Parent bone name (`None` for root), used to decide whether all of a
+    /// collapsed bone's descendants must be hidden from the tree.
+    pub(crate) parent: Option<String>,
+    /// True when at least one other bone names this one as its parent; only
+    /// such rows get an expand/collapse chevron.
+    pub(crate) has_children: bool,
+}
+
 pub(crate) struct StudioPrototype {
     pub(crate) camera: Arc<Mutex<CameraState>>,
     pub(crate) focus: FocusHandle,
     pub(crate) focus_initialized: bool,
     pub(crate) drag_origin: Option<(Point<Pixels>, DragMode)>,
+    /// View-gizmo axis under the pointer (index into `view_gizmo_axes`), used
+    /// by the GPUI-drawn corner gizmo for hover feedback.
+    pub(crate) gizmo_hover: Option<usize>,
     pub(crate) fixed_views: bool,
+    /// Current topbar mode: edit workspace vs pose probe workspace.
+    pub(crate) app_mode: AppMode,
+    /// Topbar mode dropdown open state (also drives the native-viewport
+    /// cutout that lets the menu paint above the child surface).
+    pub(crate) mode_menu_open: bool,
     pub(crate) frame_rx: mpsc::Receiver<FrameMessage>,
     /// UI → render thread point-pick requests. The component-id mask never
     /// leaves the GPU; only the id under the asked pixel comes back.
@@ -59,6 +139,27 @@ pub(crate) struct StudioPrototype {
     pub(crate) skin_summary: Arc<Mutex<Vec<String>>>,
     /// P1-3 pose state, shared with the render thread (per-frame LBS).
     pub(crate) pose: Arc<Mutex<PoseState>>,
+    /// Pose-mode controller overlay state shared with the render thread.
+    pub(crate) pose_overlay: Arc<Mutex<crate::pose::PoseOverlayState>>,
+    /// Selected / hovered pose controller ids.
+    pub(crate) pose_selected: Option<&'static str>,
+    pub(crate) pose_hover: Option<&'static str>,
+    /// Pose mode "显示骨骼（叠加）" checkbox (default off: controllers replace
+    /// the 60-bone skeleton overlay).
+    pub(crate) pose_show_bones: bool,
+    /// Normalised face controller values (jaw / lids / brows / gaze).
+    pub(crate) pose_values: crate::pose::ControllerValues,
+    /// In-flight R/G/S modal, gizmo drag or direct controller drag.
+    pub(crate) pose_modal: Option<pose_controls::PoseModal>,
+    /// Last controller-layer status message and its timestamp.
+    pub(crate) pose_msg: Option<(String, Instant)>,
+    /// Last pointer position inside the viewport (reference pixels).
+    pub(crate) pose_cursor: Option<[f32; 2]>,
+    /// Dev-only preview: apply this pose view once the rig has loaded and the
+    /// camera presets can be computed.
+    pub(crate) pose_preview_pending: Option<PoseView>,
+    /// Which hand the hand close-up preset frames (true = character left).
+    pub(crate) pose_hand_side: bool,
     /// Selected bone index (whole-skeleton indexing), shared for overlay
     /// highlighting.
     pub(crate) selected_bone: Arc<Mutex<Option<usize>>>,
@@ -66,21 +167,37 @@ pub(crate) struct StudioPrototype {
     pub(crate) selected_part: Arc<Mutex<Option<u32>>>,
     /// Rig data published by the render thread for picking and probe buttons.
     pub(crate) shared_rig: SharedRigHandle,
-    /// Last-known 640×640 image rect inside the window: (x0, y0, scale),
-    /// updated every render so mouse clicks map onto image pixels.
-    pub(crate) image_rect: Option<(f32, f32, f32)>,
+    /// Last-known viewport panel rect in window space: (x0, y0, width, height).
+    /// The square 1280² framebuffer is stretched to fill it, so clicks map back
+    /// with independent x/y scales. Updated every render.
+    pub(crate) image_rect: Option<(f32, f32, f32, f32)>,
+    /// Panel aspect shared with the render thread. The framebuffer stays
+    /// square; this decides the projection so a wide panel shows more of the
+    /// scene without letterboxing or squeezing the model.
+    pub(crate) viewport_aspect: Arc<Mutex<f32>>,
+    /// Horizontal split state for the scene / viewport / inspector columns.
+    /// Dragging either divider updates the side panel widths here; the
+    /// viewport takes the remainder.
+    pub(crate) panels_state: Entity<ResizableState>,
     /// Window-space position of a click whose component selection is waiting
     /// for a fresh mask; resolved in the UI loop when that frame arrives.
     pub(crate) pending_pick: Option<PendingPick>,
     /// Scroll target for the inspector's scene collection: a fresh component
     /// pick scrolls its row into view.
     pub(crate) scene_scroll: ScrollHandle,
+    /// Scroll handle for the "骨骼列表" card, kept out of `scene_scroll` so a
+    /// viewport component pick never scrolls the bone list.
+    pub(crate) bone_scroll: ScrollHandle,
     /// Component id + timestamp of the last click pick. The matching scene row
     /// is highlighted until SCENE_FLASH_DURATION elapses.
     pub(crate) scene_flash: Option<(u32, Instant)>,
     /// GLB node names hidden by the inspector's scene collection. Shared with
     /// the render thread, which rebuilds the index buffer only on change.
     pub(crate) hidden_parts: Arc<Mutex<HashSet<String>>>,
+    solo: Option<visibility::Solo>,
+    /// Bone names hidden by the inspector's bone list. Shared with the render
+    /// thread, which hides their skeleton overlay segments on the GPU.
+    pub(crate) hidden_bones: Arc<Mutex<HashSet<String>>>,
     /// P2-5 S5: per-shape BlendShape weights (0..=1), indexed by shape order.
     /// Shared with the render thread, which uploads them to the GPU.
     pub(crate) morph_weights: Arc<Mutex<Vec<f32>>>,
@@ -92,13 +209,66 @@ pub(crate) struct StudioPrototype {
     /// publishes `morph_names`. Kept here so GPUI retains the state across
     /// frames; each slider's `Change` event writes back into `morph_weights`.
     pub(crate) morph_sliders: Vec<Entity<SliderState>>,
+    /// Merged inspector card: active tab (`对象` | `骨骼`). Kept across mode
+    /// switches so returning to Edit mode restores the last viewed tab.
+    pub(crate) inspector_tab: InspectorTab,
+    /// "对象" tree: whether the GLB root row is expanded.
+    pub(crate) tree_root_open: bool,
+    /// "对象" tree: component ids whose children are expanded.
+    pub(crate) tree_expanded: HashSet<u32>,
+    /// "对象" tree: whether the "形态键" node under the shapes-owning
+    /// component is expanded. Collapsing it clears the filter.
+    pub(crate) shapes_open: bool,
+    /// Live filter for the shape list, mirrored from `morph_search`.
+    pub(crate) morph_query: String,
+    /// Shape index whose editor slider is open (`右键 → 编辑`). Only one is
+    /// open at a time; `None` keeps the list free of sliders.
+    pub(crate) morph_edit: Option<usize>,
+    pub(crate) sculpt_camera: Option<CameraState>,
+    pub(crate) bake_confirm: bool,
+    pub(crate) bake_note: String,
+    pub(crate) bake_rx: Option<std::sync::mpsc::Receiver<(bool,String)>>,
+    /// A reset requested from the UI, applied on the next render where a
+    /// `Window` is available (`SliderState::set_value` needs one).
+    pub(crate) morph_reset: Option<usize>,
+    /// Filter field inside the "形态键" node.
+    pub(crate) morph_search: Entity<InputState>,
+    /// Live filter for the "骨骼列表" card, mirrored from `bone_search`.
+    pub(crate) bone_query: String,
+    /// Filter field at the top of the "骨骼列表" card.
+    pub(crate) bone_search: Entity<InputState>,
+    /// Bone names whose children are collapsed in the "骨骼列表" tree.
+    /// Starts with the deep finger and face branches so the first screen shows
+    /// only the main trunk; a search ignores this set and lists flat matches.
+    pub(crate) bone_collapsed: HashSet<String>,
+    /// Dev-only: `STUDIO_UI_PREVIEW=1` starts with every object expanded and the
+    /// first shape's slider open, so the inspector can be screenshot-verified
+    /// without synthetic clicks. `STUDIO_UI_PREVIEW=bone` additionally starts
+    /// on the 骨骼 tab (same preview behaviour, used to screenshot that tab).
+    pub(crate) ui_preview: bool,
+    /// Shared annotation overlay working copy (body + face markers).
+    pub(crate) annotation_overlay: Arc<Mutex<crate::render::AnnotationOverlayState>>,
+    /// True while 「模型标注调整」 is armed: markers become draggable.
+    pub(crate) annotation_adjust_active: bool,
+    pub(crate) annotation_confirm_close: bool,
+    pub(crate) annotation_window: Option<AnyWindowHandle>,
+    /// In-flight marker drag (body plane + wheel depth / face skin snap).
+    pub(crate) annotation_drag: Option<annotations::AnnotationDrag>,
+    /// Saved baseline of the marker set, for dirty detection and discard.
+    pub(crate) annotation_saved: Option<Vec<crate::annotation::AnnotationPoint>>,
+    /// Background save + full-chain regenerate job receiver.
+    pub(crate) annotation_job_rx: Option<mpsc::Receiver<annotations::AnnotationJobEvent>>,
+    /// Status line shown in the annotation adjustment panel.
+    pub(crate) annotation_note: String,
+    /// UI → render thread commands (body reload after sidecar write).
+    pub(crate) render_command_tx: mpsc::Sender<crate::render::RenderCommand>,
     /// Windows child HWND + GUI-owned wgpu surface (stage C). Falls back to
     /// the readback path when disabled or when surface setup fails.
     pub(crate) native_viewport: native_viewport::NativeViewport,
 }
 
 impl StudioPrototype {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Start far enough back to keep the full character and floor/face markers visible.
         let camera = Arc::new(Mutex::new(CameraState {
             yaw: 0.0,
@@ -115,14 +285,39 @@ impl StudioPrototype {
         let rig_summary = Arc::new(Mutex::new(Vec::new()));
         let skin_summary = Arc::new(Mutex::new(Vec::new()));
         let pose = Arc::new(Mutex::new(PoseState::rest(config::JOINT_COUNT)));
+        let pose_overlay = Arc::new(Mutex::new(crate::pose::PoseOverlayState::default()));
         let selected_bone = Arc::new(Mutex::new(None::<usize>));
         let selected_part = Arc::new(Mutex::new(None::<u32>));
-        let shared_rig: SharedRigHandle = Arc::new(OnceLock::new());
+        let annotation_overlay = Arc::new(Mutex::new(crate::render::AnnotationOverlayState::default()));
+        let (render_command_tx, render_command_rx) = mpsc::channel();
+        let shared_rig: SharedRigHandle = SharedRigHandle::new();
         let hidden_parts = Arc::new(Mutex::new(HashSet::new()));
+        let hidden_bones = Arc::new(Mutex::new(HashSet::new()));
         // P2-5 S5: BlendShape weights shared with the render thread, plus the
         // shape names it publishes once the sidecar is loaded.
         let morph_weights = Arc::new(Mutex::new(Vec::<f32>::new()));
         let morph_names = Arc::new(Mutex::new(Vec::<String>::new()));
+        // Filter field for the "形态键" node. `InputState` needs the window, so
+        // `new` takes one; its `Change` event is the only source of the query
+        // text this view renders.
+        let morph_search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索形态键"));
+        cx.subscribe(&morph_search, |this, _entity, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.morph_query = this.morph_search.read(cx).value().to_string();
+                cx.notify();
+            }
+        })
+        .detach();
+        // Filter field for the "骨骼列表" card. Same Change-only pattern as the
+        // morph search: no text event means no re-render for the bone list.
+        let bone_search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索骨骼"));
+        cx.subscribe(&bone_search, |this, _entity, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.bone_query = this.bone_search.read(cx).value().to_string();
+                cx.notify();
+            }
+        })
+        .detach();
         // Stage C: the GUI thread owns the HWND/Surface; the renderer thread
         // receives swapchain textures over a bounded channel. Dropping the
         // sender on failure disconnects that channel and resumes readback.
@@ -131,19 +326,31 @@ impl StudioPrototype {
         let (event_tx, event_rx) = mpsc::channel();
         let native_viewport =
             native_viewport::NativeViewport::new(context_rx, texture_tx, event_tx, event_rx);
+        let viewport_aspect = Arc::new(Mutex::new(1.0_f32));
+        // Panel split state shared by the three columns. Every divider drag
+        // (and the first layout pass) notifies it; observing re-renders the
+        // studio so the native viewport rect and projection aspect follow the
+        // new widths on the same frame as the layout.
+        let panels_state = cx.new(|_| ResizableState::default());
+        cx.observe(&panels_state, |_, _, cx| cx.notify()).detach();
         spawn_renderer(
             camera.clone(),
+            viewport_aspect.clone(),
             frame_tx,
             pick_request.clone(),
             rig_summary.clone(),
             skin_summary.clone(),
             pose.clone(),
+            pose_overlay.clone(),
             selected_bone.clone(),
             selected_part.clone(),
             shared_rig.clone(),
             hidden_parts.clone(),
+            hidden_bones.clone(),
             morph_weights.clone(),
             morph_names.clone(),
+            annotation_overlay.clone(),
+            render_command_rx,
             Some(SurfaceBridge { context_tx, texture_rx }),
         );
 
@@ -156,13 +363,24 @@ impl StudioPrototype {
                 .await;
             if this
                 .update(cx, |view, cx| {
-                    let mut changed = false;
+                    let mut changed = view.poll_bake();
+                    if view.poll_annotation_job() {
+                        changed = true;
+                    }
+                    if let Some(view_kind) = view.pose_preview_pending {
+                        if view.shared_rig.get().is_some() {
+                            view.pose_preview_pending = None;
+                            view.set_pose_view(view_kind);
+                            changed = true;
+                        }
+                    }
                     // Native child-window input and swapchain handoff are
                     // pumped on the GPUI UI thread, alongside frame messages.
                     while let Some(event) = view.native_viewport.next_event() {
                         use native_viewport::NativeViewportEvent as Event;
                         let Some(point) = (match event {
                             Event::MouseDown { x, y, .. }
+                            | Event::RightMouseDown { x, y }
                             | Event::MouseMove { x, y }
                             | Event::MouseUp { x, y } => view.native_viewport.window_point(x, y),
                             Event::Wheel { x, y, .. } => view.native_viewport.window_point(x, y),
@@ -176,19 +394,34 @@ impl StudioPrototype {
                                     cx,
                                 );
                             }
+                            Event::RightMouseDown { .. } => {
+                                view.viewport_right_mouse_down_at(point, cx);
+                            }
                             Event::MouseMove { .. } => view.viewport_mouse_move_at(point, cx),
                             Event::MouseUp { .. } => view.viewport_mouse_up_at(point, cx),
-                            Event::Wheel { delta_y, .. } => {
-                                view.viewport_scroll_at(point, delta_y, cx)
+                            Event::Wheel { delta_y, shift, .. } => {
+                                view.viewport_scroll_at(point, delta_y, shift, cx)
                             }
                             Event::KeyDown { key, is_held, shift, control, alt } => {
-                                let key_text = key.to_string();
-                                view.handle_view_key_named(
-                                    &key_text,
-                                    is_held,
-                                    shift || control || alt,
-                                );
-                                view.handle_pose_key_named(&key_text, is_held, shift);
+                                let key_text = crate::app::pose_controls::normalize_pose_key(&key.to_string());
+                                if view.sculpt_camera.is_some() {
+                                    view.sculpt_key(&key_text, control, is_held);
+                                    cx.notify();
+                                    continue;
+                                }
+                                if view.annotation_key(&key_text) {
+                                    cx.notify();
+                                    continue;
+                                }
+                                // Pose layer first (it consumes R/G/S/X/Y/Z/1/2
+                                // and modal keys); fixed-view shortcuts get the rest.
+                                if !view.handle_pose_key_named(&key_text, is_held, shift, control, alt) {
+                                    view.handle_view_key_named(
+                                        &key_text,
+                                        is_held,
+                                        shift || control || alt,
+                                    );
+                                }
                             }
                         }
                         changed = true;
@@ -246,6 +479,13 @@ impl StudioPrototype {
                         }
                         changed = true;
                     }
+                    // Expire transient controller messages after 3 s.
+                    if let Some((_, at)) = &view.pose_msg {
+                        if at.elapsed().as_secs_f32() >= 3.0 {
+                            view.pose_msg = None;
+                            changed = true;
+                        }
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -257,12 +497,36 @@ impl StudioPrototype {
         })
         .detach();
 
-        Self {
+        // Dev-only screenshot hook: STUDIO_UI_PREVIEW=bone opens the merged card
+        // on the 骨骼 tab; any other value opens the 对象 tab.
+        let preview = std::env::var_os("STUDIO_UI_PREVIEW");
+        let initial_inspector_tab = match preview.as_deref().and_then(|value| value.to_str()) {
+            Some(value) if value.eq_ignore_ascii_case("bone") => InspectorTab::Bone,
+            _ => InspectorTab::Object,
+        };
+
+        // Closing the host must not interrupt a write or lose a pending edit.
+        let owner = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            owner.update(cx, |studio, cx| {
+                if !studio.annotation_adjust_active { return true; }
+                let close = studio.request_annotation_close();
+                if !close && let Some(handle) = studio.annotation_window {
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                }
+                cx.notify();
+                close
+            }).unwrap_or(true)
+        });
+        let mut view = Self {
             camera,
             focus: cx.focus_handle(),
             focus_initialized: false,
             drag_origin: None,
+        gizmo_hover: None,
             fixed_views: false,
+            app_mode: AppMode::Edit,
+            mode_menu_open: false,
             frame_rx,
             pick_request,
             frame: None,
@@ -272,19 +536,79 @@ impl StudioPrototype {
             rig_summary,
             skin_summary,
             pose,
+            pose_overlay,
+            pose_selected: None,
+            pose_hover: None,
+            pose_show_bones: false,
+            pose_values: crate::pose::ControllerValues::default(),
+            pose_modal: None,
+            pose_msg: None,
+            pose_cursor: None,
+            pose_hand_side: true,
+            pose_preview_pending: None,
             selected_bone,
             selected_part,
             shared_rig,
             image_rect: None,
+            viewport_aspect,
+            panels_state,
             pending_pick: None,
             scene_scroll: ScrollHandle::new(),
+            bone_scroll: ScrollHandle::new(),
             scene_flash: None,
             hidden_parts,
+            solo: None,
+            hidden_bones,
             morph_weights,
             morph_names,
             morph_sliders: Vec::new(),
+            inspector_tab: initial_inspector_tab,
+            tree_root_open: true,
+            tree_expanded: HashSet::new(),
+            shapes_open: false,
+            morph_query: String::new(),
+            morph_edit: None,
+            sculpt_camera: None,
+            bake_confirm: false, bake_note: String::new(), bake_rx: None,
+            morph_reset: None,
+            morph_search,
+            bone_query: String::new(),
+            bone_search,
+            bone_collapsed: ["hand_l", "hand_r", "head"].into_iter().map(str::to_string).collect(),
+            ui_preview: preview.is_some(),
+            annotation_overlay,
+            annotation_adjust_active: false,
+            annotation_confirm_close: false,
+            annotation_window: None,
+            annotation_drag: None,
+            annotation_saved: None,
+            annotation_job_rx: None,
+            annotation_note: String::new(),
+            render_command_tx,
             native_viewport,
+        };
+        // Dev-only: STUDIO_UI_PREVIEW=pose / pose-bones / pose-face /
+        // pose-hand / pose-hand-r opens the app directly in pose mode for
+        // screenshots and manual checks.
+        if let Some(value) = preview.as_deref().and_then(|value| value.to_str()) {
+            let lower = value.to_ascii_lowercase();
+            if lower.starts_with("pose") {
+                view.enter_app_mode(AppMode::Pose);
+                if lower == "pose-bones" {
+                    view.pose_show_bones = true;
+                }
+                view.pose_preview_pending = Some(match lower.as_str() {
+                    "pose-face" => PoseView::Face,
+                    "pose-hand" => PoseView::Hand(true),
+                    "pose-hand-r" => PoseView::Hand(false),
+                    _ => PoseView::Body,
+                });
+            } else if lower == "annotation" {
+                // Dev-only preview of the annotation adjustment panel in Edit mode.
+                view.open_annotations(window, cx);
+            }
         }
+        view
     }
 
     /// Lazily create one slider entity per published shape. The names arrive
@@ -330,6 +654,120 @@ impl StudioPrototype {
             guard.resize(names.len(), 0.0);
         }
     }
+    pub(crate) fn shapes_owner(&self) -> Option<u32> {
+        self.shared_rig.get()?.morph_owner
+    }
+
+    /// Number of GLB components shown in the object tree / object tab count.
+    /// Component 0 is the pick-mask sentinel, not an object.
+    pub(crate) fn object_count(&self) -> usize {
+        self.shared_rig
+            .get()
+            .map(|rig| rig.components.len().saturating_sub(1))
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn morph_weight(&self, index: usize) -> f32 {
+        self.morph_weights
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(index).copied())
+            .unwrap_or(0.0)
+    }
+
+    /// The "对象" tree in paint order.
+    ///
+    /// Pure data: the renderer draws these slots, and the pick-reveal looks a
+    /// component's row up in the same list, so expansion, filtering and the
+    /// inline editor can never shift the two out of step.
+    pub(crate) fn tree_slots(&self) -> Vec<TreeSlot> {
+        let hidden = self.hidden_parts.lock().map(|guard| guard.clone()).unwrap_or_default();
+        let names = self.morph_names.lock().map(|guard| guard.clone()).unwrap_or_default();
+        let components = self.scene_objects();
+        let owner = self.shapes_owner();
+        let query = self.morph_query.trim().to_lowercase();
+        let mut slots = Vec::with_capacity(4 + components.len() + names.len());
+        slots.push(TreeSlot::Root { open: self.tree_root_open, count: components.len() });
+        if !self.tree_root_open {
+            return slots;
+        }
+        for (id, name) in components {
+            let shapes = if Some(id) == owner { names.len() } else { 0 };
+            let open = self.ui_preview || self.tree_expanded.contains(&id);
+            slots.push(TreeSlot::Object {
+                id,
+                hidden: hidden.contains(&name),
+                name,
+                open,
+                shapes,
+            });
+            if !open || shapes == 0 {
+                continue;
+            }
+            slots.push(TreeSlot::Shapes { open: self.shapes_open || self.ui_preview, count: shapes });
+            if !self.shapes_open && !self.ui_preview {
+                continue;
+            }
+            let matched: Vec<usize> = names
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(&query))
+                .map(|(index, _)| index)
+                .collect();
+            slots.push(TreeSlot::Search { matched: matched.len(), total: names.len() });
+            if matched.is_empty() {
+                slots.push(TreeSlot::Empty);
+            }
+            // Preview mode also opens the first row's slider (nothing was
+            // clicked), so the editor's own layout is visible in a screenshot.
+            let preview_edit = (self.ui_preview && self.morph_edit.is_none())
+                .then(|| matched.first().copied())
+                .flatten();
+            for index in matched {
+                let editing = self.morph_edit == Some(index) || preview_edit == Some(index);
+                slots.push(TreeSlot::Shape {
+                    index,
+                    name: names[index].clone(),
+                    value: self.morph_weight(index),
+                    editing,
+                });
+                if editing {
+                    slots.push(TreeSlot::Editor { index, name: names[index].clone() });
+                }
+            }
+        }
+        slots
+    }
+
+    /// Open the slider for one shape and scroll its editor into view. Both the
+    /// row's left click and the context menu's 编辑 go through here, so the
+    /// panel never opens off the bottom of the tree's own scroll area.
+    pub(crate) fn open_morph_editor(&mut self, index: usize) {
+        self.morph_edit = Some(index);
+        let row = self.tree_slots().iter().position(|slot| {
+            matches!(slot, TreeSlot::Editor { index: edited, .. } if *edited == index)
+        });
+        if let Some(row) = row {
+            self.scene_scroll.scroll_to_item(row);
+        }
+    }
+
+    /// Apply a `归零` requested from the editor panel. Kept out of the click
+    /// handler because `SliderState::set_value` needs a window: the render pass
+    /// has one, and re-rendering is exactly when the thumb must move too.
+    pub(crate) fn apply_pending_morph_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.morph_reset.take() else { return };
+        if let Ok(mut guard) = self.morph_weights.lock() {
+            if let Some(slot) = guard.get_mut(index) {
+                *slot = 0.0;
+            }
+        }
+        if let Some(slider) = self.morph_sliders.get(index).cloned() {
+            slider.update(cx, |state, cx| state.set_value(0.0, window, cx));
+        }
+        cx.notify();
+    }
+
     pub(crate) fn selected(&self) -> Option<usize> {
         self.selected_bone.lock().ok().and_then(|guard| *guard)
     }
@@ -340,8 +778,51 @@ impl StudioPrototype {
         }
     }
 
-    pub(crate) fn selected_part(&self) -> Option<u32> {
-        self.selected_part.lock().ok().and_then(|guard| *guard).filter(|id| *id != 0)
+    /// Bone rows in whole-skeleton index order, with hierarchy depth resolved
+    /// from the frozen `parent` links. The render thread publishes the skeleton
+    /// once; the row index IS the joint index the vertex weights and the
+    /// selection/highlight/heat overlays all use.
+    pub(crate) fn bone_rows(&self) -> Vec<BoneRow> {
+        let hidden = self.hidden_bones.lock().map(|guard| guard.clone()).unwrap_or_default();
+        let Some(rig) = self.shared_rig.get() else { return Vec::new() };
+        let bones = &rig.skeleton.bones;
+        // name -> index, for walking parent links to a depth.
+        let index_of: std::collections::HashMap<&str, usize> = bones
+            .iter()
+            .enumerate()
+            .map(|(index, bone)| (bone.name.as_str(), index))
+            .collect();
+        // Names that are a parent of at least one bone. Used to decide which
+        // rows get an expand/collapse chevron (leaves never do).
+        let parent_names: std::collections::HashSet<&str> = bones
+            .iter()
+            .filter_map(|bone| bone.parent.as_deref())
+            .collect();
+        bones
+            .iter()
+            .enumerate()
+            .map(|(index, bone)| {
+                let mut depth = 0usize;
+                let mut cursor = bone.parent.as_deref();
+                // Frozen hierarchy is acyclic; the cap is a defensive guard.
+                while let Some(parent) = cursor {
+                    if depth > bones.len() {
+                        break;
+                    }
+                    depth += 1;
+                    cursor = index_of.get(parent).and_then(|&i| bones[i].parent.as_deref());
+                }
+                BoneRow {
+                    index,
+                    name: bone.name.clone(),
+                    depth,
+                    deform: bone.deform,
+                    hidden: hidden.contains(&bone.name),
+                    parent: bone.parent.clone(),
+                    has_children: parent_names.contains(bone.name.as_str()),
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn set_selected_part(&mut self, id: Option<u32>) {
@@ -349,11 +830,19 @@ impl StudioPrototype {
         if let Ok(mut guard) = self.selected_part.lock() {
             *guard = id;
         }
-        // A click pick reveals the matching scene row and flashes it once.
+        // A click pick reveals the matching tree row and flashes it once.
         // Points that hit empty space clear the selection without a flash.
         self.scene_flash = id.map(|part| (part, Instant::now()));
         if let Some(part) = id {
-            self.scene_scroll.scroll_to_item(part.saturating_sub(1) as usize);
+            // The picked node may sit under a collapsed root; opening it keeps
+            // "click in the viewport → see the row" true.
+            self.tree_root_open = true;
+            let row = self.tree_slots().iter().position(|slot| {
+                matches!(slot, TreeSlot::Object { id, .. } if *id == part)
+            });
+            if let Some(row) = row {
+                self.scene_scroll.scroll_to_item(row);
+            }
         }
     }
 
@@ -388,11 +877,14 @@ impl StudioPrototype {
         self.set_selected_part(picked);
     }
 
-    /// Map a window-space click onto 640×640 image pixels.
+    /// Map a window-space click onto the square framebuffer's pixels.
+    ///
+    /// The panel stretches the framebuffer independently in x/y, so each axis
+    /// needs its own scale instead of the old uniform `contain` scale.
     pub(crate) fn image_pixel(&self, click: Point<Pixels>) -> Option<(f32, f32)> {
-        let (x0, y0, scale) = self.image_rect?;
-        let x = (click.x.as_f32() - x0) / scale;
-        let y = (click.y.as_f32() - y0) / scale;
+        let (x0, y0, panel_w, panel_h) = self.image_rect?;
+        let x = (click.x.as_f32() - x0) / panel_w.max(1.0) * WIDTH as f32;
+        let y = (click.y.as_f32() - y0) / panel_h.max(1.0) * HEIGHT as f32;
         if x < 0.0 || y < 0.0 || x >= WIDTH as f32 || y >= HEIGHT as f32 {
             return None;
         }
@@ -401,14 +893,19 @@ impl StudioPrototype {
 
     /// Pick the posed bone nearest to the click in screen space.
     pub(crate) fn pick_bone(&self, click: Point<Pixels>) -> Option<usize> {
-        let (px, py) = self.image_pixel(click)?;
-        let scale = self.image_rect.map(|(_, _, scale)| scale).unwrap_or(1.0);
-        let pick_radius = BONE_PICK_RADIUS_PX / scale.max(0.05);
+        let (x0, y0, panel_w, panel_h) = self.image_rect?;
+        // Reject clicks outside the panel first, then compare in panel pixels
+        // so the hit radius stays circular after the x/y stretch.
+        let _ = self.image_pixel(click)?;
+        let click_x = click.x.as_f32();
+        let click_y = click.y.as_f32();
+        let pick_radius = BONE_PICK_RADIUS_PX;
         let rig = self.shared_rig.get()?;
         let camera = *self.camera.lock().ok()?;
         let pose = self.pose.lock().ok()?.clone();
         let joints = compute_joint_matrices(&rig.bind, &pose);
-        let view_projection = compute_view_projection(camera, rig.center, rig.radius);
+        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
+        let view_projection = compute_view_projection_aspect(camera, rig.center, rig.radius, aspect);
         let mut best: Option<(usize, f32)> = None;
         for (index, bone) in rig.skeleton.bones.iter().enumerate() {
             let joint = joints.get(index).copied().unwrap_or(Mat4::IDENTITY);
@@ -417,36 +914,18 @@ impl StudioPrototype {
             // SHA (X,Y,Z) -> GLB scene (X,Y-up,Z-forward).
             let head_scene = Vec3::new(posed_head.x, posed_head.z, -posed_head.y);
             let tail_scene = Vec3::new(posed_tail.x, posed_tail.z, -posed_tail.y);
-            let Some((hx, hy, _)) = project_to_screen(head_scene, view_projection) else { continue };
-            let Some((tx, ty, _)) = project_to_screen(tail_scene, view_projection) else { continue };
-            let distance = point_segment_distance_2d(px, py, hx as f32, hy as f32, tx as f32, ty as f32);
+            let Some((hx, hy, _)) = project_to_screen_size(head_scene, view_projection, WIDTH, HEIGHT) else { continue };
+            let Some((tx, ty, _)) = project_to_screen_size(tail_scene, view_projection, WIDTH, HEIGHT) else { continue };
+            let hx_panel = x0 + hx as f32 / WIDTH as f32 * panel_w;
+            let hy_panel = y0 + hy as f32 / HEIGHT as f32 * panel_h;
+            let tx_panel = x0 + tx as f32 / WIDTH as f32 * panel_w;
+            let ty_panel = y0 + ty as f32 / HEIGHT as f32 * panel_h;
+            let distance = point_segment_distance_2d(click_x, click_y, hx_panel, hy_panel, tx_panel, ty_panel);
             if distance < pick_radius && best.map(|(_, best_distance)| distance < best_distance).unwrap_or(true) {
                 best = Some((index, distance));
             }
         }
         best.map(|(index, _)| index)
-    }
-
-    pub(crate) fn handle_pose_key(&mut self, event: &gpui_kit::KeyDownEvent) {
-        let key = event.keystroke.key.to_ascii_lowercase();
-        self.handle_pose_key_named(&key, event.is_held, event.keystroke.modifiers.shift);
-    }
-
-    /// Same reset shortcuts, without depending on a GPUI event so the native
-    /// child window can forward its own `WM_KEYDOWN`.
-    pub(crate) fn handle_pose_key_named(&mut self, key: &str, is_held: bool, shift: bool) {
-        if is_held || key.to_ascii_lowercase() != "r" {
-            return;
-        }
-        if shift {
-            if let Ok(mut pose) = self.pose.lock() {
-                pose.reset_all();
-            }
-        } else if let Some(index) = self.selected() {
-            if let Ok(mut pose) = self.pose.lock() {
-                pose.reset_bone(index);
-            }
-        }
     }
 
     pub(crate) fn orbit(&mut self, dx: f32, dy: f32) {
@@ -460,10 +939,11 @@ impl StudioPrototype {
 
     pub(crate) fn pan(&mut self, dx: f32, dy: f32) {
         if let Ok(mut camera) = self.camera.lock() {
-            // Use the displayed image width, not the framebuffer width, so the
-            // drag-to-pan feel stays the same after WIDTH/HEIGHT changed.
-            let shown_w = self.image_rect.map(|(_, _, scale)| WIDTH as f32 * scale).unwrap_or(WIDTH as f32);
-            let shown_h = self.image_rect.map(|(_, _, scale)| HEIGHT as f32 * scale).unwrap_or(HEIGHT as f32);
+            // Use the displayed panel width, not the framebuffer width, so the
+            // drag-to-pan feel follows the stretched image on a wide window.
+            let (_, _, shown_w, shown_h) = self
+                .image_rect
+                .unwrap_or((0.0, 0.0, WIDTH as f32, HEIGHT as f32));
             camera.pan_x = (camera.pan_x - dx / shown_w.max(1.0) * 0.8284271).clamp(-2.0, 2.0);
             camera.pan_y = (camera.pan_y + dy / shown_h.max(1.0) * 0.8284271).clamp(-2.0, 2.0);
         }
@@ -476,7 +956,9 @@ impl StudioPrototype {
         if let Ok(mut camera) = self.camera.lock() {
             // Raise the zoom-in ceiling so the face / local detail can be inspected up close.
             let previous = camera.zoom;
-            camera.zoom = (previous * (1.0 + delta_y * 0.004)).clamp(0.45, 6.0);
+            let sculpt = self.sculpt_camera.is_some();
+            let bound = if sculpt { 16.0 } else { 2.0 };
+            camera.zoom = (previous * (1.0 + delta_y * if sculpt {0.001} else {0.004})).clamp(0.45, if sculpt {40.0} else {6.0});
             let Some((px, py)) = cursor else { return };
             // Camera distance is proportional to 1/zoom, so d/d' = zoom'/zoom.
             let ratio = camera.zoom / previous;
@@ -489,9 +971,9 @@ impl StudioPrototype {
             // Pan is measured in view-plane widths (camera.rs scales it by
             // 2·tan(fov/2)·distance), so the target moves toward the cursor by
             // its NDC offset times the distance the zoom took away.
-            let aspect = WIDTH as f32 / HEIGHT as f32;
-            camera.pan_x = (camera.pan_x * ratio + ndc_x * aspect * (ratio - 1.0) * 0.5).clamp(-2.0, 2.0);
-            camera.pan_y = (camera.pan_y * ratio + ndc_y * (ratio - 1.0) * 0.5).clamp(-2.0, 2.0);
+            let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
+            camera.pan_x = (camera.pan_x * ratio + ndc_x * aspect * (ratio - 1.0) * 0.5).clamp(-bound, bound);
+            camera.pan_y = (camera.pan_y * ratio + ndc_y * (ratio - 1.0) * 0.5).clamp(-bound, bound);
         }
     }
 
@@ -534,61 +1016,40 @@ impl StudioPrototype {
             _ => {}
         }
     }
-    /// Keep the viewport image rect in sync with the window layout so mouse
-    /// clicks map onto image pixels.
-    pub(crate) fn sync_image_rect(&mut self, window: &Window) {
+    /// Keep the viewport rect and projection aspect in sync with the window
+    /// layout. The whole panel is the image area: the square framebuffer is
+    /// stretched to fill it, so wide windows no longer leave side letterboxes.
+    pub(crate) fn sync_image_rect(&mut self, window: &Window, cx: &App) {
         let window_size = window.bounds().size;
-        let area_w = (window_size.width - px(LEFT_PANEL_WIDTH) - px(RIGHT_PANEL_WIDTH)).max(px(1.)).as_f32();
+        let (left_w, right_w) = self.panel_widths(cx);
+        let area_w = (window_size.width - px(left_w) - px(right_w)).max(px(1.)).as_f32();
         let area_h = (window_size.height - px(TOP_BAR_HEIGHT) - px(VIEWPORT_TOOLBAR_HEIGHT) - px(STATUS_BAR_HEIGHT)).max(px(1.)).as_f32();
-        let scale = (area_w / WIDTH as f32).min(area_h / HEIGHT as f32).max(0.05);
-        let image_w = WIDTH as f32 * scale;
-        let image_h = HEIGHT as f32 * scale;
-        let x0 = LEFT_PANEL_WIDTH + (area_w - image_w) * 0.5;
-        let y0 = TOP_BAR_HEIGHT + VIEWPORT_TOOLBAR_HEIGHT + (area_h - image_h) * 0.5;
-        let rect = (x0, y0, scale);
+        let x0 = left_w;
+        let y0 = TOP_BAR_HEIGHT + VIEWPORT_TOOLBAR_HEIGHT;
+        let rect = (x0, y0, area_w, area_h);
+        if let Ok(mut guard) = self.viewport_aspect.lock() {
+            *guard = (area_w / area_h).max(0.05);
+        }
         self.image_rect = Some(rect);
         if let Err(error) = self.native_viewport.sync(window, Some(rect)) {
             self.status = format!("Viewport surface: {error}");
         }
     }
-    /// P1-3 pose panel: selected bone and its local axis angles.
-    pub(crate) fn pose_panel_lines(&self) -> Vec<String> {
-        let mut pose_panel_lines: Vec<String> = vec!["姿态 · P1-3 草稿".to_string()];
-        // Component selection gets a persistent textual home next to the bone
-        // state, complementing the floating label in the viewport.
-        match self.selected_part().and_then(|id| {
-            self.shared_rig
-                .get()
-                .and_then(|rig| rig.components.get(id as usize))
-                .map(|component| component.name.clone())
-        }) {
-            Some(name) => pose_panel_lines.push(format!("已选组件：{name}")),
-            None => pose_panel_lines.push("已选组件：无".to_string()),
-        }
-        match self.selected() {
-            Some(index) => {
-                let bone_name = self
-                    .shared_rig
-                    .get()
-                    .and_then(|rig| rig.skeleton.bones.get(index))
-                    .map(|bone| bone.name.clone())
-                    .unwrap_or_else(|| "?".to_string());
-                let angles = self.pose.lock().map(|pose| pose.axis_degrees(index)).unwrap_or([0.0; 3]);
-                pose_panel_lines.push(format!("选中骨骼：{bone_name}"));
-                pose_panel_lines.push(format!(
-                    "局部 X {:+.1}° Y {:+.1}° Z {:+.1}°",
-                    angles[0], angles[1], angles[2]
-                ));
-                pose_panel_lines.push("Alt+拖动：X · +Shift：Y · +Ctrl：Z".to_string());
-                pose_panel_lines.push("R 复位骨骼 · Shift+R 全部复位".to_string());
-            }
-            None => {
-                pose_panel_lines.push("未选中骨骼".to_string());
-                pose_panel_lines.push("点击视口可选中骨骼与组件".to_string());
-                pose_panel_lines.push("Alt+拖动旋转 · R 复位".to_string());
+    /// Live left / right column widths from the resizable split state, in
+    /// logical pixels. Falls back to the layout defaults until the first
+    /// layout pass has measured the panels (the defaults are the panels'
+    /// initial sizes, so the first frame matches the initial layout).
+    pub(crate) fn panel_widths(&self, cx: &App) -> (f32, f32) {
+        let state = self.panels_state.read(cx);
+        let sizes = state.sizes();
+        if sizes.len() == 3 && state.container_size() > px(0.) {
+            let left = sizes[0].as_f32();
+            let right = sizes[2].as_f32();
+            if left > 0.0 && right > 0.0 {
+                return (left, right);
             }
         }
-        pose_panel_lines
+        (LEFT_PANEL_WIDTH, RIGHT_PANEL_WIDTH)
     }
 }
 

@@ -1,7 +1,10 @@
+#[cfg(test)]
+mod annotation_tests;
 mod app;
 mod cli;
 mod face;
 mod hand;
+mod regen;
 mod ui;
 
 // WGPU renderer moved to `viewport-render`. Re-export as `render` so every
@@ -11,6 +14,7 @@ pub use viewport_render as render;
 // Domain layer moved to `model-core`. Re-export at the crate root so every
 // existing `crate::config` / `crate::loader` / `crate::pose` / ... path inside
 // the GPU + GUI host keeps resolving unchanged.
+pub use model_core::annotation;
 pub use model_core::config;
 pub use model_core::loader;
 pub use model_core::pipeline;

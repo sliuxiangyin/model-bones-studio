@@ -60,8 +60,23 @@ pub fn project_to_ndc(scene_position: Vec3, view_projection: Mat4) -> Option<(f3
 /// landmark dots. Public for the UI-side bone picking, which must use the
 /// identical mapping.
 pub fn project_to_screen(scene_position: Vec3, view_projection: Mat4) -> Option<(i32, i32, f32)> {
+    project_to_screen_size(scene_position, view_projection, WIDTH, HEIGHT)
+}
+
+/// Same NDC -> pixel mapping at an explicit framebuffer size.
+///
+/// The interactive viewport keeps a square 1280² framebuffer and stretches it
+/// to the panel, with the projection aspect set to the panel's aspect; picking
+/// therefore has to map NDC into that same reference framebuffer before the
+/// UI maps it back to the panel. Face snapshots use their own real size.
+pub fn project_to_screen_size(
+    scene_position: Vec3,
+    view_projection: Mat4,
+    width: u32,
+    height: u32,
+) -> Option<(i32, i32, f32)> {
     let (nx, ny, nz) = project_to_ndc(scene_position, view_projection)?;
-    let x = ((nx * 0.5 + 0.5) * WIDTH as f32).round() as i32;
-    let y = ((1.0 - (ny * 0.5 + 0.5)) * HEIGHT as f32).round() as i32;
+    let x = ((nx * 0.5 + 0.5) * width as f32).round() as i32;
+    let y = ((1.0 - (ny * 0.5 + 0.5)) * height as f32).round() as i32;
     Some((x, y, nz))
 }

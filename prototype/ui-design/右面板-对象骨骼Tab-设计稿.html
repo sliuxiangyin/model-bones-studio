@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>右面板 对象/骨骼 Tab 切换 · UI 设计稿</title>
+<style>
+  :root{
+    --bg:#17191e; --panel:#252830; --card:#2a2d35; --card2:#22252c; --menubar:#292c34;
+    --input:#1e2127; --border:#3a3e48; --fg:#e6e8ec; --muted:#9aa1ad;
+    --accent:#4f8ff7; --warning:#e0a640; --success:#4fb67a; --danger:#e06a6a;
+    --hover:rgba(255,255,255,.05); --shadow:0 8px 24px rgba(0,0,0,.45);
+    --mono:"Consolas","Cascadia Mono","JetBrains Mono",monospace;
+    --amber:#ffbe37; --blue:#41cdff; --pink:#ff699b; --silver:#b8c0cc;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);overflow-x:hidden;
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .page{max-width:1280px;margin:0 auto;padding:28px 24px 56px;display:flex;flex-direction:column;gap:32px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  h2{font-size:15px;margin:0}
+  .section{display:flex;flex-direction:column;gap:14px}
+  .note{font-size:12px;color:var(--muted)}
+
+  /* ===== 窗体内框 ===== */
+  .window{width:100%;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--panel);box-shadow:var(--shadow);display:flex;flex-direction:column}
+  .menubar{display:flex;align-items:center;gap:14px;height:36px;padding:0 16px;background:var(--menubar);font-size:13px;flex:none}
+  .menubar .app{font-weight:700}
+  .menubar .tag{margin-left:auto;color:var(--muted);font-size:12px}
+  .topbar{display:flex;align-items:center;gap:12px;height:32px;padding:0 12px;background:var(--card2);border-bottom:1px solid var(--border);flex:none}
+  .topbar .lbl{font-size:11px;color:var(--muted)}
+  .topbar .val{font-size:12px;color:var(--fg)}
+  .topbar .hint{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:12px}
+  .body{display:flex;flex:1;min-height:0}
+  .left{width:220px;flex:none;background:var(--panel);border-right:1px solid var(--border);padding:12px}
+  .viewport{flex:1;min-width:0;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px}
+  .right{width:280px;flex:none;background:var(--panel);border-left:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+  .statusbar{display:flex;align-items:center;gap:14px;height:26px;padding:0 12px;background:var(--menubar);color:var(--muted);font-size:11px;flex:none}
+
+  /* ===== 卡片 ===== */
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .card-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-h .t{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
+  .badge{font-size:11px;padding:1px 8px;border-radius:999px;background:rgba(79,143,247,.18);color:var(--accent)}
+  .badge.warn{background:rgba(224,166,64,.18);color:var(--warning)}
+  .note-xs{font-size:11px;color:var(--muted);line-height:1.4}
+  .axis-row{display:flex;gap:6px;flex-wrap:wrap}
+  .axis{padding:4px 9px;border-radius:6px;background:#383c46;font-size:11px}
+
+  /* ===== 树行 ===== */
+  .tree{display:flex;flex-direction:column;gap:2px}
+  .trow{display:flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:5px;font-size:12px;white-space:nowrap;overflow:hidden}
+  .trow:hover{background:var(--hover)}
+  .trow .chev{width:11px;flex:none;color:var(--muted);display:inline-flex}
+  .trow .ico{width:12px;flex:none;color:var(--muted);display:inline-flex}
+  .trow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .trow .cnt{font-size:10px;color:var(--muted);font-family:var(--mono);flex:none}
+  .trow.root .name{font-weight:600}
+  .trow.shape .name{font-family:var(--mono);font-size:11px}
+  .trow.shape .val{font-family:var(--mono);font-size:11px;color:var(--muted);flex:none;min-width:34px;text-align:right}
+  .trow.shape.on .val{color:var(--accent);font-weight:600}
+  .trow .eye{width:18px;height:18px;flex:none;border:0;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center;border-radius:4px}
+  .dot{width:6px;height:6px;border-radius:50%;flex:none}
+  .legend-row{display:flex;align-items:center;gap:8px;font-size:11px}
+  .legend-row i{width:9px;height:9px;border-radius:50%;flex:none}
+  .search{display:flex;align-items:center;gap:6px;height:26px}
+  .search .box{flex:1;min-width:0;height:26px;border:1px solid var(--border);background:var(--input);border-radius:6px;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--muted);font-size:11px}
+  .search .cnt{font-size:10px;font-family:var(--mono);color:var(--muted)}
+
+  /* ===== TabBar（三种风格） ===== */
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin:-4px -4px 4px;padding:0 4px}
+  .tab{display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;font-size:12px;color:var(--muted);cursor:pointer;border:0;background:transparent;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab .cnt{font-size:10px;font-family:var(--mono);color:var(--muted);background:rgba(154,161,173,.15);padding:0 6px;border-radius:999px}
+  .tab.active{color:var(--fg);font-weight:600}
+  /* 风格 A：下划线（underline） */
+  .tabs.underline .tab.active{border-bottom-color:var(--accent)}
+  /* 风格 B：分段（segmented） */
+  .tabs.segmented{border-bottom:0;background:var(--input);border-radius:8px;padding:2px;gap:2px}
+  .tabs.segmented .tab{border-bottom:0;border-radius:6px;height:26px}
+  .tabs.segmented .tab.active{background:var(--accent);color:#fff}
+  .tabs.segmented .tab.active .cnt{background:rgba(255,255,255,.2);color:#fff}
+  /* 风格 C：胶囊（pill） */
+  .tabs.pill{border-bottom:0;gap:4px}
+  .tabs.pill .tab{border:1px solid transparent;border-radius:999px;height:26px}
+  .tabs.pill .tab.active{border-color:var(--border);background:var(--card2);color:var(--fg)}
+
+  .panel{display:none;flex-direction:column;gap:8px}
+  .panel.active{display:flex}
+
+  /* ===== 对比小窗 ===== */
+  .mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .mini{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel);font-size:11px}
+  .mini .mh{padding:8px 12px;color:var(--muted);border-bottom:1px solid var(--border);font-size:12px}
+  .mini .mb{padding:12px;display:flex;flex-direction:column;gap:8px}
+  .mini .card{padding:10px}
+  .redbox{outline:1.5px dashed var(--danger);outline-offset:-1px}
+  .vs{display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:700}
+
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  td span{color:var(--muted)}
+  .q{display:flex;flex-direction:column;gap:8px;font-size:13px}
+  .q li{margin-left:18px}
+  .q li span{color:var(--muted)}
+  .opt-row{display:flex;gap:16px;flex-wrap:wrap}
+  .opt{flex:1;min-width:220px;border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .opt .ot{font-size:12px;font-weight:600}
+  .opt .od{font-size:11px;color:var(--muted)}
+  .opt.recommend{border-color:var(--accent)}
+  .tag-rec{font-size:10px;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:0 8px;margin-left:auto}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div>
+    <h1>右面板「对象 / 骨骼」Tab 切换 · UI 落地稿（已确认）</h1>
+    <div class="sub">Model Bones Studio · 两张卡片合并为一张，胶囊 Tab 切换；已确认：Pill 风格 · 「对象 / 骨骼」· 计数上 Tab · 视角→Tab→关节点候选→骨架→蒙皮→姿态 · 2026-12-17</div>
+  </div>
+
+  <!-- ===== ① 现状 vs 新结构 ===== -->
+  <div class="section">
+    <h2>① 现状：两张卡片上下叠放（对象 → … → 骨骼列表），右面板纵向空间被拉长</h2>
+    <div class="mini-grid">
+      <div class="mini">
+        <div class="mh">现状 · 两张独立卡片</div>
+        <div class="mb">
+          <div class="card">
+            <div class="card-h"><span class="t">对象</span><span class="badge">16 对象</span></div>
+            <div class="tree">
+              <div class="trow root"><span class="chev">▾</span><span class="ico">📄</span><span class="name">nren-12 角色 GLB</span><span class="cnt">16</span></div>
+              <div class="trow"><span class="chev">▾</span><span class="ico">🧩</span><span class="name">3d人物头部模型</span><span class="cnt">52形</span></div>
+            </div>
+          </div>
+          <div class="card redbox">
+            <div class="card-h"><span class="t">骨骼列表</span><span class="badge">60 骨 · 5 控制</span></div>
+            <div class="note-xs">点击骨骼 → 视窗高亮 + 权重热力图</div>
+            <div class="search"><div class="box">🔍 搜索骨骼</div><span class="cnt">60/60</span></div>
+            <div class="tree">
+              <div class="trow"><span class="dot" style="background:var(--accent)"></span><span class="name">pelvis</span></div>
+              <div class="trow"><span class="dot" style="background:var(--accent)"></span><span class="name">spine_01</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mini">
+        <div class="mh">新结构 · 一张卡片 + 顶部 Tab</div>
+        <div class="mb">
+          <div class="card">
+            <div class="tabs pill" data-opt="pill">
+              <button class="tab active" data-tab="obj">对象<span class="cnt">16</span></button>
+              <button class="tab" data-tab="bone">骨骼<span class="cnt">60·5控</span></button>
+            </div>
+            <div class="panel active" data-panel="obj">
+              <div class="tree">
+                <div class="trow root"><span class="chev">▾</span><span class="ico">📄</span><span class="name">nren-12 角色 GLB</span><span class="cnt">16</span></div>
+                <div class="trow"><span class="chev">▾</span><span class="ico">🧩</span><span class="name">3d人物头部模型</span><span class="cnt">52形</span></div>
+              </div>
+            </div>
+            <div class="panel" data-panel="bone">
+              <div class="search"><div class="box">🔍 搜索骨骼</div><span class="cnt">60/60</span></div>
+              <div class="tree">
+                <div class="trow"><span class="dot" style="background:var(--accent)"></span><span class="name">pelvis</span></div>
+                <div class="trow"><span class="dot" style="background:var(--accent)"></span><span class="name">spine_01</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="note-xs">两张卡片的标题栏合并进 TabBar；内容区只显示当前 Tab。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== ② 可交互原型 ===== -->
+  <div class="section">
+    <h2>② 新布局 · 可交互原型 — 点右面板顶部 Tab 切换「对象 / 骨骼」</h2>
+    <div class="window">
+      <div class="menubar">
+        <span class="app">Model Bones Studio</span><span>File　Edit　View　Rig　Help</span>
+        <span class="tag">GPUI Kit + WGPU GLB viewport</span>
+      </div>
+      <div class="topbar">
+        <span class="lbl">场景</span><span class="val">nren-12 角色 GLB</span>
+        <span class="lbl">模式</span><span class="val">编辑模式 ▾</span>
+        <div class="hint">自由视角：左键拖动旋转 · 点击选中骨骼+组件(描边/名称) · Alt+左键旋转(X/Shift=Y/Ctrl=Z) · R 复位 · 滚轮缩放</div>
+        <span class="axis">固定视角</span>
+        <span class="note">GLB mesh → WGPU → GPU overlay</span>
+      </div>
+      <div class="body">
+        <aside class="left">
+          <div class="note-xs" style="color:var(--fg);font-weight:700;margin-bottom:8px">SCENE</div>
+          <div class="tree">
+            <div class="trow root"><span class="chev">▾</span><span class="name">Character</span></div>
+            <div class="trow" style="padding-left:20px"><span class="name">Body mesh</span></div>
+            <div class="trow" style="padding-left:20px"><span class="name">Clothes</span></div>
+            <div class="trow" style="padding-left:20px"><span class="name">Hair</span></div>
+            <div class="trow" style="padding-left:20px"><span class="name">Facial parts</span></div>
+          </div>
+        </aside>
+        <main class="viewport">视口（角色 + 骨骼叠加）</main>
+        <aside class="right" id="rightPanel">
+          <!-- 视角卡片（保持不变） -->
+          <div class="card">
+            <div class="card-h"><span class="t">视角</span></div>
+            <div class="axis-row">
+              <span class="axis">+X</span><span class="axis">−Y 前</span><span class="axis">−X</span><span class="axis">+Y 后</span>
+              <span class="axis">+Z 顶</span><span class="axis">−Z 底</span>
+            </div>
+          </div>
+
+          <!-- ★ 合并后的 Tab 卡片 -->
+          <div class="card" id="tabCard">
+            <div class="tabs pill" id="mainTabs">
+              <button class="tab active" data-tab="obj">对象<span class="cnt">16</span></button>
+              <button class="tab" data-tab="bone">骨骼<span class="cnt">60·5控</span></button>
+            </div>
+
+            <!-- 对象 Tab 内容 -->
+            <div class="panel active" data-panel="obj">
+              <div class="note-xs">右键形态键 → 编辑，才展开滑块</div>
+              <div class="tree">
+                <div class="trow root"><span class="chev">▾</span><span class="ico">📄</span><span class="name">nren-12 角色 GLB</span><span class="cnt">16 对象</span></div>
+                <div class="trow"><span class="chev">▾</span><span class="ico">🧩</span><span class="name">3d人物头部模型</span><span class="cnt">52形</span><span class="eye">👁</span></div>
+                <div class="trow" style="padding-left:20px"><span class="name">上牙齿</span><span class="eye">👁</span></div>
+                <div class="trow" style="padding-left:20px"><span class="name">下牙齿</span><span class="eye">👁</span></div>
+                <div class="trow" style="padding-left:20px"><span class="name">舌头</span><span class="eye">👁</span></div>
+                <div class="trow shape on"><span class="name">jawOpen</span><span class="val">0.60</span></div>
+                <div class="trow shape"><span class="name">eyeBlinkLeft</span><span class="val">0.00</span></div>
+                <div class="trow shape"><span class="name">eyeBlinkRight</span><span class="val">0.00</span></div>
+              </div>
+            </div>
+
+            <!-- 骨骼 Tab 内容 -->
+            <div class="panel" data-panel="bone">
+              <div class="note-xs">点击骨骼 → 视窗高亮 + 权重热力图 · 眼睛切换显隐</div>
+              <div class="search">
+                <div class="box">🔍 搜索骨骼</div>
+                <span class="cnt">60/60</span>
+              </div>
+              <div class="tree">
+                <div class="trow"><span class="chev">▾</span><span class="dot" style="background:var(--accent)"></span><span class="name">root</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">pelvis</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">spine_01</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">spine_02</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">chest</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">neck</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">head</span><span class="cnt">控制</span></div>
+                <div class="trow" style="padding-left:16px"><span class="dot" style="background:var(--accent)"></span><span class="name">shoulder_l</span></div>
+                <div class="trow" style="padding-left:28px"><span class="dot" style="background:var(--accent)"></span><span class="name">elbow_l</span></div>
+                <div class="trow" style="padding-left:28px"><span class="dot" style="background:var(--accent)"></span><span class="name">wrist_l</span></div>
+              </div>
+              <div class="legend-row">
+                <span class="dot" style="background:var(--accent)"></span><span class="note-xs">变形</span>
+                <span class="dot" style="background:var(--muted)"></span><span class="note-xs">控制</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 其余卡片（保持独立，位置在 Tab 卡片下方） -->
+          <div class="card">
+            <div class="card-h"><span class="t">关节点候选</span><span class="badge warn">草稿</span></div>
+            <div class="note-xs">26 个低置信度 T-Pose 候选点</div>
+            <div class="legend-row"><i style="background:var(--amber)"></i><span class="note-xs">琥珀 · 中心 / 面部</span></div>
+            <div class="legend-row"><i style="background:var(--blue)"></i><span class="note-xs">蓝 · 角色左侧 (+X)</span></div>
+            <div class="legend-row"><i style="background:var(--pink)"></i><span class="note-xs">粉 · 角色右侧 (-X)</span></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">骨架 · SHA 骨架 1.0</span><span class="badge warn">草稿</span></div>
+            <div class="note-xs">60 骨 · 55 deform + 5 control</div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">蒙皮 · P1-2</span></div>
+            <div class="note-xs">自动权重已烘焙（指管分区）</div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">姿态 · P1-3 草稿</span></div>
+            <div class="note-xs">当前探针：未选中（T-Pose）</div>
+          </div>
+        </aside>
+      </div>
+      <div class="statusbar">
+        <span>GPU render → swapchain: 1.91 ms</span><span>|</span>
+        <span>WGPU adapter: NVIDIA GeForce RTX 3050 Laptop GPU (Vulkan)</span>
+      </div>
+    </div>
+    <div class="note">说明：Tab 卡片取代原来的「对象」「骨骼列表」两张卡片；「视角 / 关节点候选 / 骨架 / 蒙皮 / 姿态」仍为独立卡片，位置不变。姿态模式下右面板不显示该 Tab（沿用现有姿态卡片）。</div>
+  </div>
+
+  <!-- ===== ③ Tab 风格（已确认：胶囊 Pill） ===== -->
+  <div class="section">
+    <h2>③ Tab 风格 · 已确认胶囊（Pill）</h2>
+    <div class="opt-row">
+      <div class="opt recommend">
+        <div class="ot">胶囊（Pill）<span class="tag-rec">已确认</span></div>
+        <div class="od">选中项描边 + 深底圆角胶囊；视觉最轻，与卡片边界区分清楚。原型与落地稿均按此风格。</div>
+        <div class="tabs pill">
+          <button class="tab active" data-tab="demo">对象<span class="cnt">16</span></button>
+          <button class="tab" data-tab="demo">骨骼<span class="cnt">60·5</span></button>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="ot">分段控件（Segmented）</div>
+        <div class="od">备选：选中项填充强调色底、白字；与现有按钮质感一致，暗底下边界最清晰。</div>
+        <div class="tabs segmented">
+          <button class="tab active" data-tab="demo">对象<span class="cnt">16</span></button>
+          <button class="tab" data-tab="demo">骨骼<span class="cnt">60·5</span></button>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="ot">下划线（Underline）</div>
+        <div class="od">备选：选中项底部一条强调色线，文字保持前景色；占用高度最小，偏编辑器原生风格。</div>
+        <div class="tabs underline">
+          <button class="tab active" data-tab="demo">对象<span class="cnt">16</span></button>
+          <button class="tab" data-tab="demo">骨骼<span class="cnt">60·5</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== ④ 规则表（已确认） ===== -->
+  <div class="section">
+    <h2>④ 落地规则（已确认，据此改 inspector.rs）</h2>
+    <table>
+      <tr><th style="width:150px">项</th><th>约定</th></tr>
+      <tr><td>Tab 风格</td><td><span>胶囊（Pill）：选中项描边 + 深底圆角胶囊；未选中项透明。</span></td></tr>
+      <tr><td>Tab 命名</td><td><span>「对象」「骨骼」两个页签。</span></td></tr>
+      <tr><td>合并范围</td><td>「对象」卡片 + 「骨骼列表」卡片 → 同一张卡片，顶部 TabBar 切换；其余卡片不动。</td></tr>
+      <tr><td>Tab 内容</td><td><span>对象：对象树 + 形态键行（含显隐眼睛、右键编辑/归零）；骨骼：搜索框 + 骨骼树 + 变形/控制图例。</span></td></tr>
+      <tr><td>计数徽标</td><td><span>计数放 Tab 上：对象 Tab 显示对象数；骨骼 Tab 显示「骨数 · 控制数」，随数据实时刷新。</span></td></tr>
+      <tr><td>卡片顺序</td><td><span>视角 → Tab（对象｜骨骼）→ 关节点候选 → 骨架 → 蒙皮 → 姿态。</span></td></tr>
+      <tr><td>状态保持</td><td><span>当前选中 Tab 存入 StudioPrototype 状态；切换模式（编辑/姿态）或重载后保持上次选择。</span></td></tr>
+      <tr><td>滚动</td><td><span>两个列表各自保留原有滚动句柄（scene_scroll / bone_scroll），Tab 切换不重置滚动位置。</span></td></tr>
+      <tr><td>姿态模式</td><td><span>姿态模式右面板只显示「视角 + 姿态 + 探针状态」，不渲染该 Tab 卡片。</span></td></tr>
+    </table>
+  </div>
+
+  <!-- ===== ⑤ 已确认结论 ===== -->
+  <div class="section">
+    <h2>⑤ 已确认结论</h2>
+    <ul class="q">
+      <li><b>Tab 风格</b>：胶囊（Pill）。</li>
+      <li><b>Tab 命名</b>：「对象 / 骨骼」。</li>
+      <li><b>计数位置</b>：放 Tab 上（本稿方案）。</li>
+      <li><b>卡片顺序</b>：Tab 卡片下方按「关节点候选 → 骨架 → 蒙皮 → 姿态」排列。</li>
+    </ul>
+    <div class="note">源码落地时按 UI-样式规范（语义 token、4px 阶梯间距、圆角/字体规则）改 inspector.rs，并跑 cargo check / test / --check 验收。</div>
+  </div>
+
+</div>
+
+<script>
+/* ===== 原型 Tab 切换 ===== */
+function bindTabs(scope){
+  scope.querySelectorAll('.tabs').forEach(tabs => {
+    tabs.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        const group = tabs.closest('#tabCard') || tabs.parentElement;
+        const name = tab.dataset.tab;
+        tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+        group.querySelectorAll('.panel').forEach(p => {
+          p.classList.toggle('active', p.dataset.panel === name);
+        });
+      });
+    });
+  });
+}
+bindTabs(document);
+</script>
+</body>
+</html>

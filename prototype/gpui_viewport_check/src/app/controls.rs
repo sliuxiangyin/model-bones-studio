@@ -1,6 +1,6 @@
 use gpui_kit::{MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, *};
 
-use crate::app::{DragMode, StudioPrototype};
+use crate::app::{AppMode, DragMode, StudioPrototype};
 
 /// Modifier bits shared by GPUI events and the native child window.
 #[derive(Clone, Copy, Default)]
@@ -32,23 +32,40 @@ impl StudioPrototype {
         cx: &mut Context<Self>,
     ) {
         self.pending_pick = None;
-        // The viewport gizmo is drawn by WGPU (it lives inside the native
-        // child window), so its hit-test uses the shared math on image pixels.
-        // A hit switches the view and consumes the press — no orbit drag, no
-        // bone/component pick underneath the widget.
+        if self.sculpt_camera.is_some() {
+            self.sculpt_pointer(position, Some((modifiers.control,modifiers.shift)), false);
+            cx.notify();
+            return;
+        }
+        // The viewport gizmo is drawn by GPUI in a hole carved out of the
+        // native child window, but its hit-test still uses the shared math on
+        // image pixels. A hit switches the view and consumes the press — no
+        // orbit drag, no bone/component pick underneath the widget.
         if !modifiers.alt && !modifiers.shift && !modifiers.control {
-            let gizmo_view = self.image_pixel(position).and_then(|(x, y)| {
-                let (yaw, pitch) = self.camera.lock().ok().map(|camera| (camera.yaw, camera.pitch))?;
-                crate::render::view_gizmo_hit(x, y, yaw, pitch)
-            });
-            if let Some((yaw, pitch)) = gizmo_view {
+            if let Some((yaw, pitch)) = self.gizmo_view_at(position) {
                 self.set_view(yaw, pitch);
                 self.drag_origin = None;
+                self.gizmo_hover = self.gizmo_axis_at(position);
                 cx.notify();
                 return;
             }
         }
-        let mode = if modifiers.alt && self.selected().is_some() {
+        if self.gizmo_hover.take().is_some() {
+            cx.notify();
+        }
+        if self.annotation_pointer_down(position, cx) {
+            self.drag_origin = None;
+            cx.notify();
+            return;
+        }
+        // Pose-mode controllers: gizmo drag, controller select/direct drag.
+        // Consumed presses never start an orbit.
+        if self.app_mode == AppMode::Pose && self.pose_pointer_down(position, modifiers) {
+            self.drag_origin = None;
+            cx.notify();
+            return;
+        }
+        let mode = if !self.annotation_adjust_active && modifiers.alt && self.selected().is_some() {
             // Alt+drag rotates the selected bone around a bind-local
             // axis: plain Alt = +X, +Shift = +Y, +Ctrl = +Z.
             let axis = if modifiers.control {
@@ -80,6 +97,33 @@ impl StudioPrototype {
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
+        if self.sculpt_camera.is_some() {
+            self.sculpt_pointer(position, None, false);
+            return;
+        }
+        if self.annotation_pointer_move(position, cx) {
+            return;
+        }
+        // Pose-mode modal transforms and controller hover previews.
+        if self.app_mode == AppMode::Pose {
+            let consumed = self.pose_pointer_move(position);
+            if self.pose_modal.is_some() {
+                if consumed {
+                    cx.notify();
+                }
+                return;
+            }
+            if consumed {
+                cx.notify();
+            }
+        }
+        if self.drag_origin.is_none() {
+            let hovered = self.gizmo_axis_at(position);
+            if self.gizmo_hover != hovered {
+                self.gizmo_hover = hovered;
+                cx.notify();
+            }
+        }
         if let Some((last, mode)) = self.drag_origin {
             let dx = position.x.as_f32() - last.x.as_f32();
             let dy = position.y.as_f32() - last.y.as_f32();
@@ -113,6 +157,23 @@ impl StudioPrototype {
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
+        if self.sculpt_camera.is_some() {
+            self.sculpt_pointer(position, None, true);
+            cx.notify();
+            return;
+        }
+        if self.annotation_pointer_up() {
+            self.drag_origin = None;
+            cx.notify();
+            return;
+        }
+        // Releasing a direct controller press confirms it (a press without
+        // movement is a plain selection and changes nothing).
+        if self.app_mode == AppMode::Pose && self.pose_pointer_up() {
+            self.drag_origin = None;
+            cx.notify();
+            return;
+        }
         if let Some((start, _mode)) = self.drag_origin.take() {
             let moved = (position.x - start.x).abs().as_f32()
                 + (position.y - start.y).abs().as_f32();
@@ -122,12 +183,55 @@ impl StudioPrototype {
                 // must come from a frame at least as new as this click. Ask the
                 // renderer for that pixel and resolve the selection when the
                 // frame arrives; clicking empty space still clears both.
-                let picked_bone = self.pick_bone(position);
-                self.set_selected(picked_bone);
-                self.request_pick(position);
+                // Pose mode selects controllers instead of the hidden bones.
+                // Pose mode selects controllers instead of the hidden bones
+                // and does not pick mesh parts underneath the controllers.
+                if !self.annotation_adjust_active && self.app_mode != AppMode::Pose {
+                    let picked_bone = self.pick_bone(position);
+                    self.set_selected(picked_bone);
+                    self.request_pick(position);
+                }
             }
         }
+        let hovered = self.gizmo_axis_at(position);
+        if self.gizmo_hover != hovered {
+            self.gizmo_hover = hovered;
+        }
         cx.notify();
+    }
+
+    /// Right-button press in the viewport: cancels an active pose modal or
+    /// clears the selected controller (Blender's RMB cancel/deselect).
+    pub(crate) fn viewport_right_mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.viewport_right_mouse_down_at(event.position, cx);
+    }
+
+    pub(crate) fn viewport_right_mouse_down_at(&mut self, _position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.sculpt_camera.is_some() {
+            return;
+        }
+        if self.pose_right_click() {
+            cx.notify();
+        }
+    }
+
+    /// Index (in `view_gizmo_axes` order) of the view-gizmo axis under a
+    /// window-space point, if the pointer is within the gizmo hit radius.
+    pub(crate) fn gizmo_axis_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let (x, y) = self.image_pixel(position)?;
+        let (yaw, pitch) = self.camera.lock().ok().map(|camera| (camera.yaw, camera.pitch))?;
+        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
+        // The gizmo is anchored in reference space of width WIDTH * aspect,
+        // while image_pixel x is 0..WIDTH.
+        crate::render::view_gizmo_axis_hit_aspect(x * aspect, y, yaw, pitch, aspect)
+    }
+
+    /// Fixed view (yaw, pitch) of the view-gizmo axis under a window-space point.
+    pub(crate) fn gizmo_view_at(&self, position: Point<Pixels>) -> Option<(f32, f32)> {
+        let (x, y) = self.image_pixel(position)?;
+        let (yaw, pitch) = self.camera.lock().ok().map(|camera| (camera.yaw, camera.pitch))?;
+        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
+        crate::render::view_gizmo_hit_aspect(x * aspect, y, yaw, pitch, aspect)
     }
 
     /// Wheel zoom, in both pixel and line scroll deltas.
@@ -136,18 +240,26 @@ impl StudioPrototype {
             ScrollDelta::Pixels(delta) => delta.y.as_f32(),
             ScrollDelta::Lines(delta) => delta.y * 32.0,
         };
-        self.viewport_scroll_at(event.position, delta_y, cx);
+        self.viewport_scroll_at(event.position, delta_y, event.modifiers.shift, cx);
     }
 
     pub(crate) fn viewport_scroll_at(
         &mut self,
         position: Point<Pixels>,
         delta_y: f32,
+        _shift: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.annotation_scroll_drag(delta_y) {
+            cx.notify();
+            return;
+        }
         // Zoom about the point under the cursor instead of the screen center.
         let cursor = self.image_pixel(position);
         self.zoom(delta_y, cursor);
+        if self.app_mode == AppMode::Pose {
+            self.reconcile_pose_group();
+        }
         cx.notify();
     }
 }

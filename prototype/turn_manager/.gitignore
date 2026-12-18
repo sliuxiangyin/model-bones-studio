@@ -1,0 +1,7 @@
+/.venv/
+/models/
+/target/
+/debugger/target/
+/configs/studio.local.json
+/configs/studio.local.tmp
+__pycache__/

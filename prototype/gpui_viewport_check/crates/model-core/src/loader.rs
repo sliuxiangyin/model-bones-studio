@@ -82,6 +82,9 @@ impl Vertex {
 /// 下牙部件的几何（口裂定标靠它）。
 
 mod weights;
+mod hand_fit;
+#[cfg(test)]
+mod hand_tests;
 
 use weights::{apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules, derive_face_bones, face_front_limit, head_shell, head_shell_part, lower_teeth_geometry};
 
@@ -94,6 +97,7 @@ pub const BODY_NODE_NAME: &str = "3d人物头部模型";
 /// uses the bounds to frame the head.
 #[derive(Clone, Debug)]
 pub struct MeshPart {
+    pub source_node: usize,
     pub is_body: bool,
     pub node: String,
     /// Primitive index inside the node's mesh.
@@ -230,22 +234,88 @@ struct BodyPoint {
     confidence: f32,
     confirmed: bool,
     source: String,
+    /// Untouched auto-annotation baseline; absent in older sidecars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_position: Option<[f32; 3]>,
+    /// True once the user dragged this marker and saved it back.
+    #[serde(default)]
+    edited: bool,
+}
+
+/// Vertex signature used by `<stem>.body-landmarks.json` to reject stale files.
+pub fn body_annotation_signature(body_points: &[Vec3]) -> String {
+    format!("{:016x}", crate::hand_bones::vertex_signature(body_points))
+}
+
+fn body_annotation_file(landmarks: &[LandmarkCandidate]) -> BodyAnnotation {
+    BodyAnnotation {
+        version: 1,
+        vertex_signature: String::new(),
+        points: landmarks
+            .iter()
+            .map(|p| BodyPoint {
+                id: p.id.into(),
+                sha_position: p.position.to_array(),
+                confidence: p.confidence,
+                confirmed: p.confirmed,
+                source: if p.edited { "manual".into() } else { "geometry_t_pose".into() },
+                auto_position: Some(p.auto_position.to_array()),
+                edited: p.edited,
+            })
+            .collect(),
+    }
+}
+
+fn body_annotation_file_from_points(points: &[crate::annotation::AnnotationPoint]) -> BodyAnnotation {
+    BodyAnnotation {
+        version: 1,
+        vertex_signature: String::new(),
+        points: points
+            .iter()
+            .filter(|p| p.set == crate::annotation::AnnotationSet::Body)
+            .map(|p| BodyPoint {
+                id: p.name.clone(),
+                sha_position: p.position.to_array(),
+                confidence: p.confidence,
+                confirmed: p.confirmed,
+                source: if p.edited { "manual".into() } else { "geometry_t_pose".into() },
+                auto_position: Some(p.auto_position.to_array()),
+                edited: p.edited,
+            })
+            .collect(),
+    }
 }
 
 pub fn save_body_landmarks(path: &Path, loaded: &LoadedCharacter) -> Result<()> {
     let target = path.with_extension("body-landmarks.json");
     if target.try_exists()? { return Ok(()); } // load_glb validated the existing annotations.
-    let data = BodyAnnotation {
-        version: 1,
-        vertex_signature: format!("{:016x}", crate::hand_bones::vertex_signature(&loaded.body_mesh.positions)),
-        points: loaded.landmarks.iter().map(|p| BodyPoint { id: p.id.into(), sha_position: p.position.to_array(), confidence: p.confidence, confirmed: p.confirmed, source: "geometry_t_pose".into() }).collect(),
-    };
+    let mut data = body_annotation_file(&loaded.landmarks);
+    data.vertex_signature = body_annotation_signature(&loaded.body_mesh.positions);
     let bytes = serde_json::to_vec_pretty(&data)?;
     let temp = target.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&temp, bytes)?;
     let result = std::fs::hard_link(&temp, &target);
     std::fs::remove_file(&temp)?;
     result.with_context(|| format!("保存 {} 失败", target.display()))
+}
+
+/// Overwrite `<stem>.body-landmarks.json` after an in-Studio marker adjustment.
+///
+/// Keeps a `.bak` copy of the previous sidecar and swaps the new file in
+/// atomically; the existing version/vertex-signature checks still guard reloads.
+pub fn write_body_annotations(path: &Path, signature: &str, points: &[crate::annotation::AnnotationPoint]) -> Result<()> {
+    let target = path.with_extension("body-landmarks.json");
+    let mut data = body_annotation_file_from_points(points);
+    data.vertex_signature = signature.to_string();
+    let bytes = serde_json::to_vec_pretty(&data)?;
+    if target.try_exists()? {
+        let backup = target.with_extension("json.bak");
+        std::fs::copy(&target, &backup).with_context(|| format!("备份 {} 失败", target.display()))?;
+    }
+    let temp = target.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(&temp, &target).with_context(|| format!("写入 {} 失败", target.display()))?;
+    Ok(())
 }
 
 fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [LandmarkCandidate]) -> Result<()> {
@@ -260,6 +330,12 @@ fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [Landmark
         let position = Vec3::from_array(p.sha_position);
         anyhow::ensure!(position.is_finite() && (0.0..=1.0).contains(&p.confidence), "无效坐标或置信度: {}", p.id);
         current.position = position;
+        current.auto_position = p
+            .auto_position
+            .map(Vec3::from_array)
+            .filter(|value| value.is_finite())
+            .unwrap_or(position);
+        current.edited = p.edited;
         current.confidence = p.confidence;
         current.confirmed = p.confirmed;
     }
@@ -313,8 +389,12 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     restore_body_landmarks(path, signature, &mut landmarks)?;
     // P2-7：手部 21 点来自 GLB 旁的 sidecar（`--bake-hands` 烘焙）。缺失/过期
     // 就不加指骨——宁可少 30 根骨，也不拿估算坐标冒充实测关节。
-    let (hands, hand_note) =
-        crate::hand_bones::load_sidecar(path, signature);
+    let (mut hands, hand_note) = crate::hand_bones::load_sidecar(path, signature);
+    if let Some(set) = &mut hands {
+        for hand in [&mut set.left, &mut set.right].into_iter().flatten() {
+            hand_fit::center_joints(hand, &body_points, &body_triangles);
+        }
+    }
     let skeleton = Arc::new(
         generate_draft_skeleton(&landmarks, height, hands.as_ref())
             .map_err(anyhow::Error::msg)?,
@@ -737,11 +817,15 @@ fn select_body(scene: &gltf::Scene<'_>) -> Result<usize> {
         }
         if high > low { candidates.push((node.index(), node.name().unwrap_or_default(), high - low)); }
     }
+    if let Some(index) = crate::runtime::BODY_NODE_INDEX.get() {
+        anyhow::ensure!(candidates.iter().any(|c| c.0 == *index), "指定节点 {index} 不含有效主体网格。候选: {:?}", candidates);
+        return Ok(*index);
+    }
     candidates.sort_by(|a,b| b.2.total_cmp(&a.2));
     let max = candidates.first().ok_or_else(|| anyhow!("场景缺少有高度的三角网格"))?.2;
     let named: Vec<_> = candidates.iter().filter(|(_,name,height)| *height >= 0.7 * max && (*name == BODY_NODE_NAME || ["body", "bodymesh", "human", "身体"].iter().any(|key| name.eq_ignore_ascii_case(key)))).collect();
     if named.len() == 1 { return Ok(named[0].0); }
-    anyhow::ensure!(candidates.get(1).is_none_or(|next| next.2 < 0.85 * max), "主体候选高度接近，请将主体节点命名为 Body。候选: {:?}", candidates);
+    anyhow::ensure!(candidates.get(1).is_none_or(|next| next.2 < 0.85 * max), "主体候选高度接近，请用 --body-node 指定节点编号。候选: {:?}", candidates);
     Ok(candidates[0].0)
 }
 
@@ -840,6 +924,7 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
                 }
             }
             parts.push(MeshPart {
+                source_node: node.index(),
                 is_body: is_body_mesh,
                 node: node_name.to_string(),
                 primitive: primitive_index,
@@ -854,4 +939,99 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
     }
     for child in node.children() { append_node(child, body, transform, blob, vertices, indices, body_points, body_triangles, body_ranges, parts, registry)?; }
     Ok(())
+}
+
+#[cfg(test)]
+mod annotation_sidecar_tests {
+    use super::*;
+    use crate::annotation::{AnnotationPoint, AnnotationSet, AnnotationSide};
+
+    fn body_point(name: &str, position: Vec3, auto: Vec3, edited: bool) -> AnnotationPoint {
+        AnnotationPoint {
+            set: AnnotationSet::Body,
+            key: crate::annotation::body_key(name),
+            index: 0,
+            name: name.to_string(),
+            side: AnnotationSide::Mid,
+            derived: false,
+            region: None,
+            position,
+            auto_position: auto,
+            edited,
+            confidence: 0.45,
+            confirmed: edited,
+            valid: true,
+        }
+    }
+
+    fn candidate(id: &'static str) -> LandmarkCandidate {
+        LandmarkCandidate {
+            id,
+            position: Vec3::ZERO,
+            auto_position: Vec3::ZERO,
+            edited: false,
+            confidence: 0.45,
+            confirmed: false,
+        }
+    }
+
+    #[test]
+    fn body_sidecar_roundtrip_keeps_auto_and_edited() {
+        let dir = std::env::temp_dir().join(format!("model-core-body-annot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let glb = dir.join("sample.glb");
+        let points = vec![
+            body_point("root", Vec3::new(0.1, 0.2, 0.3), Vec3::new(0.0, 0.2, 0.3), true),
+            body_point("pelvis", Vec3::new(0.0, 0.1, 0.5), Vec3::new(0.0, 0.1, 0.5), false),
+        ];
+        let signature = "0123456789abcdef";
+        write_body_annotations(&glb, signature, &points).unwrap();
+        let path = glb.with_extension("body-landmarks.json");
+        let saved: BodyAnnotation = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.vertex_signature, signature);
+        assert_eq!(saved.points.len(), 2);
+        assert!(saved.points[0].edited);
+        assert_eq!(saved.points[0].source, "manual");
+        assert_eq!(saved.points[0].auto_position, Some([0.0, 0.2, 0.3]));
+        assert!(!saved.points[1].edited);
+        assert_eq!(saved.points[1].source, "geometry_t_pose");
+        // Second write keeps a .bak of the previous sidecar.
+        let backup = path.with_extension("json.bak");
+        assert!(!backup.try_exists().unwrap());
+        write_body_annotations(&glb, signature, &points).unwrap();
+        assert!(backup.try_exists().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_body_sidecar_uses_position_as_auto_and_restores_edits() {
+        let dir = std::env::temp_dir().join(format!("model-core-body-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let glb = dir.join("legacy.glb");
+        let signature = 0x1234_u64;
+        let legacy = format!(
+            r#"{{"version":1,"vertex_signature":"{:016x}","points":[{{"id":"root","sha_position":[0.25,0.5,0.75],"confidence":0.45,"confirmed":false,"source":"geometry_t_pose"}}]}}"#,
+            signature
+        );
+        std::fs::write(glb.with_extension("body-landmarks.json"), legacy).unwrap();
+        let mut landmarks = vec![candidate("root")];
+        restore_body_landmarks(&glb, signature, &mut landmarks).unwrap();
+        assert_eq!(landmarks[0].position, Vec3::new(0.25, 0.5, 0.75));
+        assert_eq!(landmarks[0].auto_position, landmarks[0].position);
+        assert!(!landmarks[0].edited);
+        // Saved manual edit restores both the edited position and the auto base.
+        let edited = vec![body_point(
+            "root",
+            Vec3::new(0.3, 0.5, 0.75),
+            Vec3::new(0.25, 0.5, 0.75),
+            true,
+        )];
+        write_body_annotations(&glb, &format!("{signature:016x}"), &edited).unwrap();
+        let mut restored = vec![candidate("root")];
+        restore_body_landmarks(&glb, signature, &mut restored).unwrap();
+        assert_eq!(restored[0].position, Vec3::new(0.3, 0.5, 0.75));
+        assert_eq!(restored[0].auto_position, Vec3::new(0.25, 0.5, 0.75));
+        assert!(restored[0].edited);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

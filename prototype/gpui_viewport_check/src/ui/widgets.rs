@@ -3,36 +3,54 @@ use std::sync::Mutex;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 
-use crate::app::StudioPrototype;
+use crate::{app::StudioPrototype, ui::palette};
+
+pub(crate) fn object_eye(scope: &'static str, name: &str, hidden: bool, cx: &Context<StudioPrototype>) -> AnyElement {
+    use gpui_kit::{assets::IconName, component::{Icon, Sizable}};
+    let toggle = name.to_owned();
+    let solo = toggle.clone();
+    div().id(SharedString::from(format!("{scope}-eye:{name}")))
+        .size(px(18.)).flex_shrink_0().flex().items_center().justify_center()
+        .rounded(px(4.)).cursor_pointer().hover(|style| style.bg(palette::hover()))
+        .child(Icon::new(if hidden { IconName::EyeClosed } else { IconName::Eye })
+            .with_size(px(13.)).text_color(if hidden { palette::muted() } else { palette::fg() }))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.object_eye(&solo, true);
+            cx.notify();
+        }))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.object_eye(&toggle, false);
+            cx.notify();
+        })).into_any_element()
+}
 
 /// Lines from a shared summary mutex, rendered as inspector rows.
-/// Render a report line. Status words and numeric tails get semantic colors
-/// from the active gpui-kit theme; no hard-coded `rgb()` (style contract §3).
+/// Status words get a semantic dot; the body keeps the foreground color so the
+/// card stays quiet like the design draft's `.status-line`.
 pub(crate) fn report_line(cx: &Context<StudioPrototype>, line: &str) -> AnyElement {
     let theme = cx.theme();
-    let (body, tone) = if let Some(rest) = line.strip_prefix("[pass] ") {
-        (rest, theme.success)
+    let (body, tone, is_status) = if let Some(rest) = line.strip_prefix("[pass] ") {
+        (rest, palette::success(), true)
     } else if let Some(rest) = line.strip_prefix("[warn] ") {
-        (rest, theme.warning)
+        (rest, palette::warning(), true)
     } else if let Some(rest) = line.strip_prefix("[error] ") {
-        (rest, theme.danger)
+        (rest, palette::danger(), true)
     } else if line.starts_with("=== ") || line.starts_with("--- ") {
-        (line, theme.muted_foreground)
+        (line, palette::muted(), false)
     } else if line.starts_with("     ") || line.starts_with("    ") {
-        (line, theme.muted_foreground)
+        (line, palette::muted(), false)
     } else {
-        (line, theme.foreground)
+        (line, palette::fg(), false)
     };
 
-    let is_status = line.starts_with("[pass] ")
-        || line.starts_with("[warn] ")
-        || line.starts_with("[error] ");
     div()
         .flex()
-        .gap_1()
+        .gap(px(6.))
         .items_start()
-        .text_xs()
-        .line_height(relative(1.35))
+        .text_size(px(11.))
+        .line_height(relative(1.4))
         .child(
             div()
                 .flex_shrink_0()
@@ -40,7 +58,13 @@ pub(crate) fn report_line(cx: &Context<StudioPrototype>, line: &str) -> AnyEleme
                 .text_color(tone)
                 .child(if is_status { "●" } else { " " }),
         )
-        .child(div().flex_1().min_w_0().text_color(tone).child(body.to_string()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(if is_status { palette::fg() } else { tone })
+                .child(body.to_string()),
+        )
         .into_any_element()
 }
 
@@ -51,24 +75,23 @@ pub(crate) fn summary_lines(summary: &Mutex<Vec<String>>, cx: &Context<StudioPro
         .unwrap_or_default()
 }
 
-/// One semantic-colored card: surface background, themed border, 12px pad.
-/// Section headings are small/muted; values inherit the foreground token.
+/// One design card: `#2a2d35` surface, 1px border, 8px radius, 12px pad.
+/// Section headings are 12px semibold muted; badges are 11px pills.
 pub(crate) fn inspector_card(
-    cx: &Context<StudioPrototype>,
+    _cx: &Context<StudioPrototype>,
     heading: &'static str,
     badge: Option<(SharedString, Hsla)>,
     body: Vec<AnyElement>,
 ) -> AnyElement {
-    let theme = cx.theme();
     div()
         .flex()
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded_lg()
-        .bg(theme.popover)
+        .rounded(px(8.))
+        .bg(palette::card())
         .border_1()
-        .border_color(theme.border)
+        .border_color(palette::border())
         .child(
             div()
                 .flex()
@@ -77,16 +100,17 @@ pub(crate) fn inspector_card(
                 .gap_2()
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
+                        .text_color(palette::muted())
                         .child(heading),
                 )
                 .children(badge.map(|(label, color)| {
                     div()
-                        .text_xs()
-                        .px_2()
-                        .py_0p5()
+                        .text_size(px(11.))
+                        .line_height(relative(1.3))
+                        .px(px(8.))
+                        .py(px(1.))
                         .rounded_full()
                         .bg(color.alpha(0.18))
                         .text_color(color)
@@ -99,22 +123,23 @@ pub(crate) fn inspector_card(
 }
 
 pub(crate) fn inspector_note(cx: &Context<StudioPrototype>, text: impl Into<SharedString>, muted: bool) -> AnyElement {
-    let theme = cx.theme();
+    let _ = cx;
     div()
-        .text_xs()
-        .line_height(relative(1.35))
-        .text_color(if muted { theme.muted_foreground } else { theme.foreground })
+        .text_size(px(11.))
+        .line_height(relative(1.4))
+        .text_color(if muted { palette::muted() } else { palette::fg() })
         .child(text.into())
         .into_any_element()
 }
 
 pub(crate) fn legend_row(cx: &Context<StudioPrototype>, swatch: Hsla, label: &'static str) -> AnyElement {
-    let theme = cx.theme();
+    let _ = cx;
     div()
         .flex()
         .items_center()
-        .gap_2()
-        .text_xs()
+        .gap(px(8.))
+        .text_size(px(11.))
+        .line_height(relative(1.4))
         .child(
             div()
                 .w(px(9.))
@@ -123,7 +148,7 @@ pub(crate) fn legend_row(cx: &Context<StudioPrototype>, swatch: Hsla, label: &'s
                 .bg(swatch)
                 .flex_shrink_0(),
         )
-        .child(div().text_color(theme.foreground).child(label))
+        .child(div().text_color(palette::fg()).child(label))
         .into_any_element()
 }
 
@@ -137,10 +162,14 @@ pub(crate) fn probe_button(
     cx: &mut Context<StudioPrototype>,
 ) -> AnyElement {
     div()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(rgb(0x383c46))
+        .px(px(9.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .bg(palette::control())
+        .text_size(px(11.))
+        .line_height(relative(1.4))
+        .text_color(palette::fg())
+        .whitespace_nowrap()
         .cursor_pointer()
         .child(label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -150,6 +179,9 @@ pub(crate) fn probe_button(
                         pose.reset_all();
                         pose.set_axis_rotation(index, axis, degrees);
                     }
+                    // Probe buttons drive the pose directly; keep the face
+                    // controller handles in sync with the reset pose.
+                    this.pose_values = crate::pose::ControllerValues::default();
                 }
             }
             cx.notify();
@@ -170,10 +202,14 @@ pub(crate) fn face_pose_button(
     cx: &mut Context<StudioPrototype>,
 ) -> AnyElement {
     div()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(rgb(0x51392e))
+        .px(px(9.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .bg(palette::face())
+        .text_size(px(11.))
+        .line_height(relative(1.4))
+        .text_color(palette::fg())
+        .whitespace_nowrap()
         .cursor_pointer()
         .child(label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -183,6 +219,9 @@ pub(crate) fn face_pose_button(
                         pose.reset_all();
                         pose.set_axis_rotation(index, axis, degrees);
                     }
+                    // Face pose buttons overwrite face bones directly; reset
+                    // the slider handles so the overlay does not disagree.
+                    this.pose_values = crate::pose::ControllerValues::default();
                 }
             }
             cx.notify();

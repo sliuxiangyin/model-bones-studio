@@ -24,7 +24,6 @@ use std::{
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 
-use crate::config::WIDTH;
 use crate::render::{GpuContext, SurfaceHost};
 
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +34,12 @@ pub(crate) enum NativeViewportEvent {
         shift: bool,
         control: bool,
         alt: bool,
+    },
+    /// WM_RBUTTONDOWN: cancel an active pose modal / clear the controller
+    /// selection (Blender's right-click).
+    RightMouseDown {
+        x: f32,
+        y: f32,
     },
     MouseMove {
         x: f32,
@@ -48,6 +53,7 @@ pub(crate) enum NativeViewportEvent {
         x: f32,
         y: f32,
         delta_y: f32,
+        shift: bool,
     },
     KeyDown {
         key: char,
@@ -58,9 +64,25 @@ pub(crate) enum NativeViewportEvent {
     },
 }
 
+/// How far the column resize handles reach into the viewport panel, in
+/// logical pixels. The child HWND is clipped by this much on both vertical
+/// edges so the GPUI handles above the boundary remain interactive.
+const HANDLE_GUTTER_PX: f32 = 5.0;
+
+/// One logical-pixel rectangle, relative to the viewport panel's top-left,
+/// released by the child HWND so GPUI can paint above the wgpu surface. Used
+/// for the topbar mode menu and the corner view gizmo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct OverlayCutout {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 #[derive(Clone, Copy)]
 struct ViewportRect {
-    /// Parent-client logical pixel position of the image rectangle.
+    /// Parent-client logical pixel position of the viewport panel.
     x: f32,
     y: f32,
     /// DPI scale used to convert child client pixels back to logical pixels.
@@ -82,6 +104,12 @@ pub(crate) struct NativeViewport {
     texture_in_flight: bool,
     pending_size: Option<(u32, u32)>,
     failure: Option<String>,
+    /// Latest child-window pixel size, used to rebuild the clip region.
+    size_px: (u32, u32),
+    /// Logical-pixel holes cut out of the child window so GPUI overlays
+    /// (the topbar mode dropdown, the corner view gizmo, future bars) show
+    /// through above the native child surface.
+    overlay_cutouts: Vec<OverlayCutout>,
 }
 
 impl NativeViewport {
@@ -107,6 +135,8 @@ impl NativeViewport {
             texture_in_flight: false,
             pending_size: None,
             failure: None,
+            size_px: (0, 0),
+            overlay_cutouts: Vec::new(),
         }
     }
 
@@ -120,26 +150,94 @@ impl NativeViewport {
         self.event_rx.try_recv().ok()
     }
 
-    /// Keep the child window glued to the viewport image rectangle and keep
-    /// its swapchain size in sync with the device-pixel size.
+    /// Replace the set of logical-pixel holes cut out of the child window.
     ///
-    /// `image_rect` is `(x0, y0, image_pixels_per_logical_pixel)` in the same
-    /// window-space coordinates used by GPUI picking.
+    /// The child HWND otherwise paints above every GPUI element; clipping
+    /// these rectangles keeps the live viewport intact outside them while
+    /// letting GPUI overlays (mode menu, view gizmo, future bars) paint in
+    /// the holes and receive pointer input there.
+    pub(crate) fn set_overlay_cutouts(&mut self, cutouts: Vec<OverlayCutout>) {
+        if self.overlay_cutouts == cutouts {
+            return;
+        }
+        self.overlay_cutouts = cutouts;
+        self.apply_clip_region();
+    }
+
+    fn apply_clip_region(&mut self) {
+        let Some(hwnd) = self.hwnd else { return };
+        let (width_px, height_px) = self.size_px;
+        if width_px == 0 || height_px == 0 {
+            return;
+        }
+        let dpi = self.rect.map(|rect| rect.dpi).unwrap_or(1.0);
+        // The column resize handles straddle the viewport's left / right
+        // boundary (the band reaches 5px into the viewport). Clip that much
+        // off both vertical edges of the child window so GPUI's handle stays
+        // visible, hoverable and draggable on the viewport side too; the
+        // clipped strip shows the GPUI viewport background behind it.
+        let max_gutter = width_px as i32 / 3;
+        let gutter = ((HANDLE_GUTTER_PX * dpi).round() as i32).clamp(0, max_gutter);
+        unsafe {
+            if self.overlay_cutouts.is_empty() && gutter <= 0 {
+                SetWindowRgn(hwnd, 0, 1);
+                return;
+            }
+            let full = CreateRectRgn(0, 0, width_px as i32, height_px as i32);
+            for cutout in &self.overlay_cutouts {
+                let left = ((cutout.x * dpi).round() as i32).clamp(0, width_px as i32);
+                let top = ((cutout.y * dpi).round() as i32).clamp(0, height_px as i32);
+                let right = (((cutout.x + cutout.width) * dpi).round() as i32)
+                    .clamp(0, width_px as i32);
+                let bottom = (((cutout.y + cutout.height) * dpi).round() as i32)
+                    .clamp(0, height_px as i32);
+                if right <= left || bottom <= top {
+                    continue;
+                }
+                let hole = CreateRectRgn(left, top, right, bottom);
+                CombineRgn(full, full, hole, RGN_DIFF);
+                DeleteObject(hole);
+            }
+            if gutter > 0 {
+                let left = CreateRectRgn(0, 0, gutter, height_px as i32);
+                CombineRgn(full, full, left, RGN_DIFF);
+                DeleteObject(left);
+                let right = CreateRectRgn(
+                    width_px as i32 - gutter,
+                    0,
+                    width_px as i32,
+                    height_px as i32,
+                );
+                CombineRgn(full, full, right, RGN_DIFF);
+                DeleteObject(right);
+            }
+            if SetWindowRgn(hwnd, full, 1) == 0 {
+                DeleteObject(full);
+            }
+        }
+    }
+
+    /// Keep the child HWND glued to the whole viewport panel and keep its
+    /// swapchain size in sync with the device-pixel size.
+    ///
+    /// `panel_rect` is `(x0, y0, width, height)` in window logical pixels. The
+    /// child window now covers the full panel (not a centred square), matching
+    /// the GPUI path where the square framebuffer is stretched to fill it.
     pub(crate) fn sync(
         &mut self,
         window: &Window,
-        image_rect: Option<(f32, f32, f32)>,
+        panel_rect: Option<(f32, f32, f32, f32)>,
     ) -> Result<(), String> {
         if !self.enabled || self.failure.is_some() {
             return Ok(());
         }
-        let (x0, y0, scale) = match image_rect {
+        let (x0, y0, panel_w, panel_h) = match panel_rect {
             Some(rect) => rect,
             None => return Err(self.fail("viewport has no layout rect yet".to_string())),
         };
         let dpi = window.scale_factor().max(0.01);
-        let width_px = ((WIDTH as f32 * scale) * dpi).round().max(1.0) as u32;
-        let height_px = width_px;
+        let width_px = (panel_w * dpi).round().max(1.0) as u32;
+        let height_px = (panel_h * dpi).round().max(1.0) as u32;
         let x = (x0 * dpi).round() as i32;
         let y = (y0 * dpi).round() as i32;
 
@@ -180,6 +278,8 @@ impl NativeViewport {
             }
         }
         self.rect = Some(ViewportRect { x: x0, y: y0, dpi });
+        self.size_px = (width_px, height_px);
+        self.apply_clip_region();
 
         if self.surface.is_some() {
             if self.texture_in_flight {
@@ -352,6 +452,7 @@ const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
 const GWLP_HINSTANCE: i32 = -6;
 const HWND_TOP: isize = 0;
 const SWP_NOACTIVATE: u32 = 0x0010;
+const RGN_DIFF: i32 = 4;
 const VK_SHIFT: i32 = 0x10;
 const VK_CONTROL: i32 = 0x11;
 const VK_MENU: i32 = 0x12;
@@ -379,6 +480,10 @@ unsafe extern "system" {
     fn SetWindowPos(hwnd: isize, insert_after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
     fn SetFocus(hwnd: isize) -> isize;
+    fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> isize;
+    fn CombineRgn(dest: isize, src1: isize, src2: isize, mode: i32) -> i32;
+    fn SetWindowRgn(hwnd: isize, region: isize, redraw: i32) -> i32;
+    fn DeleteObject(object: isize) -> i32;
     fn SetCapture(hwnd: isize) -> isize;
     fn ReleaseCapture() -> i32;
     fn GetKeyState(key: i32) -> i16;
@@ -487,9 +592,15 @@ fn wheel_point(hwnd: isize, lparam: isize) -> (f32, f32) {
 
 fn key_char(vkey: usize) -> Option<char> {
     match vkey {
+        0x1b => Some('\u{1b}'),
+        0x0d => Some('\n'),       // VK_RETURN: confirm modal
+        0x08 => Some('\u{8}'),    // VK_BACK: numeric input backspace
         0x30..=0x39 => char::from_digit((vkey - 0x30) as u32, 10),
         0x41..=0x5a => Some(char::from_u32((vkey - 0x41) as u32 + 'a' as u32)?),
         0x60..=0x69 => char::from_digit((vkey - 0x60) as u32, 10),
+        0x6e => Some('.'),         // VK_DECIMAL (numpad .)
+        0xbe => Some('.'),         // VK_OEM_PERIOD
+        0xbd => Some('-'),         // VK_OEM_MINUS
         _ => None,
     }
 }
@@ -538,18 +649,31 @@ unsafe extern "system" fn child_wnd_proc(
             });
             0
         }
+        0x0204 => {
+            // WM_RBUTTONDOWN: right-click cancel / deselect in pose mode.
+            post_event(NativeViewportEvent::RightMouseDown {
+                x: low_i16(lparam) as f32,
+                y: high_i16(lparam) as f32,
+            });
+            0
+        }
+        0x0205 | 0x007b => {
+            // WM_RBUTTONUP / WM_CONTEXTMENU: swallow so no native context menu
+            // pops over the viewport while right-dragging cancels a modal.
+            0
+        }
         0x020A => {
             // WM_MOUSEWHEEL: lParam is in screen coordinates; wParam's high
             // word is the wheel delta (positive = up = zoom in).
             let (x, y) = wheel_point(hwnd, lparam);
             let delta_y = high_i16(wparam as isize) as f32;
-            post_event(NativeViewportEvent::Wheel { x, y, delta_y });
+            post_event(NativeViewportEvent::Wheel { x, y, delta_y, shift: modifiers(wparam).0 });
             0
         }
         0x0100 | 0x0104 => {
             // WM_KEYDOWN / WM_SYSKEYDOWN
             if let Some(key) = key_char(wparam) {
-                let (shift, control, alt) = modifiers(wparam);
+                let (shift, control, alt) = modifiers(0);
                 post_event(NativeViewportEvent::KeyDown {
                     key,
                     is_held: lparam & (1 << 30) != 0,

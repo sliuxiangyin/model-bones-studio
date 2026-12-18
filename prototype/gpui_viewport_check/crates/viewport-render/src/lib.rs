@@ -13,9 +13,16 @@ pub mod overlay;
 pub mod service;
 
 pub use backend::{GpuContext, MAX_PICK_POINTS, PickAnswer, SurfaceHost};
-pub use camera::{CameraState, compute_view_projection, project_to_screen};
-pub use gizmo::{GIZMO_HIT_RADIUS_PX, view_gizmo_axes, view_gizmo_hit};
-pub use service::{FrameMessage, PickRequest, SharedRig, SharedRigHandle, SurfaceBridge, spawn_renderer};
+pub use camera::{
+    CameraState, compute_view_projection, compute_view_projection_aspect, project_to_screen,
+    project_to_screen_size,
+};
+pub use gizmo::{
+    GIZMO_BOX_REF_PX, GIZMO_HIT_RADIUS_PX, gizmo_panel_center, gizmo_panel_rect, gizmo_panel_scale,
+    view_gizmo_axes, view_gizmo_axis_hit_aspect, view_gizmo_hit, view_gizmo_hit_aspect,
+};
+pub use backend::AnnotationOverlayState;
+pub use service::{FaceSnapMesh, FrameMessage, PickRequest, RenderCommand, SharedRig, SharedRigHandle, SurfaceBridge, spawn_renderer};
 
 // Domain aliases: moved to model-core, re-exported at this crate root so the
 // renderer's original `crate::pose` / `crate::skeleton` / ... paths still work.

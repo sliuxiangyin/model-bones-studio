@@ -28,25 +28,56 @@ struct JointsUniform {
 @group(3) @binding(1) var<storage, read> morph_entries: array<vec4<f32>>;
 
 struct MorphWeights {
-    // One weight per shape, indexed by the `w` component of an entry.
+    // One weight per shape, indexed by the low six bits of the entry id.
     weights: array<vec4<f32>, 16>,
 };
 @group(3) @binding(2) var<uniform> morph: MorphWeights;
 
+// Weight-heat overlay: when `enabled` is 1 the fragment shader tints each
+// vertex by its skin weight for `selected` (whole-skeleton joint index).
+// `selected` equals u32::MAX while the mode is off. The weight is read from
+// the vertex's own four influences -- no extra buffer, no re-upload on a
+// selection change beyond this 8-byte uniform.
+struct WeightHeat {
+    selected: u32,
+    enabled: u32,
+};
+@group(3) @binding(3) var<uniform> weight_heat: WeightHeat;
+
 // Sum of this vertex's active shape deltas. `weight` reads `morph.weights`
 // as a flat 64-slot array (16 x vec4), matching MORPH_WEIGHT_SLOTS.
-fn morph_weight(shape: f32) -> f32 {
-    let slot = u32(shape);
-    return morph.weights[slot / 4u][slot % 4u];
+fn morph_weight(shape: u32) -> f32 {
+    let slot = shape % 64u;
+    let stage = shape / 64u;
+    let w = morph.weights[slot / 4u][slot % 4u];
+    if (stage == 0u) { return w; }
+    return max(0.0, 1.0 - abs(w * 4.0 - f32(stage)));
 }
 
-fn morph_delta(vertex: u32) -> vec3<f32> {
+struct MorphDelta {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    lid: vec3<f32>,
+};
+
+// Keep in sync with MORPH_NORMAL_OFFSET. Both channels share the same stages.
+const NORMAL_OFFSET: u32 = 256u;
+fn morph_delta(vertex: u32, preview: f32) -> MorphDelta {
     let begin = morph_offsets[vertex];
     let end = morph_offsets[vertex + 1u];
-    var delta = vec3<f32>(0.0);
+    var delta: MorphDelta;
     for (var i = begin; i < end; i = i + 1u) {
         let entry = morph_entries[i];
-        delta += entry.xyz * morph_weight(entry.w);
+        let id = u32(entry.w);
+        let change = entry.xyz * morph_weight(id % NORMAL_OFFSET);
+        if (id >= 2u * NORMAL_OFFSET) {
+            let strength = max(change.x, entry.x * preview);
+            if (strength > delta.lid.x) { delta.lid = vec3(strength, entry.yz); }
+        } else if (id >= NORMAL_OFFSET) {
+            delta.normal += change;
+        } else {
+            delta.position += change;
+        }
     }
     return delta;
 }
@@ -76,6 +107,11 @@ struct VertexOutput {
     @location(2) uv: vec2<f32>,
     @location(3) @interpolate(flat) tex_layer: u32,
     @location(4) @interpolate(flat) part_id: u32,
+    // Per-vertex skin weight for the selected bone, smoothed across the
+    // triangle so the heat tint reads as a gradient. Zero for unweighted or
+    // control-bone vertices (control bones are never in the influence list).
+    @location(5) heat_weight: f32,
+    @location(6) lid: vec4<f32>,
 };
 
 // Two render targets: visible colour and a component-id mask (R32Uint).
@@ -99,8 +135,10 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutp
     // Morph targets are authored in the bind pose, so they must be applied to
     // the rest position **before** LBS. Applying them after skinning would
     // rotate each delta along with its bone, transforming it twice.
-    let sha_position = scene_to_sha(input.position) + morph_delta(vertex);
-    let sha_normal = scene_to_sha(input.normal);
+    let preview = select(0.0, -input.color.a - 2.0, input.color.a <= -2.0 && input.color.a >= -3.0);
+    let delta = morph_delta(vertex, preview);
+    let sha_position = scene_to_sha(input.position) + delta.position;
+    let sha_normal = scene_to_sha(input.normal) + delta.normal;
 
     let j0 = joints.matrices[input.joint_indices.x];
     let j1 = joints.matrices[input.joint_indices.y];
@@ -125,11 +163,30 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutp
 
     var output: VertexOutput;
     output.clip_position = camera.view_projection * vec4<f32>(scene_position, 1.0);
-    output.color = input.color;
+    if (input.color.a == -4.0) { output.clip_position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    // The temporary sculpt slice tags editable vertices via a negative alpha.
+    output.color = vec4<f32>(input.color.rgb, select(input.color.a, 1.0, input.color.a < 0.0));
     output.normal = scene_normal;
     output.uv = input.uv;
+    output.lid = vec4(0.0);
+    if (delta.lid.x > 0.0 && input.tex_layer != NO_TEXTURE_LAYER) {
+        let reference = textureSampleLevel(base_color_textures, base_color_sampler, delta.lid.yz, i32(input.tex_layer), 0.0);
+        output.lid = vec4(reference.rgb * delta.lid.x, delta.lid.x);
+    }
     output.tex_layer = input.tex_layer;
     output.part_id = input.part_id;
+    // Look up this vertex's influence for the selected bone. Non-skinned
+    // meshes point every index at root; root is a control bone and is never
+    // selected for heat (the UI guards it), so they stay untinted.
+    var heat = 0.0;
+    if (weight_heat.enabled == 1u) {
+        let sel = weight_heat.selected;
+        if (input.joint_indices.x == sel) { heat += w.x; }
+        if (input.joint_indices.y == sel) { heat += w.y; }
+        if (input.joint_indices.z == sel) { heat += w.z; }
+        if (input.joint_indices.w == sel) { heat += w.w; }
+    }
+    output.heat_weight = clamp(heat, 0.0, 1.0);
     return output;
 }
 
@@ -150,14 +207,35 @@ fn shade(input: VertexOutput) -> vec4<f32> {
     var base = input.color.rgb;
     if (input.tex_layer != NO_TEXTURE_LAYER) {
         let sampled = textureSample(base_color_textures, base_color_sampler, input.uv, i32(input.tex_layer));
-        base = input.color.rgb * sampled.rgb;
+        var albedo = sampled.rgb;
+        // Compare against the nearby skin in the same material. Sampling an
+        // interior UV per vertex avoids filtering across unrelated atlas islands.
+        if (input.lid.w > 0.01) {
+            let skin = input.lid.rgb / input.lid.w;
+            let luma = vec3(0.2126, 0.7152, 0.0722);
+            let contrast = dot(skin-albedo, luma) / max(0.001, dot(skin,luma));
+            let seam = smoothstep(0.008,0.08,contrast);
+            albedo = mix(albedo, skin, seam * smoothstep(0.03,0.86,input.lid.w));
+        }
+        base = input.color.rgb * albedo;
     }
     // Simple hemispheric shading keeps the preview readable.
     let light = normalize(vec3<f32>(0.35, 0.8, 0.45));
     let lambert = clamp(dot(normalize(input.normal), light), 0.0, 1.0);
     let ambient = 0.55;
     let shade = ambient + (1.0 - ambient) * lambert;
-    return vec4<f32>(linear_to_srgb(base * shade), input.color.a);
+    var output_color = linear_to_srgb(base * shade);
+    // Weight heat: single-hue depth ramp (cyan -> deep blue), composited in
+    // display space as a data overlay. Zero weight leaves the material intact;
+    // higher weight pushes toward the saturated end of the ramp.
+    if (weight_heat.enabled == 1u && input.heat_weight > 0.0) {
+        let t = clamp(input.heat_weight, 0.0, 1.0);
+        let heat = mix(vec3<f32>(0.35, 0.85, 1.0), vec3<f32>(0.05, 0.20, 0.90), t);
+        output_color = mix(output_color, heat, 0.25 + 0.65 * t);
+    }
+    // Editable surface overlay in display space.
+
+    return vec4<f32>(output_color, input.color.a);
 }
 
 @fragment

@@ -1,9 +1,9 @@
 === SHA Skeleton 1.2 rig (draft), character height 7.013 ===
 [pass] required bones complete & unique — 60 bones present, 60 required (SHA 1.2, 30 of them finger bones from hand landmarks)
 [pass] parent hierarchy matches SHA Skeleton 1.2 — root → pelvis → spine → chest → neck → head plus limbs
-[pass] left/right mirror semantics — 26 pairs; max geometric asymmetry 0.0429 (tolerance 0.1403)
+[pass] left/right mirror semantics — 26 pairs; max geometric asymmetry 0.0383 (tolerance 0.1403)
 [pass] all bones traceable to root — 60/60 bones reach root
-[pass] bone lengths non-zero — min length 0.0396 (threshold 0.000701)
+[pass] bone lengths non-zero — min length 0.0387 (threshold 0.000701)
 [pass] local axes orthonormal & right-handed — max error 4.17e-7, min determinant 1.000000
 [pass] deform/control bone split — 55 deform bones (contract: 55 of 60), 5 control
 [pass] bind pose matches landmarks — landmark-headed bones sit on their candidates（2 个枢轴有意迁移：eye_l 迁移 0.0120 / eye_r 迁移 0.0076）
@@ -46,8 +46,8 @@
        foot_r             0.038   0.088    7.0°      ok       ok
        forearm_l          0.015   0.027    2.8°      ok       ok
        forearm_r          0.022   0.017    2.4°      ok       ok
-       hand_l             0.027   0.233   12.1°      ok       ok
-       hand_r             0.017   0.255   17.0°      ok       ok
+       hand_l             0.027   0.235    7.5°      ok       ok
+       hand_r             0.017   0.253    8.3°      ok       ok
        head               0.050   0.469   27.0°      ok       ok
        jaw                0.280   0.257   20.2°      ok       ok
        neck               0.385   0.050   28.3°      ok       ok
@@ -63,5 +63,27 @@
        toe_r              0.088   0.228   42.7°      ok       ok
        upper_arm_l        0.028   0.015    0.8°      ok       ok
        upper_arm_r        0.010   0.022    1.5°      ok       ok
-       totals: head mean 0.128 max 0.527 (chest); tail mean 0.142 max 0.527 (spine_02); axis mean 13.3° max 47.5° (clavicle_r)
+       totals: head mean 0.128 max 0.527 (chest); tail mean 0.142 max 0.527 (spine_02); axis mean 12.8° max 47.5° (clavicle_r)
 === note: draft rig from unconfirmed landmark candidates; not a validated bind ===
+=== P2-7 hand bones (SHA 1.2) ===
+hand landmarks: hand sidecar D:\code\model-bones-studio\assets/characters\nren-12_preview_hand_joints.json loaded
+source: mediapipe-sidecar · 2 hands · 30 finger bones · nren-12_preview_hand_joints.json
+  left  15 bones · wrist (+1.7665,+0.1102,+5.0817) · dorsal normal (+0.096,+0.063,+0.993) · thumb tip -0.1005 along it (palm side)
+  right 15 bones · wrist (-1.7543,+0.1281,+5.1052) · dorsal normal (-0.077,+0.061,+0.995) · thumb tip -0.1002 along it (palm side)
+finger weight partition: rebuilt 1687 vertices (left) + 1469 (right)
+=== P2-0 PENDING parts (unconfirmed → keeps its existing binding) [pass] ===
+  右-鞋                  #0  shoe         conf=0.60 accepted  名称先验 shoe 未被几何证实，待人工确认
+  左-鞋子                 #0  shoe         conf=0.60 accepted  名称先验 shoe 未被几何证实，待人工确认
+  衣服-主                 #0  cloth        conf=0.60 accepted  名称先验 cloth 未被几何证实，待人工确认
+  衣服-右边袖口              #0  cloth        conf=0.60 accepted  名称先验 cloth 未被几何证实，待人工确认
+  衣服-左边袖口              #0  cloth        conf=0.60 accepted  名称先验 cloth 未被几何证实，待人工确认
+  5 pending · 5 accepted · 0 blocking
+  consequence: a pending part keeps its existing binding (root for these parts), so it
+  will not follow the limbs and will interpenetrate once the character animates.
+=== C3 eye bone pivots (landmark estimate → eyeball centre) ===
+  eye_l    estimate(+0.1715,-0.2700,+5.9625) → centre(+0.1598,-0.2686,+5.9600)  moved 0.0120
+  eye_r    estimate(-0.1495,-0.2700,+5.9625) → centre(-0.1567,-0.2701,+5.9601)  moved 0.0076
+
+=== P2-2 D1 lid band reach audit ===
+  lid_upper_r  shell  21720 verts | upper 626 verts, rim dist ≤ 0.0641 | lower 510 verts, rim dist ≤ 0.1035 | ok: covered, confined to the socket
+  lid_upper_l  shell  21720 verts | upper 665 verts, rim dist ≤ 0.0641 | lower 460 verts, rim dist ≤ 0.1029 | ok: covered, confined to the socket

@@ -23,16 +23,15 @@ impl GpuRenderer {
             "{}_faceit_morphs.json",
             model_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
         ));
-        let morph_runtime = match crate::loader::head_shell_morph_map(&loaded) {
-            Some((gpu_base, raw_to_welded)) => MorphRuntime::load_for(
-                &morph_sidecar,
-                &raw_to_welded,
-                gpu_base,
-                loaded.vertices.len(),
-            )
-            .with_context(|| format!("failed to build morph runtime from {}", morph_sidecar.display()))?,
-            None => None,
-        };
+        let sculpt = sculpt::StudioSculpt::load(&loaded, &morph_sidecar)?;
+        let morph_runtime = sculpt.as_ref().filter(|_| morph_sidecar.exists()).map(|s| s.runtime()).transpose()?;
+        let sculpt = sculpt.map(|s| Arc::new(std::sync::Mutex::new(s)));
+        let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
+            Arc::new(crate::service::FaceSnapMesh {
+                positions: shell.mesh.positions.iter().map(|p| Vec3::new(p.x, p.z, -p.y)).collect(),
+                triangles: shell.mesh.triangles.clone(),
+            })
+        });
         let morph_state = MorphState::with_shape_count(
             morph_runtime.as_ref().map_or(0, |runtime| runtime.names.len()),
         );
@@ -52,15 +51,7 @@ impl GpuRenderer {
             .enumerate()
             .map(|(index, bone)| (bone.name.as_str(), index))
             .collect();
-        let landmark_anchors: Vec<usize> = landmarks
-            .iter()
-            .map(|landmark| {
-                bone_index_by_name
-                    .get(landmark_anchor_bone(landmark.id))
-                    .copied()
-                    .unwrap_or(0)
-            })
-            .collect();
+        let _ = &bone_index_by_name;
         let instance = wgpu::Instance::default();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -264,7 +255,7 @@ impl GpuRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -274,7 +265,7 @@ impl GpuRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -337,6 +328,15 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // Weight-heat overlay: one 8-byte uniform (selected joint + enable).
+        // Created before the morph group so it can share group(3) binding 3 and
+        // stay within downlevel_defaults()'s max_bind_groups of 4.
+        let weight_heat_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-weight-heat"),
+            size: std::mem::size_of::<WeightHeatUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-morph-layout"),
             entries: &[
@@ -358,6 +358,16 @@ impl GpuRenderer {
                     ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                     count: None,
                 },
+                // Weight-heat overlay shares this group to stay within the
+                // downlevel_defaults() max_bind_groups of 4. The vertex stage
+                // computes the per-vertex heat weight; the fragment stage
+                // reads `enabled` when compositing the tint.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
             ],
         });
         let morph_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -367,6 +377,7 @@ impl GpuRenderer {
                 wgpu::BindGroupEntry { binding: 0, resource: morph_offsets_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: morph_entries_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: morph_weights_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: weight_heat_buffer.as_entire_binding() },
             ],
         });
 
@@ -682,7 +693,11 @@ impl GpuRenderer {
         });
 
         // GPU skeleton/landmark overlay: instanced quads with depth sampling.
-        let overlay_params = OverlayParams { viewport: [width as f32, height as f32, 0.0, 0.0] };
+        // Headless snapshots render their own aspect; the interactive renderer
+        // starts square and is retuned by `set_viewport_aspect` on window resize.
+        let overlay_params = OverlayParams {
+            viewport: [width as f32, height as f32, width as f32 / height as f32, 0.0],
+        };
         let overlay_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-overlay-params"),
             size: std::mem::size_of::<OverlayParams>() as u64,
@@ -729,13 +744,12 @@ impl GpuRenderer {
         }
         let radius_scale = width as f32 / WIDTH as f32;
         let line_radius = 3.0 * radius_scale;
-        let dot_radius = 12.0 * radius_scale;
         anyhow::ensure!(
             skeleton.bones.len() <= JOINT_COUNT,
             "skeleton has {} bones but the joint palette holds {JOINT_COUNT}",
             skeleton.bones.len()
         );
-        let mut overlay_sources: Vec<OverlaySource> = Vec::with_capacity(skeleton.bones.len() * 2 + landmarks.len());
+        let mut overlay_sources: Vec<OverlaySource> = Vec::with_capacity(skeleton.bones.len() * 2);
         for (index, bone) in skeleton.bones.iter().enumerate() {
             let (color, dim) = bone_overlay_colors(bone, false);
             let (selected_color, selected_dim) = bone_overlay_colors(bone, true);
@@ -752,16 +766,9 @@ impl GpuRenderer {
                 meta: [index as f32, 1.0, line_radius * 1.4, 1.0],
             });
         }
-        for (index, landmark) in landmarks.iter().enumerate() {
-            let color = landmark_overlay_color(&landmark.id);
-            let dim = occluded_color(color);
-            let position = [landmark.position.x, landmark.position.y, landmark.position.z, 0.0];
-            overlay_sources.push(OverlaySource {
-                p0: position, p1: position, color: rgba(color), dim: rgba(dim),
-                selected_color: rgba(color), selected_dim: rgba(dim),
-                meta: [landmark_anchors[index] as f32, 2.0, dot_radius, 0.0],
-            });
-        }
+        // Body/face annotation markers are no longer baked here: the editable
+        // annotation layer (backend/annotations.rs) owns them so edits can be
+        // re-uploaded without rebuilding the static skeleton overlay.
         anyhow::ensure!(
             overlay_sources.len() <= MAX_OVERLAY_INSTANCES as usize,
             "overlay needs {} instances but the cap is {MAX_OVERLAY_INSTANCES}",
@@ -801,8 +808,24 @@ impl GpuRenderer {
         // changes; the overlay pass draws them after the bone/landmark overlay.
         let gizmo_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-view-gizmo-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64 * crate::gizmo::GIZMO_INSTANCE_COUNT as u64,
+            size: std::mem::size_of::<OverlayInstance>() as u64 * crate::gizmo::GIZMO_INSTANCE_COUNT.max(256) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        // Pose-mode controller overlay: CPU-assembled segments/dots rebuilt only
+        // when pose, camera, aspect or overlay state changes.
+        let controller_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-controller-overlay-instances"),
+            size: std::mem::size_of::<OverlayInstance>() as u64 * controllers::CONTROLLER_INSTANCE_CAPACITY as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Editable body/face annotation overlay: CPU-assembled instances rebuilt
+        // when the annotation working copy, camera or aspect changes.
+        let annotation_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-annotation-overlay-instances"),
+            size: std::mem::size_of::<OverlayInstance>() as u64 * annotations::ANNOTATION_INSTANCE_CAPACITY as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let overlay_source_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1096,19 +1119,28 @@ impl GpuRenderer {
             output, scene, depth, scene_msaa, depth_msaa, part_texture, readback, depth_readback,
             row_bytes,
             pick_pipeline, pick_group, pick_params_buffer, pick_result_buffer, pick_readback,
-            center, radius, landmarks, skeleton, body_mesh, weights, rig_bind,
+            center, radius, face_snap, landmarks, skeleton, body_mesh, weights, rig_bind,
             joints_buffer, joints_group, _texture_array: texture_array, texture_group,
-            morph_runtime, morph_state,
+            morph_runtime, morph_state, morph_layout, sculpt, sculpt_active: false,
             _morph_offsets_buffer: morph_offsets_buffer,
             _morph_entries_buffer: morph_entries_buffer,
             morph_weights_buffer, morph_group,
             cached_morph: None,
+            weight_heat_buffer,
+            cached_weight_heat: None,
             fxaa_pipeline,
             surface_fxaa_rgba_pipeline,
             surface_fxaa_bgra_pipeline,
             active_surface_format: None,
             fxaa_group, outline_pipeline, outline_group, outline_buffer,
-            overlay_pipeline, overlay_params_group, overlay_depth_group, overlay_buffer, gizmo_buffer,
+            overlay_pipeline, overlay_params_buffer, overlay_params_group, overlay_depth_group,
+            overlay_buffer, gizmo_buffer, blink_marks:vec![],
+            controller_buffer, controller_count: 0,
+            pose_overlay: PoseOverlayState::default(),
+            cached_controller_overlay: None,
+            annotation_buffer, annotation_count: 0,
+            annotation_overlay: AnnotationOverlayState::default(),
+            cached_annotation: None,
             _overlay_source_buffer: overlay_source_buffer,
             overlay_compute_pipeline, overlay_compute_group,
             overlay_compute_params_buffer, overlay_compute_params_group,
@@ -1117,10 +1149,13 @@ impl GpuRenderer {
             cached_camera: None,
             cached_selected_bone: None,
             cached_selected_part: None,
+            hidden_bone_mask: [0; 2],
+            cached_hidden_bones: None,
             adapter_name: format!("{} ({:?})", info.name, info.backend),
             instance,
             adapter,
             all_indices: indices, parts, components, width, height,
+            aspect: width as f32 / height as f32,
         })
     }
 

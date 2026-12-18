@@ -9,7 +9,13 @@ use glam::Vec3;
 #[derive(Clone, Debug)]
 pub struct LandmarkCandidate {
     pub id: &'static str,
+    /// Current position (auto proposal, or a manually adjusted value restored
+    /// from the body-landmarks sidecar).
     pub position: Vec3,
+    /// Untouched auto-annotation baseline used by "restore auto value".
+    pub auto_position: Vec3,
+    /// True once a user edited this marker and saved it back.
+    pub edited: bool,
     pub confidence: f32,
     pub confirmed: bool,
 }
@@ -41,9 +47,12 @@ pub fn propose_t_pose_landmarks(body_points: &[Vec3]) -> Vec<LandmarkCandidate> 
     // landmark: it must not be depth-sampled from a foot slice (which would
     // drag it toward the toes). It sits on the body median depth plane at
     // ground height and is verified separately per the annotation flow doc.
+    let root = Vec3::new(center_x, center_y, min.z + height * 0.015);
     result.push(LandmarkCandidate {
         id: "root",
-        position: Vec3::new(center_x, center_y, min.z + height * 0.015),
+        position: root,
+        auto_position: root,
+        edited: false,
         confidence: 0.45,
         confirmed: false,
     });
@@ -60,9 +69,12 @@ pub fn propose_t_pose_landmarks(body_points: &[Vec3]) -> Vec<LandmarkCandidate> 
             4..=19 => 0.35,
             _ => 0.45,
         };
+        let position = Vec3::new(x, y, z);
         result.push(LandmarkCandidate {
             id,
-            position: Vec3::new(x, y, z),
+            position,
+            auto_position: position,
+            edited: false,
             confidence,
             confirmed: false,
         });
