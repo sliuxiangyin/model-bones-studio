@@ -10,7 +10,7 @@ fn sha(v: Vec3) -> Vec3 {
 use model_core::face::sculpt::eyelid::{Lashes, Rim, Solution};
 #[path = "blink.rs"]
 mod blink;
-pub use blink::Blink;
+pub use blink::{Blink, BlinkSnapshot};
 pub struct StudioSculpt {
     lashes: Vec<Lashes>,
     rims: Vec<Rim>,

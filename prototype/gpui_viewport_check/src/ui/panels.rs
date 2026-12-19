@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme, Icon, Sizable};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, button::Button};
 use gpui_kit::{MouseDownEvent, *};
 
 use crate::{
     app::{AppMode, StudioPrototype},
     config::{BoneName, STATUS_BAR_HEIGHT, TOP_BAR_HEIGHT, VIEWPORT_TOOLBAR_HEIGHT},
+    render::ShadingMode,
     pose::probes,
     ui::{
         palette,
@@ -44,6 +45,23 @@ fn tb_label(label: &'static str) -> AnyElement {
         .text_color(palette::muted())
         .child(label)
         .into_any_element()
+}
+
+/// Light-menu size in logical pixels, shared with the native viewport cutout
+/// so the dropdown paints above the child surface. Its screen position is
+/// derived from the viewport panel rect at render time (see `light_menu_rect`).
+pub(crate) const LIGHT_MENU_W: f32 = 168.0;
+pub(crate) const LIGHT_MENU_H: f32 = 132.0;
+
+/// Window-space position of the light dropdown, anchored just below the
+/// topbar at the right edge of the viewport panel. `image_rect` is
+/// `(panel_x, panel_y, panel_w, panel_h)` in window logical pixels.
+pub(crate) fn light_menu_rect(image_rect: Option<(f32, f32, f32, f32)>) -> (f32, f32) {
+    match image_rect {
+        Some((x, y, w, _h)) if w > 0.0 => (x + w - LIGHT_MENU_W - 8.0, y - 3.0),
+        // No layout yet: park off-screen so nothing flashes in the wrong spot.
+        _ => (-1000.0, -1000.0),
+    }
 }
 
 /// One item in the topbar mode dropdown.
@@ -92,6 +110,10 @@ pub(crate) fn topbar(
     fixed_views: bool,
     native_active: bool,
     menu_open: bool,
+    shading_mode: ShadingMode,
+    light_menu_open: bool,
+    image_rect: Option<(f32, f32, f32, f32)>,
+    model_name: &str,
 ) -> AnyElement {
     let weak = cx.entity().downgrade();
 
@@ -178,6 +200,13 @@ pub(crate) fn topbar(
         )
     });
 
+    let (light_trigger, light_menu) = light_menu_control(
+        cx,
+        shading_mode,
+        light_menu_open,
+        image_rect,
+    );
+
     let pipeline = if native_active {
         "GLB mesh → WGPU → GPU overlay + FXAA → swapchain"
     } else {
@@ -204,6 +233,7 @@ pub(crate) fn topbar(
                 .child(tb_label("场景"))
                 .child(
                     div()
+                        .id("scene-model-select")
                         .flex()
                         .items_center()
                         .gap(px(6.))
@@ -219,11 +249,26 @@ pub(crate) fn topbar(
                         .whitespace_nowrap()
                         .cursor_pointer()
                         .hover(|style| style.bg(palette::hover()))
-                        .child("nren-12 角色 GLB")
+                        .max_w(px(240.))
+                        .truncate()
+                        .child(model_name.to_string())
                         .child(
                             Icon::new(gpui_kit::assets::IconName::ChevronDown)
                                 .with_size(px(10.))
                                 .text_color(palette::muted()),
+                        )
+                        // Opens the in-app GLB picker; the picked file is
+                        // loaded into the running viewport. Clicking the chip
+                        // again closes the picker.
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                                if this.model_picker_open {
+                                    this.close_model_picker(cx);
+                                } else {
+                                    this.open_model_picker(window, cx);
+                                }
+                            }),
                         ),
                 )
                 .child(tb_label("模式"))
@@ -236,6 +281,7 @@ pub(crate) fn topbar(
                 .gap(px(10.))
                 .flex_shrink_0()
                 .child(fixed_toggle(cx, fixed_views))
+                .child(light_trigger)
                 .child(
                     div()
                         .text_size(px(11.))
@@ -246,6 +292,133 @@ pub(crate) fn topbar(
                 ),
         )
         .children(mode_menu)
+        .child(light_menu)
+        .into_any_element()
+}
+
+/// Light-preset dropdown: an icon-only trigger plus its three-option menu.
+/// Returns the trigger (for the topbar cluster) and the deferred menu layer
+/// (so it paints above the native child surface).
+fn light_menu_control(
+    cx: &mut Context<StudioPrototype>,
+    shading_mode: ShadingMode,
+    open: bool,
+    image_rect: Option<(f32, f32, f32, f32)>,
+) -> (AnyElement, AnyElement) {
+    let weak = cx.entity().downgrade();
+    let trigger = div()
+        .id("shading-mode-select")
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(26.))
+        .w(px(28.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(if open { palette::accent() } else { palette::border() })
+        .bg(if open { palette::accent().alpha(0.12) } else { palette::control() })
+        .text_color(palette::fg())
+        .cursor_pointer()
+        .child(
+            Icon::new(gpui_kit::assets::IconName::Sun)
+                .with_size(px(14.))
+                .text_color(palette::fg()),
+        )
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.light_menu_open = !this.light_menu_open;
+            cx.notify();
+        }))
+        .into_any_element();
+
+    let menu = open.then(|| {
+        let w1 = weak.clone();
+        let w2 = weak.clone();
+        let w3 = weak;
+        let (menu_x, menu_y) = light_menu_rect(image_rect);
+        deferred(
+            anchored()
+                .position(point(px(menu_x), px(menu_y)))
+                .child(
+                    div()
+                        .occlude()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .min_w(px(LIGHT_MENU_W))
+                        .p(px(4.))
+                        .rounded(px(8.))
+                        .bg(palette::card())
+                        .border_1()
+                        .border_color(palette::border())
+                        .shadow(vec![BoxShadow::new(px(0.), px(8.), palette::shadow()).blur_radius(px(24.))])
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(light_menu_item(
+                            w1,
+                            "shade-standard",
+                            "标准光照",
+                            shading_mode == ShadingMode::Standard,
+                            ShadingMode::Standard,
+                        ))
+                        .child(light_menu_item(
+                            w2,
+                            "shade-material-preview",
+                            "材质预览",
+                            shading_mode == ShadingMode::MaterialPreview,
+                            ShadingMode::MaterialPreview,
+                        ))
+                        .child(light_menu_item(
+                            w3,
+                            "shade-flat",
+                            "平光 / 无光照",
+                            shading_mode == ShadingMode::Flat,
+                            ShadingMode::Flat,
+                        )),
+                ),
+        )
+        .into_any_element()
+    }).unwrap_or_else(|| div().into_any_element());
+
+    (trigger, menu)
+}
+
+/// One shading-mode row in the light dropdown.
+fn light_menu_item(
+    weak: gpui::WeakEntity<StudioPrototype>,
+    id: &'static str,
+    label: &'static str,
+    active: bool,
+    mode: ShadingMode,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .h(px(28.))
+        .px(px(10.))
+        .rounded(px(5.))
+        .text_size(px(12.))
+        .line_height(relative(1.4))
+        .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+        .text_color(palette::fg())
+        .cursor_pointer()
+        .hover(|style| style.bg(palette::accent().alpha(0.25)))
+        .child(
+            div()
+                .w(px(6.))
+                .h(px(6.))
+                .flex_shrink_0()
+                .rounded_full()
+                .bg(if active { palette::accent() } else { palette::muted() }),
+        )
+        .child(label)
+        .on_click(move |_, _window, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.set_shading_mode(mode);
+                cx.notify();
+            });
+        })
         .into_any_element()
 }
 
@@ -340,7 +513,7 @@ pub(crate) fn scene_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototy
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(palette::fg())
-                .child("nren-12 角色 GLB"),
+                .child(this.model_name.clone()),
         )
         .child(
             div()
@@ -366,6 +539,17 @@ pub(crate) fn scene_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototy
                 .font_weight(FontWeight::BOLD)
                 .text_color(palette::fg())
                 .child("场景"),
+        )
+        // Explicit entry point for the in-app GLB picker. The topbar chip
+        // opens the same panel; this one is plain GPUI, so it always works
+        // even while the native viewport owns the pointer.
+        .child(
+            Button::new("open-other-model")
+                .small()
+                .label("打开其它 GLB…")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_model_picker(window, cx);
+                })),
         )
         .child(div().text_size(px(11.)).text_color(palette::muted()).child("右键眼睛独显，再次右键恢复"))
         .child(
@@ -737,22 +921,43 @@ pub(crate) fn viewport_panel(
                 // component is revealed in the scene collection instead of a
                 // cursor-following name chip.
                 .children(crate::ui::gizmo::view_gizmo_overlay(app))
+                .children(super::annotation_window::drawer(app, cx))
+                // The model picker is drawn inside the viewport, so the
+                // native child window releases the same rectangle.
+                .children(super::model_picker::picker(app, cx))
         ).into_any_element()
 }
 
-pub(crate) fn status_bar(render_status: String, status: String) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .h(px(STATUS_BAR_HEIGHT))
-            .px_3()
-            .bg(palette::menubar())
-            .text_size(px(11.))
-            .line_height(relative(1.4))
-            .text_color(palette::muted())
-            .child(render_status)
-            .child("|")
-            .child(status)
-            .into_any_element()
+pub(crate) fn status_bar(app: &StudioPrototype, render_status: String, status: String) -> AnyElement {
+    let label = app
+        .annotation_overlay
+        .lock()
+        .ok()
+        .and_then(|state| super::annotation_label::selected_label(&state));
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(14.))
+        .h(px(STATUS_BAR_HEIGHT))
+        .px_3()
+        .bg(palette::menubar())
+        .text_size(px(11.))
+        .line_height(relative(1.4))
+        .text_color(palette::muted())
+        .child(render_status)
+        .child("|")
+        .child(div().flex_1().min_w_0().truncate().child(status))
+        // The open/load round reports here: the file name while the render
+        // thread works, then the result of the load.
+        .children((!app.model_note.is_empty()).then(|| {
+            div()
+                .flex_shrink_0()
+                .text_color(palette::accent())
+                .child(app.model_note.clone())
+        }))
+        .children(label.map(|text| {
+            div().flex_shrink_0().text_color(palette::fg()).child(text)
+        }))
+        .into_any_element()
 }

@@ -1,0 +1,17 @@
+# 手部关节
+
+检测失败看 landmarker，点落在表面看 hand_fit，握拳拉伸看 finger。骨段定义转 skeleton。
+
+首查 `crates/model-core/src/loader/hand_fit.rs` 中的 `center_joints`。
+
+| 文件 | 职责 |
+|---|---|
+| `src/hand/mod.rs` | 宿主手部检测与烘焙入口 |
+| `src/hand/landmarker.rs` | MediaPipe 手部动态库加载及 FFI |
+| `src/hand/bake.rs` | 手背离屏检测、深度回投影与关节缓存 |
+| `crates/model-core/src/hand/mod.rs` | 纯数据手部模块入口 |
+| `crates/model-core/src/hand/landmark.rs` | 手部检测点数据类型 |
+| `crates/model-core/src/hand/bones.rs` | 手部关节几何与伴随文件读写 |
+| `crates/model-core/src/loader/hand_fit.rs` | 将表面点移向手指内部 |
+| `crates/model-core/src/loader/hand_tests.rs` | 厚度、邻指接触与居中回归 |
+| `crates/model-core/src/rig/pose/finger.rs` | 握拳、对掌、手指姿态和拉伸诊断 |

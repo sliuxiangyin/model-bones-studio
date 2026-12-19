@@ -2,6 +2,7 @@
 //! welded head shell, face poses and offscreen face shots.
 
 pub mod annotate;
+pub mod annotation_overlay;
 pub mod pose;
 pub mod shot;
 

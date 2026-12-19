@@ -40,7 +40,7 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
     points.extend(face_annotation_points(
         &crate::faceit_landmarks::load_document(&model)?.unwrap(),
     ));
-    assert_eq!(points.len(), 98);
+    assert_eq!(points.len(), 98 + 40);
     drop(loaded);
     let mut gpu = pollster::block_on(GpuRenderer::new_with_size(&model, 768, 768))?;
     println!("{} / {}", gpu.adapter_name, dir.display());
@@ -77,9 +77,22 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
     gpu.set_annotation_overlay(state.clone());
     let marked = frame(&mut gpu, "adjust")?;
     assert!(marked != original);
+    let mut no_fingers = state.clone();
+    no_fingers.points.retain(|p| !is_finger_marker(&p.name));
+    assert_eq!(no_fingers.points.len(), 98);
+    gpu.set_annotation_overlay(no_fingers);
+    assert!(frame(&mut gpu, "without-fingers")? != marked);
     let body = state.find_mut("body:hand_tip_l").unwrap();
     body.position.x += 0.03;
     body.edited = true;
+    gpu.set_annotation_overlay(state.clone());
+    assert!(frame(&mut gpu, "hidden-tip-moved")? == marked);
+    let finger = state.find_mut("body:index_2_r").unwrap();
+    finger.position.z += 0.002;
+    finger.edited = true;
+    let moved_joint = finger.position;
+    gpu.set_annotation_overlay(state.clone());
+    assert!(frame(&mut gpu, "finger-only")? != marked);
     let face = state.find_mut("face:29").unwrap();
     face.position.z += 0.001;
     face.edited = true;
@@ -118,8 +131,13 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
         println!("{}", worker.join().unwrap()?);
         Ok(())
     })?;
+    let reloaded = loader::load_glb(&model)?;
+    assert_eq!(
+        reloaded.hands.unwrap().right.unwrap().points[6],
+        moved_joint
+    );
     assert!(
-        loader::load_glb(&model)?
+        reloaded
             .landmarks
             .iter()
             .any(|p| p.id == "hand_tip_l" && p.edited)

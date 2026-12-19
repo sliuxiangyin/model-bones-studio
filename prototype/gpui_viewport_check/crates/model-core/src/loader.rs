@@ -18,7 +18,7 @@ use crate::face_shell::{LipWindow, MouthSheet, WeldedShell, smoothstep, weld};
 use crate::landmarks::{LandmarkCandidate, propose_t_pose_landmarks};
 use crate::pose::RigBind;
 use crate::skeleton::{DraftSkeleton, generate_draft_skeleton};
-use crate::skinning::{BodyMesh, NearestSegmentSolver, SkinWeights, WeightSolver};
+use crate::skinning::{BodyMesh, JawRegion, NearestSegmentSolver, SkinWeights, WeightSolver};
 
 /// Side length every decoded base-color texture is resized to before being
 /// stacked into the `texture_2d_array`. 2048 with Triangle is the quality/speed
@@ -83,10 +83,13 @@ impl Vertex {
 
 mod weights;
 mod hand_fit;
+mod hand_markers;
 #[cfg(test)]
 mod hand_tests;
+#[cfg(test)]
+mod jaw_tests;
 
-use weights::{apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules, derive_face_bones, face_front_limit, head_shell, head_shell_part, lower_teeth_geometry};
+use weights::{apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules, apply_jaw_region_gate, derive_face_bones, face_front_limit, head_shell, head_shell_part, lower_teeth_geometry};
 
 pub const BODY_NODE_NAME: &str = "3d人物头部模型";
 
@@ -307,6 +310,9 @@ pub fn write_body_annotations(path: &Path, signature: &str, points: &[crate::ann
     let target = path.with_extension("body-landmarks.json");
     let mut data = body_annotation_file_from_points(points);
     data.vertex_signature = signature.to_string();
+    // A hand cache can be missing or stale. Preserve previously edited joints
+    // for that side, without inventing coordinates for the current skeleton.
+    hand_markers::preserve_missing(&target, &mut data)?;
     let bytes = serde_json::to_vec_pretty(&data)?;
     if target.try_exists()? {
         let backup = target.with_extension("json.bak");
@@ -324,17 +330,27 @@ fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [Landmark
     let saved: BodyAnnotation = serde_json::from_slice(&std::fs::read(&target)?)
         .with_context(|| format!("无法解析 {}", target.display()))?;
     anyhow::ensure!(saved.version == 1 && saved.vertex_signature == format!("{signature:016x}"), "身体标注版本或模型签名不符: {}", target.display());
-    anyhow::ensure!(saved.points.len() == landmarks.len(), "身体标注点数不符");
+    // Legacy files contain only the original body points. Never replace a
+    // fresh hand fit with unedited coordinates from an older detection.
+    let mut ids = std::collections::HashSet::new();
+    for point in &saved.points {
+        anyhow::ensure!(ids.insert(&point.id) && (crate::annotation::is_finger_marker(&point.id) || landmarks.iter().any(|lm| lm.id == point.id)),
+            "重复或无法匹配的身体标注: {}", point.id);
+    }
     for current in landmarks {
+        let finger = crate::annotation::is_finger_marker(current.id);
+        if finger && !saved.points.iter().any(|p| p.id == current.id && p.edited) {
+            continue;
+        }
         let p = saved.points.iter().find(|p| p.id == current.id).with_context(|| format!("缺少身体标注 {}", current.id))?;
         let position = Vec3::from_array(p.sha_position);
         anyhow::ensure!(position.is_finite() && (0.0..=1.0).contains(&p.confidence), "无效坐标或置信度: {}", p.id);
         current.position = position;
-        current.auto_position = p
+        current.auto_position = if finger { current.auto_position } else { p
             .auto_position
             .map(Vec3::from_array)
             .filter(|value| value.is_finite())
-            .unwrap_or(position);
+            .unwrap_or(position) };
         current.edited = p.edited;
         current.confidence = p.confidence;
         current.confirmed = p.confirmed;
@@ -344,7 +360,12 @@ fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [Landmark
 
 pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     let gltf = gltf::Gltf::open(path).with_context(|| format!("failed to load GLB {}", path.display()))?;
-    let blob = gltf.blob.as_deref().ok_or_else(|| anyhow!("GLB is missing its binary chunk"))?;
+    let blob = gltf.blob.as_deref().ok_or_else(|| {
+        anyhow!(
+            "{} 是 glTF JSON（.gltf）而不是二进制 .glb：Blender 导出时请把格式选成「glTF Binary (.glb)」，并确保导出的是带三角面的网格对象",
+            path.display()
+        )
+    })?;
     let scene = gltf.document.default_scene().or_else(|| gltf.document.scenes().next()).ok_or_else(|| anyhow!("GLB has no scene"))?;
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -386,7 +407,6 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     anyhow::ensure!(height.is_finite() && height > 1e-5 && !body_triangles.is_empty(), "主体高度无效或缺少三角面");
     let mut landmarks = propose_t_pose_landmarks(&body_points);
     let signature = crate::hand_bones::vertex_signature(&body_points);
-    restore_body_landmarks(path, signature, &mut landmarks)?;
     // P2-7：手部 21 点来自 GLB 旁的 sidecar（`--bake-hands` 烘焙）。缺失/过期
     // 就不加指骨——宁可少 30 根骨，也不拿估算坐标冒充实测关节。
     let (mut hands, hand_note) = crate::hand_bones::load_sidecar(path, signature);
@@ -395,6 +415,7 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
             hand_fit::center_joints(hand, &body_points, &body_triangles);
         }
     }
+    hand_markers::restore(path, signature, &mut landmarks, &mut hands)?;
     let skeleton = Arc::new(
         generate_draft_skeleton(&landmarks, height, hands.as_ref())
             .map_err(anyhow::Error::msg)?,
@@ -454,6 +475,10 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     let mut solved_weights = solver
         .solve(&body_mesh, &skeleton)
         .map_err(anyhow::Error::msg)?;
+    // P1-2 修正：通用求解器把下颌当成一条穿过颅骨的线段——后脑勺、耳后、颈后、
+    // 上胸口都被它抢走（实测头壳 59% 的顶点被下颌主导）。闸门先把下颌的势力
+    // 范围收回到下颌骨自己的地盘，再让面部规则接管口裂分区。
+    apply_jaw_region_gate(&mut solved_weights, &body_mesh, &skeleton, mouth_sheet.as_ref());
     // P2-1: 面部权重规则要在通用求解器之后覆盖——求解器不知道上唇该锁 head。
     apply_face_weight_rules(
         &mut solved_weights,
@@ -825,7 +850,7 @@ fn select_body(scene: &gltf::Scene<'_>) -> Result<usize> {
     let max = candidates.first().ok_or_else(|| anyhow!("场景缺少有高度的三角网格"))?.2;
     let named: Vec<_> = candidates.iter().filter(|(_,name,height)| *height >= 0.7 * max && (*name == BODY_NODE_NAME || ["body", "bodymesh", "human", "身体"].iter().any(|key| name.eq_ignore_ascii_case(key)))).collect();
     if named.len() == 1 { return Ok(named[0].0); }
-    anyhow::ensure!(candidates.get(1).is_none_or(|next| next.2 < 0.85 * max), "主体候选高度接近，请用 --body-node 指定节点编号。候选: {:?}", candidates);
+    anyhow::ensure!(candidates.get(1).is_none_or(|next| next.2 < 0.85 * max), "主体候选高度接近，请用 --body-node 指定节点编号（当前仅命令行支持）。候选: {:?}", candidates);
     Ok(candidates[0].0)
 }
 
@@ -1014,7 +1039,7 @@ mod annotation_sidecar_tests {
             signature
         );
         std::fs::write(glb.with_extension("body-landmarks.json"), legacy).unwrap();
-        let mut landmarks = vec![candidate("root")];
+        let mut landmarks = vec![candidate("root"), candidate("index_2_r")];
         restore_body_landmarks(&glb, signature, &mut landmarks).unwrap();
         assert_eq!(landmarks[0].position, Vec3::new(0.25, 0.5, 0.75));
         assert_eq!(landmarks[0].auto_position, landmarks[0].position);

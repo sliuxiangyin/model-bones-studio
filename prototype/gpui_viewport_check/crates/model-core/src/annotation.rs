@@ -116,7 +116,7 @@ pub struct AnnotationPoint {
     pub set: AnnotationSet,
     /// Stable identity across reloads: `body:<id>` or `face:<index>`.
     pub key: String,
-    /// Index in its own set (body order 0..26, face landmark index 0..71).
+    /// Index in its own set (body order including optional fingers, face landmark index 0..71).
     pub index: usize,
     pub name: String,
     pub side: AnnotationSide,
@@ -169,6 +169,24 @@ fn body_side(id: &str) -> AnnotationSide {
     } else {
         AnnotationSide::Mid
     }
+}
+
+/// MediaPipe order, four joints per digit. The existing wrist is shared.
+pub const FINGER_CHAINS: [[&str; 5]; 10] = [
+    ["wrist_l", "thumb_1_l", "thumb_2_l", "thumb_3_l", "thumb_4_l"],
+    ["wrist_l", "index_1_l", "index_2_l", "index_3_l", "index_4_l"],
+    ["wrist_l", "middle_1_l", "middle_2_l", "middle_3_l", "middle_4_l"],
+    ["wrist_l", "ring_1_l", "ring_2_l", "ring_3_l", "ring_4_l"],
+    ["wrist_l", "pinky_1_l", "pinky_2_l", "pinky_3_l", "pinky_4_l"],
+    ["wrist_r", "thumb_1_r", "thumb_2_r", "thumb_3_r", "thumb_4_r"],
+    ["wrist_r", "index_1_r", "index_2_r", "index_3_r", "index_4_r"],
+    ["wrist_r", "middle_1_r", "middle_2_r", "middle_3_r", "middle_4_r"],
+    ["wrist_r", "ring_1_r", "ring_2_r", "ring_3_r", "ring_4_r"],
+    ["wrist_r", "pinky_1_r", "pinky_2_r", "pinky_3_r", "pinky_4_r"],
+];
+
+pub fn is_finger_marker(id: &str) -> bool {
+    FINGER_CHAINS.iter().any(|chain| chain[1..].contains(&id))
 }
 
 pub fn body_annotation_points(landmarks: &[LandmarkCandidate]) -> Vec<AnnotationPoint> {

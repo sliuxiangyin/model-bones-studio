@@ -32,7 +32,7 @@ GLB 导出启用了 glTF Y-up 转换；目标运行时与最终坐标约定仍�
 
 P1-1 已在此原型上叠加**草稿骨架**：候选点直接生成 SHA Skeleton 1.1 的 30 根骨骼（见下节），视口以 Bresenham 线段绘制骨链，左右蓝/粉、中轴琥珀、`root`/`eye` 控制骨灰色，并复用与候选点相同的深度遮挡规则（被几何挡住的线段画暗色）。检查器面板显示结构检查结果和与 Blender 参考骨架的偏差摘要。
 
-骨名是冻结的下游契约：完整 30 根清单见 [SHA-V1 骨架约定 §5.1](../../SHA-V1-骨架约定.md#51-冻结骨名表下游调用契约)。代码统一走 `src/config.rs` 的 `BoneName` 枚举（`BoneName::ALL` / `DEFORM` / `CONTROL` / `parse()`），新增模块不得再写骨名字面量；改名或增删骨骼必须先升 SHA-Skeleton 版本。
+骨名是冻结的下游契约：完整 30 根清单见 [SHA-V1 骨架约定 §5.1](../../规范/SHA-V1-骨架约定.md#51-冻结骨名表下游调用契约)。代码统一走 `src/config.rs` 的 `BoneName` 枚举（`BoneName::ALL` / `DEFORM` / `CONTROL` / `parse()`），新增模块不得再写骨名字面量；改名或增删骨骼必须先升 SHA-Skeleton 版本。
 
 ### 身体与衣物/头发的点位核对
 
@@ -48,7 +48,7 @@ P1-1 已在此原型上叠加**草稿骨架**：候选点直接生成 SHA Skelet
 2. 主体网格简化自动权重：最近骨段 + 衰减 + 平滑；求解器隔离在接口后，后续可替换为扩散求解。
 3. WGPU 顶点蒙皮与姿态操控：骨骼拾取、拖动旋转、复位；九个探针动作做成预设并加方向断言。
 
-头颈开缝、肘膝折叠等动作问题继续作为 warning，不挡流程；「未确认候选不能生成正式骨架」门槛在标注闭环回归后恢复。重排记录见[TODO 实施计划](../../TODO-实施计划.md)，标注数据约定见[关节候选与人工标注流程](../../P1-关节候选标注流程.md)。
+头颈开缝、肘膝折叠等动作问题继续作为 warning，不挡流程；「未确认候选不能生成正式骨架」门槛在标注闭环回归后恢复。重排记录见[TODO 实施计划](../../TODO-实施计划.md)，标注数据约定见[关节候选与人工标注流程](../../蓝图/P1-关节候选标注流程.md)。
 
 ### P1-3 / P1-4 蒙皮与姿态
 
@@ -68,7 +68,9 @@ cargo run --locked -- --check
 
 ### P1-2 简化自动权重
 
-`src/rig/skinning.rs` 在加载时对主体网格求解权重：每顶点对变形骨段做 inverse-square 距离衰减，再做 2 轮邻接平滑，取前 4 影响归一化。当前有 55 根变形骨（含 P2-6 的 `brow_l/r` 与 30 根指骨）；眉骨求解器权重会被清除，改由头壳眉周衰减带提供。求解器在 `WeightSolver` trait 后，后续可替换为扩散求解而不改调用方。检查器面板显示权重摘要（`SKIN · P1-2` 分区）。`--check` 运行 17 项权重检查（含眉周皮肤跟随）并落盘 `artifacts/p1-2-weights-report.txt`。关节变形质量仍延后处理。
+`src/rig/skinning.rs` 在加载时对主体网格求解权重：每顶点对变形骨段做 inverse-square 距离衰减，再做 2 轮邻接平滑，取前 4 影响归一化。当前有 55 根变形骨（含 P2-6 的 `brow_l/r` 与 30 根指骨）；眉骨求解器权重会被清除，改由头壳眉周衰减带提供。求解器在 `WeightSolver` trait 后，后续可替换为扩散求解而不改调用方。检查器面板显示权重摘要（`SKIN · P1-2` 分区）。`--check` 运行 20 项权重检查（含眉周皮肤跟随与下颌影响域）并落盘 `artifacts/p1-2-weights-report.txt`。关节变形质量仍延后处理。
+
+**下颌影响域闸门（`loader/weights.rs::apply_jaw_region_gate`）：** 通用求解器把每根变形骨当成一条线段，下颌的骨段（髁突 → 下巴）正好穿过颅骨内部，而 `head` 骨从颅底向前上方长、并不覆盖后脑勺——后脑勺的顶点离下颌线段比离 `head` 线段更近，于是整个后脑勺、耳后、颈后、上胸口都被判给 `jaw`（实测头壳 21720 个顶点里 12880 个被下颌主导，占 59%）。闸门用三条几何边界把下颌的势力范围收回到下颌骨自己的地盘：**深度后界** = 髁突平面、**高度下界** = 下巴骨点、**高度上界** = 实测口裂缝线。边界随角色身高缩放，写进 `SkinWeights::jaw_region`，`--check` 用同一组边界复核（`jaw stays inside the mandible region` / `chin follows the jaw`）。实测下颌主导比例由 28.1% 降到 6.0%，张嘴 20° 时后脑勺、颈后、上胸口位移由 0.082 / 0.033 / 0.003 降到 0。
 
 ### P2-7 手指骨骼（SHA 1.2，60 骨）
 
@@ -101,6 +103,8 @@ cargo run --locked -- --stretch --kind point --left
 
 罗盘采用与 WGPU 渲染器完全相同的相机基向量计算，因此屏幕上的轴向与主视口一致。GPUI 把内联 SVG 当作单色 alpha 遮罩渲染，罗盘按颜色拆成多个叠放图层。
 
+形态键生成与眼睑闭合校准的操作步骤见 [操作/形态键生成与眼睑闭合校准.md](操作/形态键生成与眼睑闭合校准.md)。
+
 ## 运行
 
 在本目录运行：
@@ -109,18 +113,15 @@ cargo run --locked -- --stretch --kind point --left
 cargo run --locked
 ```
 
-项目固定 Rust 1.100.0。资源由 `src/runtime.rs` 按 exe 相对路径解析：发布包从 exe 同级的 `runtime/` 与 `assets/` 读取；源码运行时自动向上查找工作区，不需要 `CARGO_MANIFEST_DIR`。
+项目固定 Rust 1.100.0。资源由 `crates/model-core/src/runtime.rs` 按 exe 相对路径解析：发布包从 exe 同级的 `runtime/` 与 `assets/` 读取；源码运行时自动向上查找工作区，不需要 `CARGO_MANIFEST_DIR`。
 
-### 源码结构（UI 分层）
+### 源码导航
 
-`src/main.rs` 只有模块声明和 `fn main() { cli::run(); }`。按职责拆分：
+首次使用请看 [AI 代码导航使用指南](../../.minimax/skills/project-code-navigator/README.md)，内含新窗口提示词、任务交接示例和 PowerShell 查询命令。
 
-- `src/cli.rs`：所有命令行分支（`--check`、`--face-pose`、`--face-shot`、`--annotate-face`、`--list-parts` 等）与 GUI 启动。新增无头入口改这里。
-- `src/app.rs`：`StudioPrototype` 状态结构、`DragMode`、状态访问、骨骼/组件拾取、相机 orbit/pan/zoom、姿态键位。`src/app/controls.rs`：视口鼠标与滚轮事件处理。
-- `src/ui/compass.rs`：视角罗盘几何、SVG 图层与点击热区；`src/ui/widgets.rs`：语义色报告行、卡片、按钮等通用元素；`src/ui/panels.rs`：顶栏/左面板/视窗/状态栏；`src/ui/inspector.rs`：场景集合显隐与检查器卡片；`src/ui/shell.rs`：`Render` 实现（装配各面板）。
-- 依赖方向：`ui` → `app`（事件方法 + 状态字段）→ 领域模块（pose/skeleton/skinning/loader）→ `config`；`cli` 只调领域模块与 `app::StudioPrototype::new`。`main.rs` 不再写业务逻辑。
+从 [AI 工作入口](AGENTS.md) 或 [按功能查文件](.ai/ROUTER.md) 开始。主窗口状态在 [app](.ai/modules/app.md)，具体事件按功能拆分到多个 impl，界面装配与控件见 [ui](.ai/modules/ui.md)。跨库别名和着色器选择见 [架构边界](.ai/ARCHITECTURE.md)。
 
-**impl 收敛约定（强制）**：`impl StudioPrototype`（inherent impl）只允许出现在 `src/app.rs` 和 `src/app/controls.rs`。判定标准：函数体含 `self.` 的才写成方法；不含的必须是模块级自由函数（`Context<Self>` 写作 `Context<StudioPrototype>`）。`src/ui/` 下只有 `shell.rs` 的 `impl Render`（trait impl，装配视图），其余全部是自由函数。`scene_collection_card` 需要读共享状态，因此显式接收 `&StudioPrototype` 参数，而不是挂成方法。状态字段为 `pub(crate)`，仅供二进制内部的 UI 模块读取。
+首次使用与缓存检查见 [索引和验证](.ai/VALIDATION.md)。继续未完成的任务见 [交接说明](.ai/HANDOFF.md)。
 
 ## 随 exe 分发
 

@@ -1,4 +1,44 @@
 use super::*;
+/// Editable inputs only: solved meshes are regenerated, not stored in history.
+#[derive(Clone, PartialEq)]
+pub struct BlinkSnapshot {
+    anchors: [usize; 4],
+    bend: Vec<f32>,
+    ratio: i32,
+    step: usize,
+    both: bool,
+    custom: bool,
+}
+
+impl Blink {
+    pub fn snapshot(&self) -> BlinkSnapshot {
+        BlinkSnapshot {
+            anchors: self.rim.anchors,
+            bend: self.bend.clone(),
+            ratio: self.ratio,
+            step: self.step,
+            both: self.both,
+            custom: self.custom,
+        }
+    }
+}
+
+impl StudioSculpt {
+    pub fn restore_blink(&mut self, snapshot: &BlinkSnapshot) {
+        let Some(b) = &mut self.blink else { return };
+        b.rim.anchors = snapshot.anchors;
+        b.bend.clone_from(&snapshot.bend);
+        b.count = b.bend.len();
+        b.selected = b.selected.min(b.count - 1);
+        b.ratio = snapshot.ratio;
+        b.step = snapshot.step;
+        b.both = snapshot.both;
+        b.custom = snapshot.custom;
+        b.results.clear();
+        self.blink_action("重新计算");
+    }
+}
+
 pub struct Blink {
     custom: bool,
     other: Option<Rim>,

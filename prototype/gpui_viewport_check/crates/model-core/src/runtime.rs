@@ -45,21 +45,44 @@ fn searched_list(roots: &[PathBuf], relative: &str) -> String {
         .join(", ")
 }
 
-static SELECTED_MODEL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+/// Currently selected model file. `None` means the bundled default is
+/// still in use, so a fresh process always starts on the checked-in model.
+///
+/// The lock is a `RwLock` instead of a `OnceLock` because the viewport can
+/// open another GLB at runtime: every later `model_path()` call (annotation
+/// sidecars, morph sidecars, bake targets) then follows the new file.
+static SELECTED_MODEL: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
 pub static BODY_NODE_INDEX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
+/// Point the runtime at `path`. Replaces an earlier selection.
 pub fn select_model(path: &Path) -> Result<()> {
-    let path = path.canonicalize()?;
-    anyhow::ensure!(path.is_file(), "模型路径必须是文件");
-    SELECTED_MODEL.set(path).map_err(|_| anyhow::anyhow!("模型已选择"))
+    set_model_path(path).map(|_| ())
 }
 
+/// Switch the current model and return the canonical path that was stored.
+///
+/// The path is resolved once here, so later lookups never fail on a
+/// half-typed or relative path.
+pub fn set_model_path(path: &Path) -> Result<PathBuf> {
+    let path = path.canonicalize()?;
+    anyhow::ensure!(path.is_file(), "模型路径必须是文件");
+    let mut guard = SELECTED_MODEL
+        .write()
+        .map_err(|_| anyhow::anyhow!("模型路径锁已失效"))?;
+    *guard = Some(path.clone());
+    Ok(path)
+}
+
+/// The model the tools currently work on: the selected file when the user
+/// opened one, otherwise the bundled default.
 pub fn model_path() -> Result<PathBuf> {
-    match SELECTED_MODEL.get() {
-        Some(path) => Ok(path.clone()),
-        None => resource("assets/characters/nren-12_preview.glb"),
+    if let Ok(guard) = SELECTED_MODEL.read()
+        && let Some(path) = guard.as_ref()
+    {
+        return Ok(path.clone());
     }
+    resource("assets/characters/nren-12_preview.glb")
 }
 
 /// Resolve a required input file. Returns an error listing every path tried,
@@ -109,4 +132,30 @@ pub fn configure_mediapipe() -> Result<()> {
     // and before the mediapipe crate can load the native library.
     unsafe { std::env::set_var("MEDIAPIPE_LIB", library) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The selected file wins over the bundled default, and the switch is
+    /// visible to every later lookup (annotation and morph sidecars included).
+    #[test]
+    fn model_path_follows_the_selected_file() {
+        let previous = SELECTED_MODEL.read().ok().and_then(|guard| guard.clone());
+        let file = std::env::temp_dir().join("model-bones-runtime-probe.glb");
+        std::fs::write(&file, b"glb").unwrap();
+        let stored = set_model_path(&file).expect("a written file must be accepted");
+        assert_eq!(
+            model_path().expect("the selected model must resolve"),
+            stored
+        );
+        assert!(stored.is_absolute(), "the stored path must be canonical");
+        // A directory is not a model.
+        assert!(set_model_path(&std::env::temp_dir()).is_err());
+        if let Ok(mut guard) = SELECTED_MODEL.write() {
+            *guard = previous;
+        }
+        std::fs::remove_file(&file).ok();
+    }
 }

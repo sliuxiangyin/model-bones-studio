@@ -1,4 +1,4 @@
-//! The main view owns all edit state. This non-modal window only observes it.
+//! In-viewport annotation drawer. Layout and native clipping share one rectangle.
 use crate::{
     app::{AppMode, StudioPrototype},
     ui::{
@@ -15,113 +15,128 @@ use gpui_kit::{
     *,
 };
 
-struct AnnotationWindow {
-    owner: WeakEntity<StudioPrototype>,
-}
-
 impl StudioPrototype {
-    pub(crate) fn open_annotations(&mut self, parent: &Window, cx: &mut Context<Self>) {
-        if let Some(handle) = self.annotation_window {
-            let _ = handle.update(cx, |_, window, _| window.activate_window());
-            return;
-        }
-        if self.annotation_adjust_active
-            || self.app_mode != AppMode::Edit
+    pub(crate) fn open_annotations(&mut self, cx: &mut Context<Self>) {
+        if self.app_mode != AppMode::Edit
             || self.sculpt_camera.is_some()
             || self.bake_confirm
             || self.bake_rx.is_some()
         {
             return;
         }
-        let bounds = parent.bounds();
-        let width = px(322.);
-        let height = (bounds.size.height - px(96.)).clamp(px(410.), px(670.));
-        let origin = point(
-            bounds.origin.x + bounds.size.width - width - px(16.),
-            bounds.origin.y + px(48.),
-        );
-        let options = WindowOptions {
-            kind: WindowKind::Floating,
-            window_bounds: Some(WindowBounds::Windowed(Bounds {
-                origin,
-                size: size(width, height),
-            })),
-            window_min_size: Some(size(px(285.), px(330.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some("模型标注调整".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let owner = cx.entity();
-        let task = open_window(options, cx, move |window, cx| {
-            let weak = owner.downgrade();
-            window.on_window_should_close(cx, move |_, cx| {
-                weak.update(cx, |studio, cx| {
-                    let close = studio.request_annotation_close();
-                    cx.notify();
-                    close
-                })
-                .unwrap_or(true)
-            });
-            cx.new(|cx| {
-                cx.observe_in(&owner, window, |_, studio, window, cx| {
-                    if studio.read(cx).annotation_adjust_active {
-                        cx.notify();
-                    } else {
-                        window.remove_window();
-                    }
-                })
-                .detach();
-                cx.observe_release_in(&owner, window, |_, _, window, _| window.remove_window())
-                    .detach();
-                AnnotationWindow {
-                    owner: owner.downgrade(),
-                }
-            })
-        });
-        self.begin_adjustment();
+        if self.annotation_adjust_active {
+            self.annotation_expanded = true;
+        } else {
+            self.begin_adjustment();
+        }
         cx.notify();
-        cx.spawn(async move |owner, cx| {
-            let opened = task.await;
-            let _ = owner.update(cx, |studio, cx| {
-                match opened {
-                    Ok((handle, _)) if studio.annotation_adjust_active => {
-                        studio.annotation_window = Some(handle)
-                    }
-                    Ok((handle, _)) => {
-                        let _ = handle.update(cx, |_, w, _| w.remove_window());
-                    }
-                    Err(err) => {
-                        studio.finish_adjustment();
-                        studio.annotation_note = format!("无法打开标注窗口，{err}");
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 }
 
-impl Render for AnnotationWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self
-            .owner
-            .update(cx, |studio, cx| annotation_adjust_panel(studio, cx))
-            .unwrap_or_default();
-        div()
-            .size_full()
-            .bg(palette::panel())
-            .text_color(palette::fg())
-            .text_size(px(13.))
-            .flex()
-            .flex_col()
-            .p_3()
-            .gap_2()
-            .overflow_y_scrollbar()
-            .children(rows)
+pub(super) fn drawer_rect(
+    app: &StudioPrototype,
+) -> Option<crate::app::native_viewport::OverlayCutout> {
+    if !app.annotation_adjust_active || app.app_mode != AppMode::Edit || app.sculpt_camera.is_some()
+    {
+        return None;
     }
+    let (_, _, w, h) = app.image_rect?;
+    if w <= 0. || h <= 0. {
+        return None;
+    }
+    let (_, top, _, size) = crate::render::gizmo_panel_rect(w, h);
+    let y = (top + size + 4.).min((h - 120.).max(0.));
+    let (width, height) = if app.annotation_expanded {
+        (322_f32, 610_f32)
+    } else {
+        (26., 104.)
+    };
+    Some(crate::app::native_viewport::OverlayCutout {
+        x: (w - width).max(0.),
+        y,
+        width: width.min(w),
+        height: height.min(h - y),
+    })
+}
+
+pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Option<AnyElement> {
+    let rect = drawer_rect(app)?;
+    let panel = div()
+        .id("annotation-drawer")
+        .absolute()
+        .right_0()
+        .top(px(rect.y))
+        .w(px(rect.width))
+        .h(px(rect.height))
+        .bg(palette::panel())
+        .text_color(palette::fg())
+        .text_size(px(13.))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_move(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation());
+    if !app.annotation_expanded {
+        return Some(
+            panel
+                .cursor_pointer()
+                .items_center()
+                .justify_center()
+                .line_height(px(16.))
+                .gap_1()
+                .text_color(rgb(0x80baff))
+                .children(["‹", "标", "注", "调", "整"])
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.annotation_expanded = true;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+    }
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .p_2()
+        .child("模型标注调整")
+        .child(
+            Button::new("fold-annotations")
+                .small()
+                .ghost()
+                .label("收起 ›")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.annotation_expanded = false;
+                    cx.notify();
+                })),
+        )
+        .child(
+            Button::new("close-annotations")
+                .small()
+                .ghost()
+                .label("关闭")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.request_annotation_close();
+                    cx.notify();
+                })),
+        );
+    Some(
+        panel
+            .child(header)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .p_3()
+                    .gap_2()
+                    .overflow_y_scrollbar()
+                    .children(annotation_adjust_panel(app, cx)),
+            )
+            .into_any_element(),
+    )
 }
 
 fn annotation_adjust_panel(
@@ -141,7 +156,7 @@ fn annotation_adjust_panel(
     if this.annotation_confirm_close {
         body.push(inspector_note(
             cx,
-            "有未保存的标注，放弃修改并关闭窗口吗？",
+            "有未保存的标注，放弃修改并关闭标注吗？",
             false,
         ));
         body.push(
@@ -171,8 +186,13 @@ fn annotation_adjust_panel(
     body.push(inspector_note(
         cx,
         format!(
-            "已加载：身体 {} 点 · 面部 {} 点",
+            "已加载：身体 {} 点（含手指 {}）· 面部 {} 点",
             state.body_count(),
+            state
+                .points
+                .iter()
+                .filter(|p| crate::annotation::is_finger_marker(&p.name))
+                .count(),
             state.face_count()
         ),
         false,
@@ -261,7 +281,11 @@ fn annotation_adjust_panel(
                 .into_any_element(),
         );
     } else {
-        body.push(inspector_note(cx, "点击视口中的标记以选中并微调", true));
+        body.push(inspector_note(
+            cx,
+            "点击标记微调 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做",
+            true,
+        ));
     }
     body.push(
         Button::new("annot-reset-all")

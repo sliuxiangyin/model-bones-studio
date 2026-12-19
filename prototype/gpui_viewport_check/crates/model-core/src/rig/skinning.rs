@@ -44,8 +44,38 @@ pub struct SkinWeights {
     /// Per body-mesh vertex, up to 4 influences sorted by descending weight;
     /// unused slots carry weight 0.
     pub per_vertex: Vec<[Influence; 4]>,
+    /// 下颌影响域闸门的边界（`None` = 闸门没生效，例如没有下颌骨）。
+    ///
+    /// 检查器靠它复核「下颌没有爬到后脑勺 / 上胸口」，不用再把口裂分区传进
+    /// `check_weights`——闸门的边界随权重一起走，两边不会各说各话。
+    pub jaw_region: Option<JawRegion>,
 }
 
+/// 下颌影响域的边界。全部来自骨架与实测口裂缝线，跟着角色一起缩放。
+///
+/// 通用求解器把每根变形骨当成**一条线段**做最近距离衰减。下颌的骨段是
+/// 髁突（耳前）→ 下巴，这一段穿过颅骨内部；而 `head` 骨从颅底向前上方长，
+/// 根本不覆盖后脑勺——后脑勺的顶点离下颌线段比离 `head` 线段更近，于是
+/// 整个后脑勺、耳后、颈后都被判给 `jaw`（实测头壳 21720 个顶点里 12880 个
+/// 被 `jaw` 主导），上胸口另有 447 个顶点带 0.18–0.20 的下颌权重。
+///
+/// 闸门用三条边界把下颌的势力范围收回来：
+/// * **深度后界** = 髁突平面：髁突之后是颅骨、耳、颈后。
+/// * **高度下界** = 下巴骨点：下巴以下是颈、喉、胸口。
+/// * **高度上界** = 口裂缝线：缝以上是上颌（脸颊、额头、后脑勺）。
+#[derive(Clone, Copy, Debug)]
+pub struct JawRegion {
+    /// 髁突（`jaw` 骨的骨头）。
+    pub condyle: Vec3,
+    /// 下巴（`jaw` 骨的骨尾）。
+    pub chin: Vec3,
+    /// 口裂缝线高度（z）。实测不到唇缘时为 `None`，上界闸门整条跳过。
+    pub mouth_line_z: Option<f32>,
+    /// 三条边界的过渡带宽度。
+    pub band: f32,
+    /// 闸门实际收过权的顶点数。
+    pub gated: usize,
+}
 pub trait WeightSolver {
     fn name(&self) -> &'static str;
     fn solve(&self, mesh: &BodyMesh, skeleton: &DraftSkeleton) -> Result<SkinWeights, String>;
@@ -251,6 +281,7 @@ impl WeightSolver for NearestSegmentSolver {
             solver: self.name().to_string(),
             palette: deform_bones.iter().map(|bone| bone.name.clone()).collect(),
             per_vertex,
+            jaw_region: None,
         })
     }
 }
@@ -837,6 +868,86 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
             ),
             errors: Vec::new(),
         });
+    }
+
+    // 10. P1-2 修正：下颌影响域。下颌骨段（髁突 → 下巴）穿过颅骨内部，通用
+    //     求解器会把后脑勺、耳后、颈后、上胸口一起判给下颌——实测头壳 59% 的
+    //     顶点被下颌主导。闸门按三条几何边界收权，这里用同一组边界复核。
+    if let Some(region) = weights.jaw_region {
+        if let Some(jaw_index) = weights.palette.iter().position(|name| name == BoneName::Jaw.as_str()) {
+            let weight_of = |vertex: usize| -> f32 {
+                weights.per_vertex[vertex]
+                    .iter()
+                    .filter(|influence| influence.bone as usize == jaw_index)
+                    .map(|influence| influence.weight)
+                    .sum()
+            };
+            let mut carriers = 0_usize;
+            let mut behind = 0_usize;
+            let mut below = 0_usize;
+            let mut above = 0_usize;
+            let mut dominant_above = 0_usize;
+            for (vertex, point) in mesh.positions.iter().enumerate() {
+                let weight = weight_of(vertex);
+                if weight <= 1e-6 {
+                    continue;
+                }
+                carriers += 1;
+                // 髁突平面之后是颅骨 / 耳 / 颈后。
+                if point.y > region.condyle.y + region.band {
+                    behind += 1;
+                }
+                // 下巴骨点以下是颈 / 喉 / 胸口。
+                if point.z < region.chin.z - region.band {
+                    below += 1;
+                }
+                // 口裂缝线以上是上颌（脸颊 / 额头 / 后脑勺）。缝线只实测到嘴角，
+                // 横向外推会往上飘约一个过渡带，所以上界留两个过渡带的余量。
+                if let Some(mouth_line) = region.mouth_line_z {
+                    if weight > 0.1 && point.z > mouth_line + 2.0 * region.band {
+                        above += 1;
+                    }
+                    if weights.per_vertex[vertex][0].bone as usize == jaw_index
+                        && point.z > mouth_line + region.band
+                    {
+                        dominant_above += 1;
+                    }
+                }
+            }
+            checks.push(StructureCheck {
+                label: "jaw stays inside the mandible region",
+                passed: behind == 0 && below == 0 && above == 0 && dominant_above == 0,
+                detail: format!(
+                    "{carriers} weighted verts; behind condyle {behind}, below chin {below}, above mouth line {above}, jaw-dominant above mouth line {dominant_above}"
+                ),
+                errors: Vec::new(),
+            });
+
+            // 下巴必须跟下颌：下巴骨点附近的皮肤要带满下颌权重，否则张嘴时下巴不动。
+            let radius = region.condyle.distance(region.chin) * 0.25;
+            let mut chin_verts = 0_usize;
+            let mut chin_following = 0_usize;
+            let mut chin_min = 1.0_f32;
+            for (vertex, point) in mesh.positions.iter().enumerate() {
+                if point.distance(region.chin) > radius {
+                    continue;
+                }
+                chin_verts += 1;
+                let weight = weight_of(vertex);
+                chin_min = chin_min.min(weight);
+                if weight >= 0.8 {
+                    chin_following += 1;
+                }
+            }
+            checks.push(StructureCheck {
+                label: "chin follows the jaw",
+                passed: chin_verts > 0 && chin_following * 100 >= chin_verts * 90,
+                detail: format!(
+                    "{chin_following}/{chin_verts} verts within {radius:.3} of the chin carry jaw ≥ 0.8 (min {chin_min:.3})"
+                ),
+                errors: Vec::new(),
+            });
+        }
     }
 
     StructureReport { checks }

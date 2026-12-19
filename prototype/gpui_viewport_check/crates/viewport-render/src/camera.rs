@@ -14,6 +14,36 @@ pub struct CameraState {
     pub pan_y: f32,
 }
 
+/// Viewport lighting preset selected from the topbar light menu.
+///
+/// The numeric discriminants are the shader's `camera.shading_mode` values:
+/// keep them in sync with `character.wgsl`. `Standard` is the original formula
+/// and the default, so headless checks and artifacts stay byte-identical.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u32)]
+pub enum ShadingMode {
+    #[default]
+    Standard = 0,
+    MaterialPreview = 1,
+    Flat = 2,
+}
+
+impl ShadingMode {
+    /// Shader uniform value (`camera.shading_mode.x`).
+    pub fn as_u32(self) -> u32 {
+        self as u32
+    }
+
+    /// Parse a persisted numeric value; unknown values fall back to `Standard`.
+    pub fn from_u32(value: u32) -> Self {
+        match value {
+            1 => Self::MaterialPreview,
+            2 => Self::Flat,
+            _ => Self::Standard,
+        }
+    }
+}
+
 /// Shared camera math: identical in the renderer and in the UI-side bone
 /// picking so screen-space overlays and hit tests never disagree.
 pub fn compute_view_projection(camera: CameraState, center: Vec3, radius: f32) -> Mat4 {

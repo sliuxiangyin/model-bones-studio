@@ -14,8 +14,8 @@ pub mod service;
 
 pub use backend::{GpuContext, MAX_PICK_POINTS, PickAnswer, SurfaceHost};
 pub use camera::{
-    CameraState, compute_view_projection, compute_view_projection_aspect, project_to_screen,
-    project_to_screen_size,
+    CameraState, ShadingMode, compute_view_projection, compute_view_projection_aspect,
+    project_to_screen, project_to_screen_size,
 };
 pub use gizmo::{
     GIZMO_BOX_REF_PX, GIZMO_HIT_RADIUS_PX, gizmo_panel_center, gizmo_panel_rect, gizmo_panel_scale,

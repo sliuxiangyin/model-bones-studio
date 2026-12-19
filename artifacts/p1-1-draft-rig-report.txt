@@ -35,6 +35,46 @@
        jaw             0.011   -0.270    5.493   0.25
        eye_l           0.172   -0.270    5.963   0.25
        eye_r          -0.150   -0.270    5.963   0.25
+       thumb_1_l       1.827    0.019    5.052   1.00
+       thumb_2_l       1.885   -0.026    5.036   1.00
+       thumb_3_l       1.927   -0.084    4.997   1.00
+       thumb_4_l       1.994   -0.122    4.973   1.00
+       index_1_l       1.981    0.009    5.067   1.00
+       index_2_l       2.081    0.005    5.070   1.00
+       index_3_l       2.143    0.006    5.070   1.00
+       index_4_l       2.188   -0.001    5.068   1.00
+       middle_1_l      1.986    0.078    5.075   1.00
+       middle_2_l      2.099    0.074    5.081   1.00
+       middle_3_l      2.164    0.073    5.080   1.00
+       middle_4_l      2.213    0.066    5.079   1.00
+       ring_1_l        1.979    0.131    5.067   1.00
+       ring_2_l        2.079    0.132    5.070   1.00
+       ring_3_l        2.140    0.131    5.069   1.00
+       ring_4_l        2.184    0.128    5.068   1.00
+       pinky_1_l       1.963    0.178    5.058   1.00
+       pinky_2_l       2.038    0.187    5.058   1.00
+       pinky_3_l       2.082    0.189    5.058   1.00
+       pinky_4_l       2.122    0.185    5.058   1.00
+       thumb_1_r      -1.821    0.036    5.082   1.00
+       thumb_2_r      -1.873   -0.023    5.065   1.00
+       thumb_3_r      -1.909   -0.086    5.025   1.00
+       thumb_4_r      -1.971   -0.120    5.003   1.00
+       index_1_r      -1.968    0.015    5.096   1.00
+       index_2_r      -2.062    0.005    5.100   1.00
+       index_3_r      -2.123    0.004    5.101   1.00
+       index_4_r      -2.165    0.005    5.097   1.00
+       middle_1_r     -1.968    0.078    5.104   1.00
+       middle_2_r     -2.078    0.072    5.112   1.00
+       middle_3_r     -2.141    0.072    5.112   1.00
+       middle_4_r     -2.191    0.067    5.111   1.00
+       ring_1_r       -1.954    0.133    5.096   1.00
+       ring_2_r       -2.057    0.132    5.099   1.00
+       ring_3_r       -2.117    0.132    5.099   1.00
+       ring_4_r       -2.159    0.130    5.098   1.00
+       pinky_1_r      -1.942    0.185    5.087   1.00
+       pinky_2_r      -2.018    0.186    5.088   1.00
+       pinky_3_r      -2.061    0.189    5.089   1.00
+       pinky_4_r      -2.100    0.190    5.087   1.00
 [ref ] Blender v1 comparison — 26/26 bones matched
        bone              head     tail     axis    deform  parent
        chest              0.527   0.385   19.0°      ok       ok
@@ -66,7 +106,7 @@
        totals: head mean 0.128 max 0.527 (chest); tail mean 0.142 max 0.527 (spine_02); axis mean 12.8° max 47.5° (clavicle_r)
 === note: draft rig from unconfirmed landmark candidates; not a validated bind ===
 === P2-7 hand bones (SHA 1.2) ===
-hand landmarks: hand sidecar D:\code\model-bones-studio\assets/characters\nren-12_preview_hand_joints.json loaded
+hand landmarks: hand sidecar \\?\D:\code\model-bones-studio\assets\characters\nren-12_preview_hand_joints.json loaded
 source: mediapipe-sidecar · 2 hands · 30 finger bones · nren-12_preview_hand_joints.json
   left  15 bones · wrist (+1.7665,+0.1102,+5.0817) · dorsal normal (+0.096,+0.063,+0.993) · thumb tip -0.1005 along it (palm side)
   right 15 bones · wrist (-1.7543,+0.1281,+5.1052) · dorsal normal (-0.077,+0.061,+0.995) · thumb tip -0.1002 along it (palm side)

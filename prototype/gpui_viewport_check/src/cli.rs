@@ -4,7 +4,8 @@ use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 use crate::{
     app::StudioPrototype,
-    face, face_annotate, face_bones, face_pose, face_shot, faceit_landmarks, hand_bake,
+    face, face_annotate, face_annotation_overlay, face_bones, face_pose, face_shot,
+    faceit_landmarks, hand_bake,
     hand_landmarker, loader, pipeline, pose, runtime,
     face_shot::FaceShotOptions,
     ui::palette,
@@ -104,6 +105,18 @@ pub(crate) fn run() {
         };
         let _ = runtime::BODY_NODE_INDEX.set(index);
         args.drain(i..=i + 1);
+    }
+    // Structural summary of a GLB/glTF file: what is really inside and
+    // whether the viewport can load it. Answers "why is my export so
+    // small" without loading the model.
+    if let Some(i) = args.iter().position(|s| s == "--glb-info") {
+        let path = args
+            .get(i + 1)
+            .filter(|value| !value.starts_with("--"))
+            .map(PathBuf::from)
+            .unwrap_or_else(selected_model);
+        println!("{}", crate::glb_info::report(&path));
+        return;
     }
     if let Some(i) = args.iter().position(|s| s == "--export-glb") {
         let result = args.get(i + 1).ok_or_else(|| anyhow::anyhow!("--export-glb 需要新文件路径"))
@@ -205,6 +218,61 @@ pub(crate) fn run() {
             }
         }
         print!("{}", face_pose::format_report(&shots));
+        return;
+    }
+    // 标注叠加出图：把当前摆好的 FaceIt 骨网投影叠到人脸上，核对标注几何
+    //（尤其是嘴角那一段是折角还是弧）。默认只框嘴部。
+    if args.iter().any(|arg| arg == "--face-annotation") {
+        let model_path = selected_model();
+        let mut out = output_path("assets/characters/face_probe_out/annotation_overlay.png");
+        let mut size = 1024_u32;
+        let mut whole_head = false;
+        let mut margin = 1.35_f32;
+        let mut rig = false;
+        let mut cursor = args.iter().position(|arg| arg == "--face-annotation").unwrap() + 1;
+        while cursor < args.len() {
+            match args[cursor].as_str() {
+                "--out" => {
+                    if let Some(path) = args.get(cursor + 1) {
+                        out = PathBuf::from(path);
+                    }
+                    cursor += 2;
+                }
+                "--size" => {
+                    if let Some(parsed) = args.get(cursor + 1).and_then(|text| text.parse::<u32>().ok()) {
+                        size = parsed;
+                    }
+                    cursor += 2;
+                }
+                "--whole-head" => {
+                    whole_head = true;
+                    cursor += 1;
+                }
+                "--rig" => {
+                    rig = true;
+                    cursor += 1;
+                }
+                "--margin" => {
+                    if let Some(parsed) = args.get(cursor + 1).and_then(|text| text.parse::<f32>().ok()) {
+                        margin = parsed;
+                    }
+                    cursor += 2;
+                }
+                _ => break,
+            }
+        }
+        let options = face_annotation_overlay::AnnotationOverlayOptions {
+            out_png: out,
+            width: size,
+            height: size,
+            whole_head,
+            margin,
+            rig,
+        };
+        if let Err(error) = face_annotation_overlay::render(&model_path, &options) {
+            eprintln!("face-annotation failed: {error:#}");
+            std::process::exit(1);
+        }
         return;
     }
     // P2-5 S5 验收：形态键走 GPU 顶点阶段，出图 + 语义断言。
@@ -1013,7 +1081,7 @@ pub(crate) fn run() {
     application().with_assets(assets::AllAssets).run(|cx| {
         init(cx);
         // Studio is a dark workspace; `init` defaults to Light. See the frozen
-        // style contract in ../../UI-样式规范-gpui-kit-1.0.md.
+        // style contract in ../../规范/UI-样式规范-gpui-kit-1.0.md.
         Theme::change(ThemeMode::Dark, None, cx);
         // Align the component theme tokens with the studio palette from the
         // topbar design draft, so inputs, sliders and popups inherit the same

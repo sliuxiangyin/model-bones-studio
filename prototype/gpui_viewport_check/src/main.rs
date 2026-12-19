@@ -3,6 +3,7 @@ mod annotation_tests;
 mod app;
 mod cli;
 mod face;
+mod glb_info;
 mod hand;
 mod regen;
 mod ui;
@@ -24,6 +25,7 @@ pub use model_core::runtime;
 // Backward-compatible module aliases: existing `crate::face_annotate::X`,
 // `crate::skeleton::X`, etc. paths keep resolving after the domain regrouping.
 pub use face::annotate as face_annotate;
+pub use face::annotation_overlay as face_annotation_overlay;
 pub use face::pose as face_pose;
 pub use face::shot as face_shot;
 pub use hand::bake as hand_bake;

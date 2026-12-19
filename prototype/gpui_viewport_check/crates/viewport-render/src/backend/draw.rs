@@ -106,9 +106,34 @@ impl GpuRenderer {
     /// frames use `fs_fxaa_surface` (plain RGB) with a pipeline targeted at
     /// the surface format. Call `prepare_surface_format` before rendering
     /// into a swapchain view.
+    /// Render with the original lighting preset. Kept for headless tests and
+    /// snapshots so they stay byte-identical; the GUI uses the `_with_shading`
+    /// variant below.
     pub fn render_interactive(
         &mut self,
         camera: CameraState,
+        pose: &PoseState,
+        selected_bone: Option<usize>,
+        selected_part: Option<u32>,
+        pick: Option<&[(u32, u32)]>,
+        surface_view: Option<&wgpu::TextureView>,
+    ) -> Result<InteractiveFrame> {
+        self.render_interactive_with_shading(
+            camera,
+            ShadingMode::Standard,
+            pose,
+            selected_bone,
+            selected_part,
+            pick,
+            surface_view,
+        )
+    }
+
+    /// Render one interactive frame using the given lighting preset.
+    pub fn render_interactive_with_shading(
+        &mut self,
+        camera: CameraState,
+        shading: ShadingMode,
         pose: &PoseState,
         selected_bone: Option<usize>,
         selected_part: Option<u32>,
@@ -121,15 +146,20 @@ impl GpuRenderer {
         let pose_changed = self.cached_pose.as_ref() != Some(pose)
             || self.cached_morph.as_ref() != Some(&self.morph_state);
         let camera_changed = self.cached_camera != Some(camera);
+        let shading_changed = self.cached_shading != Some(shading);
         let selection_changed = self.cached_selected_bone != Some(selected_bone);
         let view_projection = compute_view_projection_aspect(camera, self.center, self.radius, self.aspect);
         // Pose-mode controller overlay: CPU-built instances, only rebuilt when
         // pose/camera/aspect/overlay state changed.
         self.sync_controller_overlay(pose, camera, view_projection);
         self.sync_annotation_overlay(camera, view_projection);
-        if camera_changed {
-            let uniform = CameraUniform { view_projection: view_projection.to_cols_array_2d() };
+        if camera_changed || shading_changed {
+            let uniform = CameraUniform {
+                view_projection: view_projection.to_cols_array_2d(),
+                shading_mode: [shading.as_u32() as f32, 0.0, 0.0, 0.0],
+            };
             self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+            self.cached_shading = Some(shading);
         }
 
         if pose_changed {

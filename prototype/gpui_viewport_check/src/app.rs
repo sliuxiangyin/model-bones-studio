@@ -1,5 +1,6 @@
 use std::{
     collections::HashSet,
+    path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
@@ -17,7 +18,7 @@ use crate::{
     pose::{compute_joint_matrices, PoseState},
     render::{
         compute_view_projection_aspect, project_to_screen_size, spawn_renderer, CameraState,
-        FrameMessage, PickRequest, SharedRigHandle, SurfaceBridge,
+        FrameMessage, PickRequest, SharedRigHandle, ShadingMode, SurfaceBridge,
     },
 };
 
@@ -25,6 +26,8 @@ pub(crate) mod controls;
 mod pose_controls;
 pub(crate) use pose_controls::PoseView;
 pub(crate) mod annotations;
+mod history;
+pub(crate) mod model_open;
 mod sculpt;
 mod visibility;
 pub(crate) mod native_viewport;
@@ -46,6 +49,35 @@ pub(crate) enum AppMode {
     Edit,
     /// 肢体探针 + 表情探针姿态验收。
     Pose,
+}
+
+/// Persist the viewport lighting preset outside the source checkout so a
+/// packaged binary never writes into the repository. Uses the OS config dir
+/// on Windows and `~/.config` elsewhere, with a temp-dir fallback.
+fn shading_prefs_path() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("LOCALAPPDATA"))
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .or_else(|| Some(std::env::temp_dir()))?;
+    Some(base.join("model-bones-studio").join("shading-mode.txt"))
+}
+
+fn load_shading_mode() -> ShadingMode {
+    shading_prefs_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .map(ShadingMode::from_u32)
+        .unwrap_or(ShadingMode::Standard)
+}
+
+fn save_shading_mode(mode: ShadingMode) {
+    if let Some(path) = shading_prefs_path() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, mode.as_u32().to_string());
+    }
 }
 
 /// Which tab of the merged inspector card is showing. Stored on
@@ -124,6 +156,10 @@ pub(crate) struct StudioPrototype {
     /// Topbar mode dropdown open state (also drives the native-viewport
     /// cutout that lets the menu paint above the child surface).
     pub(crate) mode_menu_open: bool,
+    /// Viewport lighting preset, shared with the render thread. Persisted
+    /// across restarts; the light-menu dropdown open state is separate.
+    pub(crate) shading_mode: Arc<Mutex<ShadingMode>>,
+    pub(crate) light_menu_open: bool,
     pub(crate) frame_rx: mpsc::Receiver<FrameMessage>,
     /// UI → render thread point-pick requests. The component-id mask never
     /// leaves the GPU; only the id under the asked pixel comes back.
@@ -251,7 +287,8 @@ pub(crate) struct StudioPrototype {
     /// True while 「模型标注调整」 is armed: markers become draggable.
     pub(crate) annotation_adjust_active: bool,
     pub(crate) annotation_confirm_close: bool,
-    pub(crate) annotation_window: Option<AnyWindowHandle>,
+    history: history::EditHistory,
+    pub(crate) annotation_expanded: bool,
     /// In-flight marker drag (body plane + wheel depth / face skin snap).
     pub(crate) annotation_drag: Option<annotations::AnnotationDrag>,
     /// Saved baseline of the marker set, for dirty detection and discard.
@@ -262,6 +299,26 @@ pub(crate) struct StudioPrototype {
     pub(crate) annotation_note: String,
     /// UI → render thread commands (body reload after sidecar write).
     pub(crate) render_command_tx: mpsc::Sender<crate::render::RenderCommand>,
+    /// File the user opened in the viewport; `None` means the bundled model.
+    pub(crate) model_path: Option<PathBuf>,
+    /// Name of the model that is loaded, shown in the topbar.
+    pub(crate) model_name: String,
+    /// Result channel of the background "open another model" round.
+    pub(crate) model_open_rx: Option<mpsc::Receiver<model_open::ModelOpenEvent>>,
+    /// Status line of the last open/load round.
+    pub(crate) model_note: String,
+    /// File picker for another model, drawn inside the viewport.
+    pub(crate) model_picker_open: bool,
+    /// Directory the picker lists.
+    pub(crate) model_picker_dir: PathBuf,
+    /// .glb files found in that directory.
+    pub(crate) model_picker_files: Vec<PathBuf>,
+    /// Path field of the picker: a GLB file or the directory to list.
+    pub(crate) model_picker_input: Entity<InputState>,
+    /// Text of the path field.
+    pub(crate) model_picker_query: String,
+    /// Error line of the picker.
+    pub(crate) model_picker_error: String,
     /// Windows child HWND + GUI-owned wgpu surface (stage C). Falls back to
     /// the readback path when disabled or when surface setup fails.
     pub(crate) native_viewport: native_viewport::NativeViewport,
@@ -281,6 +338,7 @@ impl StudioPrototype {
         // at 1280x1280 a full RGBA frame is ~6.5 MB, so an unbounded queue
         // would grow without limit whenever the UI lags behind.
         let (frame_tx, frame_rx) = mpsc::sync_channel(1);
+        let shading_mode = Arc::new(Mutex::new(load_shading_mode()));
         let pick_request = Arc::new(Mutex::new(PickRequest::default()));
         let rig_summary = Arc::new(Mutex::new(Vec::new()));
         let skin_summary = Arc::new(Mutex::new(Vec::new()));
@@ -290,6 +348,19 @@ impl StudioPrototype {
         let selected_part = Arc::new(Mutex::new(None::<u32>));
         let annotation_overlay = Arc::new(Mutex::new(crate::render::AnnotationOverlayState::default()));
         let (render_command_tx, render_command_rx) = mpsc::channel();
+        // The bundled model stays loaded until the user opens another file.
+        let model_path = crate::runtime::model_path().ok();
+        let model_name = model_path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "默认模型".to_string());
+        // The picker starts in the directory of the current model.
+        let model_picker_dir = model_path
+            .as_ref()
+            .and_then(|path| path.parent())
+            .map(|dir| dir.to_path_buf())
+            .unwrap_or_default();
         let shared_rig: SharedRigHandle = SharedRigHandle::new();
         let hidden_parts = Arc::new(Mutex::new(HashSet::new()));
         let hidden_bones = Arc::new(Mutex::new(HashSet::new()));
@@ -318,6 +389,23 @@ impl StudioPrototype {
             }
         })
         .detach();
+        // Path field of the in-app model picker: it takes a GLB file or the
+        // directory to list. Enter applies the text.
+        let model_picker_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("GLB 文件或目录"));
+        cx.subscribe(&model_picker_input, |this, _entity, event: &InputEvent, cx| {
+            match event {
+                InputEvent::Change => {
+                    this.model_picker_query = this.model_picker_input.read(cx).value().to_string();
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => {
+                    this.apply_model_picker_text(cx);
+                }
+                _ => {}
+            }
+        })
+        .detach();
         // Stage C: the GUI thread owns the HWND/Surface; the renderer thread
         // receives swapchain textures over a bounded channel. Dropping the
         // sender on failure disconnects that channel and resumes readback.
@@ -335,6 +423,7 @@ impl StudioPrototype {
         cx.observe(&panels_state, |_, _, cx| cx.notify()).detach();
         spawn_renderer(
             camera.clone(),
+            shading_mode.clone(),
             viewport_aspect.clone(),
             frame_tx,
             pick_request.clone(),
@@ -365,6 +454,9 @@ impl StudioPrototype {
                 .update(cx, |view, cx| {
                     let mut changed = view.poll_bake();
                     if view.poll_annotation_job() {
+                        changed = true;
+                    }
+                    if view.poll_model_open() {
                         changed = true;
                     }
                     if let Some(view_kind) = view.pose_preview_pending {
@@ -404,6 +496,10 @@ impl StudioPrototype {
                             }
                             Event::KeyDown { key, is_held, shift, control, alt } => {
                                 let key_text = crate::app::pose_controls::normalize_pose_key(&key.to_string());
+                                if view.history_key(&key_text, control, shift, alt, is_held) {
+                                    cx.notify();
+                                    continue;
+                                }
                                 if view.sculpt_camera.is_some() {
                                     view.sculpt_key(&key_text, control, is_held);
                                     cx.notify();
@@ -511,9 +607,7 @@ impl StudioPrototype {
             owner.update(cx, |studio, cx| {
                 if !studio.annotation_adjust_active { return true; }
                 let close = studio.request_annotation_close();
-                if !close && let Some(handle) = studio.annotation_window {
-                    let _ = handle.update(cx, |_, window, _| window.activate_window());
-                }
+
                 cx.notify();
                 close
             }).unwrap_or(true)
@@ -527,6 +621,8 @@ impl StudioPrototype {
             fixed_views: false,
             app_mode: AppMode::Edit,
             mode_menu_open: false,
+            shading_mode,
+            light_menu_open: false,
             frame_rx,
             pick_request,
             frame: None,
@@ -579,12 +675,23 @@ impl StudioPrototype {
             annotation_overlay,
             annotation_adjust_active: false,
             annotation_confirm_close: false,
-            annotation_window: None,
+            history: Default::default(),
+            annotation_expanded: false,
             annotation_drag: None,
             annotation_saved: None,
             annotation_job_rx: None,
             annotation_note: String::new(),
             render_command_tx,
+            model_path,
+            model_name,
+            model_open_rx: None,
+            model_note: String::new(),
+            model_picker_open: false,
+            model_picker_dir,
+            model_picker_files: Vec::new(),
+            model_picker_input,
+            model_picker_query: String::new(),
+            model_picker_error: String::new(),
             native_viewport,
         };
         // Dev-only: STUDIO_UI_PREVIEW=pose / pose-bones / pose-face /
@@ -605,7 +712,10 @@ impl StudioPrototype {
                 });
             } else if lower == "annotation" {
                 // Dev-only preview of the annotation adjustment panel in Edit mode.
-                view.open_annotations(window, cx);
+                view.open_annotations(cx);
+            } else if lower == "model" {
+                // Dev-only preview of the in-app GLB picker.
+                view.open_model_picker(window, cx);
             }
         }
         view
@@ -937,6 +1047,9 @@ impl StudioPrototype {
         }
     }
 
+    const VIEW_MAX_ZOOM: f32 = 15.0;
+    const VIEW_PAN_LIMIT: f32 = 6.0;
+
     pub(crate) fn pan(&mut self, dx: f32, dy: f32) {
         if let Ok(mut camera) = self.camera.lock() {
             // Use the displayed panel width, not the framebuffer width, so the
@@ -944,8 +1057,9 @@ impl StudioPrototype {
             let (_, _, shown_w, shown_h) = self
                 .image_rect
                 .unwrap_or((0.0, 0.0, WIDTH as f32, HEIGHT as f32));
-            camera.pan_x = (camera.pan_x - dx / shown_w.max(1.0) * 0.8284271).clamp(-2.0, 2.0);
-            camera.pan_y = (camera.pan_y + dy / shown_h.max(1.0) * 0.8284271).clamp(-2.0, 2.0);
+            let bound = if self.sculpt_camera.is_some() { 2.0 } else { Self::VIEW_PAN_LIMIT };
+            camera.pan_x = (camera.pan_x - dx / shown_w.max(1.0) * 0.8284271).clamp(-bound, bound);
+            camera.pan_y = (camera.pan_y + dy / shown_h.max(1.0) * 0.8284271).clamp(-bound, bound);
         }
     }
 
@@ -957,8 +1071,10 @@ impl StudioPrototype {
             // Raise the zoom-in ceiling so the face / local detail can be inspected up close.
             let previous = camera.zoom;
             let sculpt = self.sculpt_camera.is_some();
-            let bound = if sculpt { 16.0 } else { 2.0 };
-            camera.zoom = (previous * (1.0 + delta_y * if sculpt {0.001} else {0.004})).clamp(0.45, if sculpt {40.0} else {6.0});
+            let bound = if sculpt { 16.0 } else { Self::VIEW_PAN_LIMIT };
+            let max_zoom = if sculpt { 40.0 } else { Self::VIEW_MAX_ZOOM };
+            let sensitivity = if sculpt { 0.001 } else { 0.004 };
+            camera.zoom = (previous * (1.0 + delta_y * sensitivity)).clamp(0.45, max_zoom);
             let Some((px, py)) = cursor else { return };
             // Camera distance is proportional to 1/zoom, so d/d' = zoom'/zoom.
             let ratio = camera.zoom / previous;
@@ -993,6 +1109,17 @@ impl StudioPrototype {
             }
             self.drag_origin = None;
         }
+    }
+
+    /// Switch the viewport lighting preset and persist the choice so the next
+    /// launch restores it. The render thread picks up the shared value on its
+    /// next frame via its dirty check.
+    pub(crate) fn set_shading_mode(&mut self, mode: ShadingMode) {
+        if let Ok(mut guard) = self.shading_mode.lock() {
+            *guard = mode;
+        }
+        save_shading_mode(mode);
+        self.light_menu_open = false;
     }
 
     pub(crate) fn handle_view_key(&mut self, event: &gpui_kit::KeyDownEvent) {

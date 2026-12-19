@@ -43,6 +43,19 @@ pub(crate) fn viewport_overlay_cutouts(app: &StudioPrototype) -> Vec<OverlayCuto
             height: 82.0,
         });
     }
+    if app.light_menu_open {
+        if let Some((panel_x, panel_y, _, _)) = app.image_rect {
+            let (menu_x, menu_y) = super::panels::light_menu_rect(app.image_rect);
+            cutouts.push(OverlayCutout {
+                // Cutout coords are relative to the native child window (the
+                // viewport panel), while the menu is positioned in window space.
+                x: (menu_x - panel_x - 6.0).max(0.0),
+                y: (menu_y - panel_y - 4.0).max(0.0),
+                width: super::panels::LIGHT_MENU_W + 12.0,
+                height: super::panels::LIGHT_MENU_H + 8.0,
+            });
+        }
+    }
     if app.sculpt_camera.is_none() {
         if let Some((_, _, panel_w, panel_h)) = app.image_rect {
             if panel_w > 0.0 && panel_h > 0.0 {
@@ -51,6 +64,8 @@ pub(crate) fn viewport_overlay_cutouts(app: &StudioPrototype) -> Vec<OverlayCuto
             }
         }
     }
+    cutouts.extend(super::annotation_window::drawer_rect(app));
+    cutouts.extend(super::model_picker::picker_rect(app));
     cutouts
 }
 

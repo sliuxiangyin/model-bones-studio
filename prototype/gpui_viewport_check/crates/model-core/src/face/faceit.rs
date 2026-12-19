@@ -181,7 +181,7 @@ pub const TABLE: [LandmarkSpec; LANDMARK_COUNT] = [
     spec!(21, "nose_tip", Mid, TA, Direct(Mp(4)), "DEF-nose.002"),
     // 22/23 这对在 FaceIt 里是「22 在 x 负挂 R 骨、23 在 x 正挂 L 骨」，与本表
     // 其余点的「奇数索引在 x 负」相反。已按 FaceIt 原始顶点 x 符号 + 摆骨表骨名
-    // 双重核对后对齐（2026-12-16，见 P2-形态键方案.md §5.1.1），下同。
+    // 双重核对后对齐（2026-12-16，见 蓝图/P2-形态键方案.md §5.1.1），下同。
     spec!(22, "cheek_upper", Right, TB, Blend { a: Pair(50, 280), b: Pair(205, 425), t: 0.5, widen: 1.0 }, "DEF-cheek.T.R.001"),
     spec!(23, "cheek_upper", Left, TB, Blend { a: Pair(50, 280), b: Pair(205, 425), t: 0.5, widen: 1.0 }, "DEF-cheek.T.L.001"),
     // jaw_hinge 要落在耳前下颌角。MediaPipe 的下颌环按点序等分并不等于按弧长等分：
@@ -470,6 +470,10 @@ pub fn map(mp: &[Option<Vec3>]) -> FaceItLandmarks {
     for spec in TABLE.iter() {
         resolver.resolve(spec.index);
     }
+    // 唇角收口：收口前的自动值留档（写进 sidecar 的 auto_position），收口后的
+    // 值写进 position——人工标注仍可覆盖 position，原始检测值可回溯。
+    let auto = resolver.results.clone();
+    apply_lip_corner_convergence(&mut resolver.results, &mut resolver.sources, center_x);
     let landmarks = TABLE
         .iter()
         .enumerate()
@@ -480,7 +484,7 @@ pub fn map(mp: &[Option<Vec3>]) -> FaceItLandmarks {
             tier: spec.tier,
             source: resolver.sources[i].clone(),
             position: resolver.results[i],
-            auto_position: resolver.results[i],
+            auto_position: auto[i],
             edited: false,
             note: resolver.notes[i].clone(),
         })
@@ -509,6 +513,76 @@ pub fn map(mp: &[Option<Vec3>]) -> FaceItLandmarks {
         iris_right: mp.get(iris_right as usize).copied().flatten(),
         center_x,
         mp_points,
+    }
+}
+
+/// 唇角收口：嘴角外侧汇合点相对嘴宽的外推比例。
+///
+/// 汇合点原来按「嘴角 → 脸颊轮廓点」混出来，落在脸颊高处：上下唇链在汇合点
+/// 处方向相反，唇线在角点折成尖角（实测两段夹角 13°），张嘴时角点被撕开。
+/// 改成沿下唇缘方向从嘴角外推一小段，轮廓回到模型自己的唇形，角点处两段
+/// 夹角接近原始唇缘的圆角（实测 43°）。长度按嘴宽的比例走，换资产自动跟着
+/// 脸型走。
+const LIP_CORNER_REACH: f32 = 0.08;
+
+/// 唇角收口：把嘴角外侧的汇合点沿下唇缘方向外推一小段。
+///
+/// 只动汇合点（`mouth_side`）：嘴角、下唇中心、上唇角点保持 MediaPipe 的
+/// 原始检测值。算不出（缺深度、嘴宽为 0）就保留原值。
+fn apply_lip_corner_convergence(
+    results: &mut [Option<Vec3>],
+    sources: &mut [String],
+    center_x: f32,
+) {
+    // TABLE 下标：下唇中心、左右嘴角、左右汇合点。
+    const LOWER_CENTER: usize = 6;
+    const CORNER_RIGHT: usize = 7;
+    const CORNER_LEFT: usize = 8;
+    const SIDE_LEFT: usize = 12;
+    const SIDE_RIGHT: usize = 13;
+    for (side, corner) in [(SIDE_LEFT, CORNER_LEFT), (SIDE_RIGHT, CORNER_RIGHT)] {
+        let Some(corner_point) = results[corner] else { continue };
+        let Some(lower) = results[LOWER_CENTER] else { continue };
+        let Some(pushed) = lip_corner_push(corner_point, lower, center_x) else { continue };
+        results[side] = Some(pushed);
+        sources[side] = format!("lip-corner(reach {LIP_CORNER_REACH:.2})");
+    }
+}
+
+/// 唇角收口的计算：汇合点沿下唇缘方向从嘴角外推一小段。
+///
+/// 只依赖嘴角与下唇中心两点，所以对已经收口过的值再算一次结果不变（幂等）——
+/// 旧 sidecar 直接读也能拿到同一个几何。
+fn lip_corner_push(corner: Vec3, lower: Vec3, center_x: f32) -> Option<Vec3> {
+    let direction = corner - lower;
+    let length = direction.length();
+    let width = (corner.x - center_x).abs();
+    if length <= 1e-6 || width <= 1e-6 {
+        return None;
+    }
+    Some(corner + direction * (LIP_CORNER_REACH * width / length))
+}
+
+/// 唇角收口（读档路径）：未人工改过的汇合点按规则重算。
+///
+/// 旧 sidecar 存的是收口前的脸颊混合点，这里重算成收口后的值；人工改过的
+/// 点（`edited`）保持原样。
+fn apply_lip_corner_convergence_to_landmarks(landmarks: &mut [MappedLandmark], center_x: f32) {
+    const LOWER_CENTER: usize = 6;
+    const CORNER_RIGHT: usize = 7;
+    const CORNER_LEFT: usize = 8;
+    const SIDE_LEFT: usize = 12;
+    const SIDE_RIGHT: usize = 13;
+    for (side, corner) in [(SIDE_LEFT, CORNER_LEFT), (SIDE_RIGHT, CORNER_RIGHT)] {
+        let Some(corner_point) = landmarks.get(corner).and_then(|lm| lm.position) else { continue };
+        let Some(lower) = landmarks.get(LOWER_CENTER).and_then(|lm| lm.position) else { continue };
+        let Some(pushed) = lip_corner_push(corner_point, lower, center_x) else { continue };
+        let Some(entry) = landmarks.get_mut(side) else { continue };
+        if entry.edited {
+            continue;
+        }
+        entry.position = Some(pushed);
+        entry.source = format!("lip-corner(reach {LIP_CORNER_REACH:.2})");
     }
 }
 
@@ -700,7 +774,7 @@ pub fn load_document(glb: &Path) -> Result<Option<FaceItLandmarks>> {
     let Some(file) = read_sidecar(glb)? else {
         return Ok(None);
     };
-    let landmarks = TABLE
+    let mut landmarks: Vec<MappedLandmark> = TABLE
         .iter()
         .map(|spec| {
             let saved = file.landmarks.iter().find(|lm| lm.index == spec.index);
@@ -726,6 +800,9 @@ pub fn load_document(glb: &Path) -> Result<Option<FaceItLandmarks>> {
             }
         })
         .collect();
+    // 未人工改过的汇合点按唇角收口规则重算：旧 sidecar 存的是收口前的脸颊
+    // 混合点，收口规则幂等（只依赖嘴角与下唇中心），重算结果与新写入的一致。
+    apply_lip_corner_convergence_to_landmarks(&mut landmarks, file.center_x);
     let finite = |value: Option<[f32; 3]>| value.map(Vec3::from_array).filter(|p| p.is_finite());
     Ok(Some(FaceItLandmarks {
         landmarks,
@@ -853,7 +930,7 @@ mod tests {
     /// 依据 `assets/faceit/faceit_landmarks_dump.json`（直读 `FaceitLandmarks.blend`
     /// 导出的 `facial_landmarks_asymmetric` 72 顶点）。曾有 9 对（22/23、43/44、
     /// 51/52、53/54、55/56、61/62、66/67、68/69、70/71）写反，导致眉/额/上睑/上颊
-    /// 左右对调，见 `P2-形态键方案.md` §5.1.1。
+    /// 左右对调，见 `蓝图/P2-形态键方案.md` §5.1.1。
     #[test]
     fn table_sides_match_faceit_vertex_x() {
         #[derive(Deserialize)]
@@ -888,8 +965,35 @@ mod tests {
         assert!(wrong.is_empty(), "TABLE 侧别与 FaceIt 顶点不一致：\n{}", wrong.join("\n"));
     }
 
+    /// 唇角收口：汇合点必须贴到嘴角附近，不能留在脸颊高处。
+    ///
+    /// 回归用：收口前汇合点按「嘴角 → 脸颊轮廓点」混出来，落在脸颊上
+    ///（比嘴角外 0.11、高 0.13），上下唇链在汇合点处方向相反，唇线在角点
+    /// 折成 13° 的尖角；收口后应沿下唇缘方向贴到嘴角，轮廓回到模型自己的唇形。
+    #[test]
+    fn lip_corner_convergence_pulls_the_convergence_to_the_corner() {
+        let mut results: Vec<Option<Vec3>> = vec![None; LANDMARK_COUNT];
+        let mut sources: Vec<String> = vec![String::new(); LANDMARK_COUNT];
+        // 下唇中心在原点；左侧嘴角 (0.09, 0, 0.05)；汇合点原本落在脸颊高处。
+        results[6] = Some(Vec3::new(0.0, 0.0, 0.0));
+        results[8] = Some(Vec3::new(0.09, 0.0, 0.05));
+        results[12] = Some(Vec3::new(0.20, 0.02, 0.18));
+        apply_lip_corner_convergence(&mut results, &mut sources, 0.0);
+        let moved = results[12].expect("汇合点");
+        let corner = results[8].expect("嘴角");
+        let lower = results[6].expect("下唇中心");
+        // 收口后离嘴角 0.08×嘴宽 = 0.08×0.09 ≈ 0.0072。
+        let offset = (moved - corner).length();
+        assert!(offset < 0.01, "收口后离嘴角 {offset:.4}，应贴着嘴角");
+        // 方向沿下唇缘（从下唇中心指向嘴角）向外。
+        assert!(
+            (moved - corner).dot(corner - lower) > 0.0,
+            "收口方向必须沿下唇缘向外"
+        );
+    }
+
     /// 下巴三点不能塌成同一点，否则摆骨后 DEF-jaw / DEF-chin 变零长骨
-    /// （S4 烘焙的重锚定依赖骨方向，见 P2-形态键方案.md §4.7）。
+    /// （S4 烘焙的重锚定依赖骨方向，见 蓝图/P2-形态键方案.md §4.7）。
     /// 刻意让 mp:152 与 mp:175 重合（模拟两者吸附到同一壳缘像素），
     /// 断言 landmark 2 由 mp:17 外推、landmark 1 由 Lift 外推，三点仍分开。
     #[test]

@@ -1,7 +1,9 @@
+mod annotation_label;
 mod annotation_window;
 pub(crate) mod compass;
 pub(crate) mod gizmo;
 pub(crate) mod inspector;
+pub(crate) mod model_picker;
 pub(crate) mod palette;
 pub(crate) mod panels;
 pub(crate) mod shell;

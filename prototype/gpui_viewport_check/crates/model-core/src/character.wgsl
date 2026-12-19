@@ -8,6 +8,8 @@
 
 struct CameraUniform {
     view_projection: mat4x4<f32>,
+    // x = ShadingMode discriminant (0 standard, 1 material preview, 2 flat).
+    shading_mode: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 
@@ -119,13 +121,25 @@ fn fs_main(input: VertexOutput) -> FragmentOutput {
         let sampled = textureSample(base_color_textures, base_color_sampler, input.uv, i32(input.tex_layer));
         base = input.color.rgb * sampled.rgb;
     }
-    // Simple hemispheric shading keeps the preview readable.
-    let light = normalize(vec3<f32>(0.35, 0.8, 0.45));
-    let lambert = clamp(dot(normalize(input.normal), light), 0.0, 1.0);
-    let ambient = 0.55;
-    let shade = ambient + (1.0 - ambient) * lambert;
+    let n = normalize(input.normal);
+    let mode = u32(camera.shading_mode.x + 0.5);
+    var lit: vec3<f32>;
+    if (mode == 2u) {
+        lit = base;
+    } else if (mode == 1u) {
+        let key = normalize(vec3<f32>(0.35, 0.8, 0.45));
+        let fill = normalize(vec3<f32>(0.2, 0.35, -0.9));
+        let diffuse = max(clamp(dot(n, key), 0.0, 1.0), clamp(dot(n, fill), 0.0, 1.0) * 0.85);
+        let ambient = 0.82;
+        lit = base * (ambient + (1.0 - ambient) * diffuse);
+    } else {
+        let light = normalize(vec3<f32>(0.35, 0.8, 0.45));
+        let lambert = clamp(dot(n, light), 0.0, 1.0);
+        let ambient = 0.55;
+        lit = base * (ambient + (1.0 - ambient) * lambert);
+    }
     var output: FragmentOutput;
-    output.color = vec4<f32>(linear_to_srgb(base * shade), input.color.a);
+    output.color = vec4<f32>(linear_to_srgb(lit), input.color.a);
     output.part_id = input.part_id;
     return output;
 }

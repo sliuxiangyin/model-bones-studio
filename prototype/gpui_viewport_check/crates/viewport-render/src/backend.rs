@@ -18,8 +18,7 @@ use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, TEXT
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
 #[cfg(test)]
 use crate::pose::compute_joint_matrices;
-use crate::camera::{CameraState, compute_view_projection_aspect};
-use crate::overlay::bone_overlay_colors;
+use crate::camera::{CameraState, ShadingMode, compute_view_projection_aspect};
 use crate::skeleton::DraftSkeleton;
 use crate::skinning::{BodyMesh, SkinWeights};
 
@@ -151,6 +150,9 @@ fn mip_level_count(size: u32) -> u32 {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CameraUniform {
     view_projection: [[f32; 4]; 4],
+    // x = ShadingMode discriminant; y/z/w reserved for future light tweaks.
+    // Kept as a vec4 so the uniform stays 16-byte aligned for WGSL.
+    shading_mode: [f32; 4],
 }
 
 /// Joint-matrix palette uploaded every frame: 26 SHA-space matrices.
@@ -231,6 +233,12 @@ pub struct GpuRenderer {
     /// but the owning texture must outlive the bind group.
     _texture_array: wgpu::Texture,
     texture_group: wgpu::BindGroup,
+    /// Layout of the base-colour texture group. Kept so a model swap can
+    /// rebuild the group on the same device (see backend/reload.rs).
+    texture_layout: wgpu::BindGroupLayout,
+    /// GPU mip-chain generator for the base-colour array. A swapped model
+    /// gets its own chain, so the generator has to outlive one model.
+    mip_chain: resources::MipChain,
     /// P2-5 S5: ARKit BlendShape CSR table (static) + per-shape weights
     /// (re-uploaded only when they change). `morph_runtime` is `None` when the
     /// model has no morph sidecar; the buffers still exist and stay all-zero
@@ -289,6 +297,9 @@ pub struct GpuRenderer {
     /// directly; no CPU-side projection or per-frame instance upload remains.
     /// Kept alive for the source bind group; projection now reads it on GPU.
     _overlay_source_buffer: wgpu::Buffer,
+    /// Layout of the overlay-source group, kept for the same reason as
+    /// `texture_layout`.
+    overlay_source_layout: wgpu::BindGroupLayout,
     overlay_compute_pipeline: wgpu::ComputePipeline,
     overlay_compute_group: wgpu::BindGroup,
     overlay_compute_params_buffer: wgpu::Buffer,
@@ -300,6 +311,7 @@ pub struct GpuRenderer {
     /// camera or selection actually changed since the previous frame.
     cached_pose: Option<PoseState>,
     cached_camera: Option<CameraState>,
+    cached_shading: Option<ShadingMode>,
     cached_selected_bone: Option<Option<usize>>,
     cached_selected_part: Option<Option<u32>>,
     /// Bone-visibility bitmask (low/high 32 bones), mirrored into the overlay
@@ -406,6 +418,8 @@ mod controllers;
 mod draw;
 mod init;
 mod raw;
+mod reload;
+mod resources;
 mod surface;
 
 pub use annotations::AnnotationOverlayState;
@@ -610,5 +624,75 @@ mod tests {
             .render_interactive(CameraState { yaw: 0.6, ..camera }, &pose, None, None, None, None)
             .expect("orbited frame must render");
         assert_ne!(first.color, orbited.color, "a camera change must reach the picture");
+    }
+
+    /// A model swap must rebuild the model-dependent resources on the same
+    /// device: the pipelines, the framebuffer and the native swapchain stay
+    /// alive, and loading the same file again reproduces the same picture.
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn reload_model_rebuilds_the_model_on_the_same_device() {
+        let model_path = crate::runtime::model_path()
+            .expect("model asset must resolve");
+        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
+            .expect("renderer must initialise");
+        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let pose = PoseState::rest(JOINT_COUNT);
+        let first = renderer
+            .render_interactive(camera, &pose, None, None, None, None)
+            .expect("frame must render");
+        let bones = renderer.skeleton.bones.len();
+        let note = renderer
+            .reload_model(&model_path)
+            .expect("the same model must load again");
+        assert!(note.contains("已加载"), "the reload must report what it loaded");
+        assert_eq!(renderer.skeleton.bones.len(), bones, "the rig of the same file must match");
+        let again = renderer
+            .render_interactive(camera, &pose, None, None, None, None)
+            .expect("frame must render");
+        assert_eq!(
+            first.color, again.color,
+            "reloading the same file must reproduce the frame"
+        );
+    }
+
+    /// A file that is not a binary GLB must be rejected with a message the
+    /// user can act on, and the running model must survive the attempt.
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn reload_model_rejects_a_file_without_a_binary_chunk() {
+        let model_path = crate::runtime::model_path()
+            .expect("model asset must resolve");
+        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
+            .expect("renderer must initialise");
+        let bones = renderer.skeleton.bones.len();
+        // A glTF container with a JSON chunk and no BIN chunk: the geometry
+        // lives nowhere, so the loader has to refuse it.
+        let broken = std::env::temp_dir().join("model-bones-no-binary-chunk.glb");
+        let mut json = br#"{"asset":{"version":"2.0"}}"#.to_vec();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"glTF");
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&((12 + 8 + json.len()) as u32).to_le_bytes());
+        bytes.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(b"JSON");
+        bytes.extend_from_slice(&json);
+        std::fs::write(&broken, &bytes).expect("the probe file must be written");
+        let error = renderer
+            .reload_model(&broken)
+            .expect_err("a file without a BIN chunk must be refused");
+        assert!(
+            error.to_string().contains("不是可加载的二进制 GLB"),
+            "the error must explain the problem: {error:#}"
+        );
+        assert_eq!(
+            renderer.skeleton.bones.len(),
+            bones,
+            "a refused reload must keep the current model"
+        );
+        std::fs::remove_file(&broken).ok();
     }
 }

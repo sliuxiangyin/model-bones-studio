@@ -8,6 +8,8 @@
 
 struct CameraUniform {
     view_projection: mat4x4<f32>,
+    // x = ShadingMode discriminant (0 standard, 1 material preview, 2 flat).
+    shading_mode: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 
@@ -219,12 +221,32 @@ fn shade(input: VertexOutput) -> vec4<f32> {
         }
         base = input.color.rgb * albedo;
     }
-    // Simple hemispheric shading keeps the preview readable.
-    let light = normalize(vec3<f32>(0.35, 0.8, 0.45));
-    let lambert = clamp(dot(normalize(input.normal), light), 0.0, 1.0);
-    let ambient = 0.55;
-    let shade = ambient + (1.0 - ambient) * lambert;
-    var output_color = linear_to_srgb(base * shade);
+    let n = normalize(input.normal);
+    let mode = u32(camera.shading_mode.x + 0.5);
+    var lit: vec3<f32>;
+    if (mode == 2u) {
+        // Flat: material colour only, no lighting at all.
+        lit = base;
+    } else if (mode == 1u) {
+        // Material preview: bright ambient floor + a soft key and a front
+        // fill. The character faces -Z, so the fill points there to keep the
+        // front readable; the two lobes still leave a gentle gradient for
+        // depth. No hard shadows, no dead-black faces.
+        let key = normalize(vec3<f32>(0.35, 0.8, 0.45));
+        let fill = normalize(vec3<f32>(0.2, 0.35, -0.9));
+        let key_l = clamp(dot(n, key), 0.0, 1.0);
+        let fill_l = clamp(dot(n, fill), 0.0, 1.0);
+        let diffuse = max(key_l, fill_l * 0.85);
+        let ambient = 0.82;
+        lit = base * (ambient + (1.0 - ambient) * diffuse);
+    } else {
+        // Standard: original hemispheric shading, byte-identical baseline.
+        let light = normalize(vec3<f32>(0.35, 0.8, 0.45));
+        let lambert = clamp(dot(n, light), 0.0, 1.0);
+        let ambient = 0.55;
+        lit = base * (ambient + (1.0 - ambient) * lambert);
+    }
+    var output_color = linear_to_srgb(lit);
     // Weight heat: single-hue depth ramp (cyan -> deep blue), composited in
     // display space as a data overlay. Zero weight leaves the material intact;
     // higher weight pushes toward the saturated end of the ramp.

@@ -15,7 +15,7 @@ use crate::loader::Component;
 use crate::pipeline::{emit_report, evaluate_draft_rig, evaluate_skinning};
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
 use crate::backend::{AnnotationOverlayState, GpuContext, GpuRenderer, MAX_PICK_POINTS, PickAnswer};
-use crate::camera::CameraState;
+use crate::camera::{CameraState, ShadingMode};
 use crate::report::ArtifactReportSink;
 use crate::skeleton::DraftSkeleton;
 
@@ -70,6 +70,14 @@ pub struct FaceSnapMesh {
 pub enum RenderCommand {
     /// Rebuild body skeleton + skin weights from the on-disk sidecars.
     ReloadBody { reply: mpsc::SyncSender<Result<String, String>> },
+    /// Load another GLB into the running renderer.
+    ///
+    /// The device and the swapchain stay alive, so the viewport keeps
+    /// drawing while the new file is loaded.
+    LoadModel {
+        path: std::path::PathBuf,
+        reply: mpsc::SyncSender<Result<String, String>>,
+    },
 }
 
 /// Rig data shared from the render thread to the UI thread for bone picking,
@@ -127,8 +135,65 @@ pub struct SurfaceBridge {
     pub texture_rx: Receiver<wgpu::SurfaceTexture>,
 }
 
+/// Publish the rig of the loaded model to the UI (picking, pose buttons).
+fn publish_rig(renderer: &GpuRenderer, shared_rig: &SharedRigHandle) {
+    shared_rig.set(SharedRig {
+        sculpt: renderer.sculpt.clone(),
+        morph_owner: renderer.sculpt.as_ref().map(|s| s.lock().unwrap().owner()),
+        skeleton: renderer.skeleton.clone(),
+        bind: RigBind::build(&renderer.skeleton),
+        center: renderer.center,
+        radius: renderer.radius,
+        components: renderer.components().to_vec(),
+        face_snap: renderer.face_snap.clone(),
+    });
+}
+
+/// Publish the annotation working copy of the model that is loaded.
+///
+/// Keeps the show/hide flags the user picked and replaces the point set with
+/// the candidates of the current file: the body landmarks generated from the
+/// mesh plus the FaceIt sidecar when the model has one.
+fn publish_annotations(
+    renderer: &GpuRenderer,
+    model_path: &std::path::Path,
+    annotation_overlay: &Arc<Mutex<AnnotationOverlayState>>,
+) {
+    let Ok(mut state) = annotation_overlay.lock() else {
+        return;
+    };
+    let body = model_core::annotation::body_annotation_points(&renderer.landmarks);
+    let revision = state.revision.wrapping_add(1);
+    let (face, face_available, face_status) = match model_core::face::faceit::load_document(model_path) {
+        Ok(Some(set)) => {
+            let points = model_core::annotation::face_annotation_points(&set);
+            let status = format!("{} 个面部地标已加载", points.len());
+            (points, true, status)
+        }
+        Ok(None) => (Vec::new(), false, "未找到面部标注 sidecar（<模型名>_faceit_landmarks.json）".to_string()),
+        Err(error) => (Vec::new(), false, format!("面部标注读取失败：{error:#}")),
+    };
+    let mut points = body;
+    points.extend(face);
+    let keep = (state.show_body, state.show_face, state.visible);
+    *state = AnnotationOverlayState {
+        show_body: keep.0,
+        show_face: keep.1,
+        visible: keep.2,
+        points,
+        face_available,
+        face_status,
+        body_signature: crate::loader::body_annotation_signature(&renderer.body_mesh.positions),
+        loaded: true,
+        revision,
+        ..Default::default()
+    };
+}
+
 pub fn spawn_renderer(
     camera: Arc<Mutex<CameraState>>,
+    // Viewport lighting preset. Read every iteration for the dirty check.
+    shading_mode: Arc<Mutex<ShadingMode>>,
     // Panel width / height. The UI updates it on every layout pass; the
     // renderer keeps projecting into the square framebuffer but branches on
     // this aspect so the stretched picture keeps the model's proportions.
@@ -163,7 +228,7 @@ pub fn spawn_renderer(
     command_rx: Receiver<RenderCommand>,
     surface_bridge: Option<SurfaceBridge>,
 ) {
-    std::thread::spawn(move || {        let model_path = match crate::runtime::model_path() {
+    std::thread::spawn(move || {        let mut model_path = match crate::runtime::model_path() {
             Ok(path) => path,
             Err(error) => { let _ = frame_tx.send(Err(format!("Model asset not found: {error:#}"))); return; }
         };
@@ -180,47 +245,10 @@ pub fn spawn_renderer(
             *guard = renderer.morph_names().to_vec();
         }
         // Publish the rig for UI-side picking and pose buttons.
-        shared_rig.set(SharedRig {
-            sculpt: renderer.sculpt.clone(),
-            morph_owner: renderer.sculpt.as_ref().map(|s| s.lock().unwrap().owner()),
-            skeleton: renderer.skeleton.clone(),
-            bind: RigBind::build(&renderer.skeleton),
-            center: renderer.center,
-            radius: renderer.radius,
-            components: renderer.components().to_vec(),
-            face_snap: renderer.face_snap.clone(),
-        });
+        publish_rig(&renderer, &shared_rig);
         // Publish the initial annotation documents: body candidates generated
         // into the loaded character plus the face sidecar when present.
-        {
-            let mut state = annotation_overlay.lock().unwrap();
-            let body = model_core::annotation::body_annotation_points(&renderer.landmarks);
-            let revision = state.revision.wrapping_add(1);
-            let (face, face_available, face_status) = match model_core::face::faceit::load_document(&model_path) {
-                Ok(Some(set)) => {
-                    let points = model_core::annotation::face_annotation_points(&set);
-                    let status = format!("{} 个面部地标已加载", points.len());
-                    (points, true, status)
-                }
-                Ok(None) => (Vec::new(), false, "未找到面部标注 sidecar（<模型名>_faceit_landmarks.json）".to_string()),
-                Err(error) => (Vec::new(), false, format!("面部标注读取失败：{error:#}")),
-            };
-            let mut points = body;
-            points.extend(face);
-            let keep = (state.show_body, state.show_face, state.visible);
-            *state = AnnotationOverlayState {
-                show_body: keep.0,
-                show_face: keep.1,
-                visible: keep.2,
-                points,
-                face_available,
-                face_status,
-                body_signature: crate::loader::body_annotation_signature(&renderer.body_mesh.positions),
-                loaded: true,
-                revision,
-                ..Default::default()
-            };
-        }
+        publish_annotations(&renderer, &model_path, &annotation_overlay);
         // One-shot P1-1 evaluation: structure checks + Blender reference
         // comparison, printed to stdout and surfaced in the inspector panel.
         let reference_path = match crate::runtime::resource("assets/characters/nren-12_p1_rig_v1_sha_axes.json") {
@@ -250,6 +278,7 @@ pub fn spawn_renderer(
         // and presented immediately, with no colour readback in the common case.
         let mut last_hidden: HashSet<String> = HashSet::new();
         let mut last_camera: Option<CameraState> = None;
+        let mut last_shading: Option<ShadingMode> = None;
         let mut last_pose: Option<PoseState> = None;
         let mut last_selected: Option<Option<usize>> = None;
         let mut last_selected_part: Option<Option<u32>> = None;
@@ -287,6 +316,53 @@ pub fn spawn_renderer(
                         }
                         let _ = reply.send(result);
                         // Force the next iteration to redraw everything from the new skeleton.
+                        last_camera = None;
+                        last_pose = None;
+                        last_selected = None;
+                        last_selected_part = None;
+                        last_morph.clear();
+                        last_hidden.clear();
+                        last_hidden_bones.clear();
+                        last_overlay = None;
+                        last_annotation = None;
+                        last_aspect = 0.0;
+                    }
+                    RenderCommand::LoadModel { path, reply } => {
+                        let result = renderer
+                            .reload_model(&path)
+                            .map_err(|error| format!("模型加载失败：{error:#}"));
+                        if result.is_ok() {
+                            model_path = path.clone();
+                            // Shape names and weights follow the new model.
+                            let names = renderer.morph_names().to_vec();
+                            if let Ok(mut guard) = morph_names.lock() {
+                                *guard = names.clone();
+                            }
+                            if let Ok(mut guard) = morph_weights.lock() {
+                                *guard = vec![0.0; names.len()];
+                            }
+                            // The rig, the annotation candidates and the reports
+                            // all have to describe the new file.
+                            publish_rig(&renderer, &shared_rig);
+                            publish_annotations(&renderer, &model_path, &annotation_overlay);
+                            if let Ok(reference_path) =
+                                crate::runtime::resource("assets/characters/nren-12_p1_rig_v1_sha_axes.json")
+                            {
+                                let (summary, full_report, _) = evaluate_draft_rig(
+                                    &renderer.skeleton,
+                                    &renderer.landmarks,
+                                    &reference_path,
+                                );
+                                emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
+                                if let Ok(mut guard) = rig_summary.lock() { *guard = summary; }
+                            }
+                            let (skin_panel, skin_report, _) =
+                                evaluate_skinning(&renderer.weights, &renderer.body_mesh, &renderer.skeleton);
+                            emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
+                            if let Ok(mut guard) = skin_summary.lock() { *guard = skin_panel; }
+                        }
+                        let _ = reply.send(result);
+                        // Force the next iteration to redraw everything from the new model.
                         last_camera = None;
                         last_pose = None;
                         last_selected = None;
@@ -346,6 +422,7 @@ pub fn spawn_renderer(
                 Ok(camera) => *camera,
                 Err(_) => { let _ = frame_tx.send(Err("camera state lock was poisoned".into())); return; }
             };
+            let shading = shading_mode.lock().map(|guard| *guard).unwrap_or(ShadingMode::Standard);
             let aspect = viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
             // The UI may have resized the panel. Update the projection input
             // before the dirty check so a resize alone produces a fresh frame.
@@ -383,6 +460,7 @@ pub fn spawn_renderer(
             let dirty = sculpt_changed || surface_texture.is_some()
                 || hidden != last_hidden
                 || last_camera != Some(camera)
+                || last_shading != Some(shading)
                 || last_pose.as_ref() != Some(&pose_snapshot)
                 || last_selected != Some(selected_snapshot)
                 || last_selected_part != Some(selected_part_snapshot)
@@ -424,7 +502,7 @@ pub fn spawn_renderer(
                 }
                 let result = {
                     let view = texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
-                    renderer.render_interactive(camera, &pose_snapshot, render_selected_snapshot, selected_part_snapshot, pick_points.as_deref(), Some(&view))
+                    renderer.render_interactive_with_shading(camera, shading, &pose_snapshot, render_selected_snapshot, selected_part_snapshot, pick_points.as_deref(), Some(&view))
                 };
                 // Present even if render_interactive returned an error after
                 // submitting its command buffer; otherwise the swapchain slot
@@ -432,12 +510,13 @@ pub fn spawn_renderer(
                 renderer.present_surface(texture);
                 result
             } else {
-                renderer.render_interactive(camera, &pose_snapshot, render_selected_snapshot, selected_part_snapshot, pick_points.as_deref(), None)
+                renderer.render_interactive_with_shading(camera, shading, &pose_snapshot, render_selected_snapshot, selected_part_snapshot, pick_points.as_deref(), None)
             };
             match frame_result {
                 Ok(frame) => {
                     last_hidden = hidden;
                     last_camera = Some(camera);
+                    last_shading = Some(shading);
                     last_pose = Some(pose_snapshot);
                     last_selected = Some(selected_snapshot);
                     last_selected_part = Some(selected_part_snapshot);

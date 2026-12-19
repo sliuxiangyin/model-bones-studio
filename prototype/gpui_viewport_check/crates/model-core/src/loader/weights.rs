@@ -17,6 +17,89 @@ pub(super) fn face_front_limit(min_y: f32, max_y: f32) -> f32 {
     min_y + (max_y - min_y) * 1.2
 }
 
+/// 下颌影响域闸门：把通用求解器撒到全身的下颌权重收回到下颌骨自己的地盘。
+///
+/// 通用求解器把每根变形骨当成**一条线段**做最近距离衰减。下颌的骨段是
+/// 髁突（耳前）→ 下巴，这一段穿过颅骨内部；而 `head` 骨从颅底向前上方长，
+/// 根本不覆盖后脑勺。于是后脑勺的顶点离下颌线段比离 `head` 线段更近，
+/// 整个后脑勺、耳后、颈后都被判给 `jaw`：实测头壳 21720 个顶点里 12880 个
+/// 被 `jaw` 主导（59%），上胸口另有 447 个顶点带 0.18–0.20 的下颌权重。
+///
+/// 闸门用三条**几何**边界收权（边界跟着角色缩放，不含写死的比例）：
+/// * 深度后界 = 髁突平面：髁突之后是颅骨、耳、颈后。
+/// * 高度下界 = 下巴骨点：下巴以下是颈、喉、胸口。
+/// * 高度上界 = 口裂缝线：缝以上是上颌（脸颊、额头、后脑勺）。
+///
+/// 收走的下颌权重由 [`write_influences`] 重新归一化摊回该顶点剩下的骨；
+/// 顶点只剩一根骨时改判给 `head`（那一带本来就属于颅骨）。
+///
+/// 边界写进 [`SkinWeights::jaw_region`]，检查器按同一组边界复核——闸门与
+/// 检查共用一套数，不会各说各话。
+pub(super) fn apply_jaw_region_gate(
+    weights: &mut SkinWeights,
+    body_mesh: &BodyMesh,
+    skeleton: &DraftSkeleton,
+    sheet: Option<&MouthSheet>,
+) {
+    let Some(jaw_index) = weights.palette.iter().position(|name| name == BoneName::Jaw.as_str())
+    else {
+        return;
+    };
+    let Some(jaw_bone) = skeleton.bone(BoneName::Jaw.as_str()) else { return };
+    let condyle = jaw_bone.head;
+    let chin = jaw_bone.tail;
+    // 过渡带宽度按角色身高定标：跟着角色一起缩放，不写死绝对长度。
+    let band = (skeleton.character_height * 0.007).max(1e-3);
+    // 口裂缝线高度取缝两端的中点（两侧唇缘几乎齐平，实测差 0.003）。
+    let mouth_line_z = sheet.map(|sheet| {
+        let (left, right) = sheet.gap_ends();
+        (left.z + right.z) * 0.5
+    });
+    let head_index = weights
+        .palette
+        .iter()
+        .position(|name| name == BoneName::Head.as_str())
+        .unwrap_or(0);
+    let mut gated = 0_usize;
+    for vertex_index in 0..weights.per_vertex.len() {
+        let Some(point) = body_mesh.positions.get(vertex_index).copied() else { continue };
+        let slot = weights.per_vertex[vertex_index];
+        let jaw_weight: f32 = slot
+            .iter()
+            .filter(|influence| influence.bone as usize == jaw_index)
+            .map(|influence| influence.weight)
+            .sum();
+        if jaw_weight <= 1e-6 {
+            continue;
+        }
+        // 上界：口裂缝线以下才算下颌（脸颊 / 额头 / 后脑勺都在缝以上）。
+        let below_seam = sheet.map_or(1.0, |sheet| sheet.jaw_side(point));
+        // 后界：髁突平面之前才算下颌。
+        let in_front = 1.0 - smoothstep(condyle.y - band, condyle.y + band, point.y);
+        // 下界：下巴骨点之上才算下颌。
+        let above_chin = smoothstep(chin.z - band, chin.z + band, point.z);
+        let mask = below_seam * in_front * above_chin;
+        if mask >= 1.0 - 1e-4 {
+            continue;
+        }
+        let mut merged: Vec<(u16, f32)> = Vec::with_capacity(5);
+        for influence in slot.iter() {
+            if influence.bone as usize == jaw_index {
+                merged.push((influence.bone, influence.weight * mask));
+            } else if influence.weight > 0.0 {
+                merged.push((influence.bone, influence.weight));
+            }
+        }
+        if merged.iter().all(|(_, weight)| *weight <= 0.0) {
+            // 这个顶点原本只有下颌一根骨：判给颅骨（那一带本来就属于颅骨）。
+            merged.push((head_index as u16, 1.0));
+        }
+        write_influences(&mut weights.per_vertex[vertex_index], merged);
+        gated += 1;
+    }
+    weights.jaw_region = Some(JawRegion { condyle, chin, mouth_line_z, band, gated });
+}
+
 /// P2-1 面部权重规则：头壳按**口裂线**分成上颌与下颌。
 ///
 /// 通用求解器按"最近骨段"分配权重，不知道脸的分区：下颌骨段（髁突→下巴）

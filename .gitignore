@@ -6,8 +6,10 @@ target-verify/
 *.pdb
 *.rlib
 *.rmeta
+/tools/bin/
 
 # ---------- 本地工具缓存与备份（不入库） ----------
+/prototype/*/.ai/generated/
 .workbuddy/
 
 # ---------- 大型二进制资产（本地保留，不入库） ----------

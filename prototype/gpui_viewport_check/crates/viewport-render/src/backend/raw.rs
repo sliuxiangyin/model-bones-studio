@@ -12,7 +12,12 @@ impl GpuRenderer {
     pub fn render_raw(&mut self, camera: CameraState, pose: &PoseState, framing: Option<(Vec3, f32)>) -> Result<RawFrame> {
         let (center, radius) = framing.unwrap_or((self.center, self.radius));
         let view_projection = compute_view_projection_aspect(camera, center, radius, self.width as f32 / self.height as f32);
-        let uniform = CameraUniform { view_projection: view_projection.to_cols_array_2d() };
+        // Headless snapshots always render in the standard preset so artifacts
+        // stay byte-identical regardless of the GUI's persisted light choice.
+        let uniform = CameraUniform {
+            view_projection: view_projection.to_cols_array_2d(),
+            shading_mode: [ShadingMode::Standard.as_u32() as f32, 0.0, 0.0, 0.0],
+        };
         self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
 
         // Evaluate the 26 joint matrices for the current pose and upload the

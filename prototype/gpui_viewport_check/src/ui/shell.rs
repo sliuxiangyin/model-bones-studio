@@ -20,6 +20,7 @@ impl Render for StudioPrototype {
         // Publish the pose-mode controller overlay state to the render thread.
         self.sync_pose_overlay();
         self.sync_annotation_state();
+        self.sync_edit_history(window, cx);
         // Key events only reach handlers on a focused element in GPUI.
         if !self.focus_initialized {
             self.focus.focus(window, cx);
@@ -29,6 +30,7 @@ impl Render for StudioPrototype {
             let _ = window.drop_image(previous);
         }
         let mode_menu_open = self.mode_menu_open;
+        let model_name = self.model_name.clone();
         self.sync_image_rect(window, cx);
         // Carve the mode-menu and view-gizmo holes out of the native child
         // surface so the GPUI overlays paint in them. image_rect must be up to
@@ -52,6 +54,9 @@ impl Render for StudioPrototype {
             .unwrap_or_else(|| "Waiting for first GPU frame".to_string());
         let fixed_views = self.fixed_views;
         let app_mode = self.app_mode;
+        let shading_mode = self.shading_mode.lock().map(|guard| *guard).unwrap_or_default();
+        let light_menu_open = self.light_menu_open;
+        let image_rect = self.image_rect;
         let pose_panel_lines = self.pose_panel_lines();
         // Fixed-view axis buttons live in the right-hand inspector card,
         // keeping the viewport free of GPUI overlays.
@@ -90,8 +95,16 @@ impl Render for StudioPrototype {
             .size_full()
             .bg(palette::bg())
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                let mut changed = false;
                 if this.mode_menu_open {
                     this.mode_menu_open = false;
+                    changed = true;
+                }
+                if this.light_menu_open {
+                    this.light_menu_open = false;
+                    changed = true;
+                }
+                if changed {
                     cx.notify();
                 }
             }))
@@ -99,6 +112,12 @@ impl Render for StudioPrototype {
                 // Text typed into the shape filter must not also drive the
                 // view/pose shortcuts ("R" would reset the pose mid-search).
                 if this.morph_search.read(cx).focus_handle(cx).is_focused(window) {
+                    return;
+                }
+                let mods = &event.keystroke.modifiers;
+                if this.history_key(&event.keystroke.key, mods.control, mods.shift, mods.alt, event.is_held) {
+                    cx.stop_propagation();
+                    cx.notify();
                     return;
                 }
                 if this.sculpt_camera.is_some() {
@@ -120,7 +139,17 @@ impl Render for StudioPrototype {
             .text_color(palette::fg())
             .text_size(px(14.))
             .child(panels::top_bar())
-            .child(panels::topbar(cx, app_mode, fixed_views, native_active, mode_menu_open))
+            .child(panels::topbar(
+                cx,
+                app_mode,
+                fixed_views,
+                native_active,
+                mode_menu_open,
+                shading_mode,
+                light_menu_open,
+                image_rect,
+                &model_name,
+            ))
             .child(
                 div()
                     .flex()
@@ -151,6 +180,6 @@ impl Render for StudioPrototype {
                             ),
                     ),
             )
-            .child(panels::status_bar(render_status, status))
+            .child(panels::status_bar(self, render_status, status))
     }
 }

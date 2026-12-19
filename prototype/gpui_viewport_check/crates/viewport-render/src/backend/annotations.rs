@@ -11,7 +11,7 @@ use model_core::annotation::{
     AnnotationPoint, AnnotationSet, body_connections, face_connections,
 };
 
-/// Hard cap for one frame's annotation instances (98 markers × ~4 overlays +
+/// Hard cap for one frame's annotation instances (138 markers × ~4 overlays +
 /// connection lines + hover/selection halos stays well below this).
 pub(crate) const ANNOTATION_INSTANCE_CAPACITY: usize = 4096;
 
@@ -79,12 +79,31 @@ impl AnnotationOverlayState {
         self.points.iter().filter(|p| p.set == AnnotationSet::Face).count()
     }
 
+    // Keep legacy hand endpoints for rig generation and persistence. Both
+    // picking and rendering use this filter, independently for each hand.
+    fn replaced_hand_tip(&self, name: &str) -> bool {
+        let wrist = match name {
+            "hand_tip_l" => "wrist_l",
+            "hand_tip_r" => "wrist_r",
+            _ => return false,
+        };
+        model_core::annotation::FINGER_CHAINS
+            .iter()
+            .filter(|chain| chain[0] == wrist)
+            .flat_map(|chain| &chain[1..])
+            .all(|id| {
+                self.points.iter().any(|p| {
+                    p.set == AnnotationSet::Body && p.valid && p.name == *id
+                })
+            })
+    }
+
     pub fn visible_for(&self, point: &AnnotationPoint) -> bool {
         if !self.visible || !point.valid {
             return false;
         }
         match point.set {
-            AnnotationSet::Body => self.show_body,
+            AnnotationSet::Body => self.show_body && !self.replaced_hand_tip(&point.name),
             AnnotationSet::Face => self.show_face,
         }
     }
@@ -175,6 +194,7 @@ fn push_marker(
     let halo = rgba(point.color(), 0.26);
     let white = [1.0, 1.0, 1.0, 0.92];
     let (mut color, mut halo_color, mut radius) = (base, halo, match point.set {
+        AnnotationSet::Body if model_core::annotation::is_finger_marker(&point.name) => 3.8,
         AnnotationSet::Body => 6.2,
         AnnotationSet::Face => 4.3,
     });
@@ -245,7 +265,9 @@ pub(crate) fn build_annotation_instances(
     }
     if state.show_body {
         let line = [0.78, 0.82, 0.9, 0.5];
-        for (a, b) in body_connections() {
+        let fingers = model_core::annotation::FINGER_CHAINS.iter()
+            .flat_map(|chain| chain.windows(2).map(|pair| (pair[0], pair[1])));
+        for (a, b) in body_connections().iter().copied().chain(fingers) {
             let (Some(&ia), Some(&ib)) = (body_index.get(a), body_index.get(b)) else { continue };
             let (Some(pa), Some(pb)) = (projected[ia], projected[ib]) else { continue };
             push_line(&mut out, pa, pb, 2.0, line);
@@ -276,44 +298,6 @@ pub(crate) fn build_annotation_instances(
     out
 }
 
-fn rgba4(color: [u8; 4]) -> [f32; 4] {
-    [
-        color[0] as f32 / 255.0,
-        color[1] as f32 / 255.0,
-        color[2] as f32 / 255.0,
-        color[3] as f32 / 255.0,
-    ]
-}
-
-fn bone_overlay_sources(skeleton: &DraftSkeleton, line_radius: f32) -> Vec<OverlaySource> {
-    let mut out = Vec::with_capacity(skeleton.bones.len() * 2);
-    for (index, bone) in skeleton.bones.iter().enumerate() {
-        let (color, dim) = crate::overlay::bone_overlay_colors(bone, false);
-        let (selected_color, selected_dim) = crate::overlay::bone_overlay_colors(bone, true);
-        let head = [bone.head.x, bone.head.y, bone.head.z, 0.0];
-        let tail = [bone.tail.x, bone.tail.y, bone.tail.z, 0.0];
-        out.push(OverlaySource {
-            p0: head,
-            p1: tail,
-            color: rgba4(color),
-            dim: rgba4(dim),
-            selected_color: rgba4(selected_color),
-            selected_dim: rgba4(selected_dim),
-            meta: [index as f32, 0.0, line_radius, 1.0],
-        });
-        out.push(OverlaySource {
-            p0: head,
-            p1: head,
-            color: rgba4(color),
-            dim: rgba4(dim),
-            selected_color: rgba4(selected_color),
-            selected_dim: rgba4(selected_dim),
-            meta: [index as f32, 1.0, line_radius * 1.4, 1.0],
-        });
-    }
-    out
-}
-
 impl GpuRenderer {
     /// Rebuild the body skeleton + skin weights in place after a saved marker
     /// edit. Re-reads the GLB (which restores `<stem>.body-landmarks.json`) and
@@ -330,7 +314,7 @@ impl GpuRenderer {
             "重算后的顶点数与当前网格不一致"
         );
         anyhow::ensure!(loaded.indices == self.all_indices, "重算后的索引与当前网格不一致");
-        let sources = bone_overlay_sources(&loaded.skeleton, 3.0 * self.width as f32 / WIDTH as f32);
+        let sources = resources::bone_overlay_sources(&loaded.skeleton, 3.0 * self.width as f32 / WIDTH as f32);
         anyhow::ensure!(
             sources.len() == self.overlay_instance_count as usize,
             "骨架叠加层数量与当前不一致"
@@ -415,6 +399,38 @@ mod tests {
             confirmed: false,
             valid: true,
         }
+    }
+
+    #[test]
+    fn only_complete_hands_hide_the_legacy_tip_and_its_line() {
+        let mut state = AnnotationOverlayState {
+            visible: true,
+            ..Default::default()
+        };
+        for name in ["hand_tip_l", "hand_tip_r", "wrist_l", "wrist_r"] {
+            state.points.push(sample_point(AnnotationSet::Body, state.points.len(), name, Vec3::ZERO));
+        }
+        assert!(state.visible_for(&state.points[0]));
+        assert!(state.visible_for(&state.points[1]));
+        for chain in model_core::annotation::FINGER_CHAINS {
+            for name in &chain[1..] {
+                let i = state.points.len();
+                state.points.push(sample_point(AnnotationSet::Body, i, name, Vec3::X * i as f32 * 0.01));
+            }
+        }
+        assert!(!state.visible_for(&state.points[0]));
+        assert!(!state.visible_for(&state.points[1]));
+        assert!(state.points[2..].iter().all(|p| state.visible_for(p)));
+        state.find_mut("body:index_2_r").unwrap().valid = false;
+        assert!(!state.visible_for(&state.points[0]));
+        assert!(state.visible_for(&state.points[1]));
+        let mut without_tip = state.clone();
+        without_tip.points.remove(0);
+        assert_eq!(
+            build_annotation_instances(&state, Mat4::IDENTITY).len(),
+            build_annotation_instances(&without_tip, Mat4::IDENTITY).len()
+        );
+        assert!(state.find("body:hand_tip_l").is_some());
     }
 
     #[test]

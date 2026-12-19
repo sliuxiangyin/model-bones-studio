@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use crate::face_bones::ShellMesh;
 
-use super::geometry::{smoothstep, LipCurves, LipWindow, SliceDiagnostic, CHAIN_TOLERANCE, CORNER_HALF_WIDTH, CORNER_RADIUS, SLICE_JITTER, SLICE_STEP, SMOOTHING_PASSES};
+use super::geometry::{smoothstep, LipCurves, LipWindow, SliceDiagnostic, CHAIN_TOLERANCE, CORNER_HALF_WIDTH_RATIO, CORNER_RADIUS_RATIO, SLICE_JITTER, SLICE_STEP, SMOOTHING_PASSES};
 
 /// 口裂分区：每个焊接顶点属于哪一片，以及缝端点之外的软过渡。
 pub struct MouthSheet {
@@ -19,6 +19,9 @@ pub struct MouthSheet {
     /// 两端在网格上的位置（两条唇缘的中点），径向软过渡的圆心。
     corner_left: Vec3,
     corner_right: Vec3,
+    /// 角点过渡带半径与缝线法向半宽：按检出缝宽定标，换资产自动跟着嘴宽走。
+    corner_radius: f32,
+    corner_half_width: f32,
     /// 内壁归属诊断（缝两端切开后从两条唇缘泛洪）。
     ownership: OwnershipDiagnostics,
 }
@@ -49,6 +52,10 @@ impl MouthSheet {
             return None;
         }
         let (gap_left, gap_right) = curves.x_range()?;
+        // 角点过渡带按检出缝宽定标：写死绝对长度只对一张脸成立。
+        let gap_width = (gap_right - gap_left).max(1e-4);
+        let corner_radius = CORNER_RADIUS_RATIO * gap_width;
+        let corner_half_width = CORNER_HALF_WIDTH_RATIO * gap_width;
         let corner = |index: usize| {
             let (a, b) = (curves.edge_a[index], curves.edge_b[index]);
             Vec3::new(curves.xs[index], (a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)
@@ -169,6 +176,8 @@ impl MouthSheet {
             gap_right,
             corner_left,
             corner_right,
+            corner_radius,
+            corner_half_width,
             ownership,
         })
     }
@@ -182,6 +191,12 @@ impl MouthSheet {
     pub fn report(&self) -> String {
         let mut out = self.curves.report();
         let d = &self.ownership;
+        out.push_str(&format!(
+            "corner transition: radius {:.4} half-width {:.4} (gap width {:.4}, ratio {CORNER_RADIUS_RATIO})\n",
+            self.corner_radius,
+            self.corner_half_width,
+            self.gap_right - self.gap_left
+        ));
         out.push_str("INNER WALL OWNERSHIP (cut at gap ends, two-source race from lip edges)\n");
         out.push_str(&format!(
             "inside gap: {} verts (x in [{:+.4}, {:+.4}]), seeds head {} jaw {}\n",
@@ -226,29 +241,60 @@ impl MouthSheet {
 
     /// 该点跟随下颌的比例。
     ///
-    /// 缝的两端之内用硬标签（连通性归属）。两端之外以**端点为圆心**做径向软
-    /// 过渡：离端点越远越接近软过渡（按缝线有符号距离的渐变），端点处权重
-    /// 连续——两端是「缝还看得见的范围」，那里两片唇已经缝成一张皮，硬切换
-    /// 会把脸颊撕开。
+    /// 缝的两端之内用硬标签（连通性归属）。角点处两片唇已经缝成一张皮，硬切
+    /// 会在嘴角撕出折痕——离端点越近越往 0.5 收，让角点成为一段弧而不是
+    /// 一个折角。两端之外以**端点为圆心**做径向软过渡：离端点越远越接近软
+    /// 过渡（按缝线有符号距离的渐变），端点处权重连续。
     pub fn jaw_weight(&self, point: Vec3, label: u8) -> f32 {
         let hard = label as f32;
-        let endpoint = if point.x < self.gap_left {
-            self.corner_left
+        let distance = if point.x < self.gap_left {
+            point.distance(self.corner_left)
         } else if point.x > self.gap_right {
-            self.corner_right
+            point.distance(self.corner_right)
         } else {
-            return hard;
+            // 缝内：硬标签是「哪张皮」的判据，但角点附近两片唇已经缝成一张皮。
+            // 角点当铰链：离端点越近越往颅骨侧（0）收——上唇末端不被下颌带下来，
+            // 下唇外端也不被拖走，嘴角的唇缘才不会被拉成竖条。
+            let blend = 1.0
+                - smoothstep(0.0, self.corner_radius, point.distance(self.corner_left).min(point.distance(self.corner_right)));
+            return hard * (1.0 - blend);
         };
-        let blend = 1.0 - smoothstep(0.0, CORNER_RADIUS, point.distance(endpoint));
+        let blend = 1.0 - smoothstep(0.0, self.corner_radius, distance);
         if blend <= 0.0 {
             return hard;
         }
         let soft = 1.0 - smoothstep(
-            -CORNER_HALF_WIDTH,
-            CORNER_HALF_WIDTH,
+            -self.corner_half_width,
+            self.corner_half_width,
             self.curves.signed_distance(point),
         );
         hard * (1.0 - blend) + soft * blend
+    }
+
+    /// 该点落在口裂缝线**下颌侧**的连续比例（只用缝线有符号距离）。
+    ///
+    /// 与 [`Self::jaw_weight`] 的分工：`jaw_weight` 在缝的两端之内用**硬标签**
+    /// （0 / 1），那是给口裂分区用的（分的是「哪张皮」）；本方法给的是连续值，
+    /// 给下颌影响域闸门用——闸门要在脸颊上留平滑过渡，硬标签会切出一条硬边。
+    pub fn jaw_side(&self, point: Vec3) -> f32 {
+        let seam = 1.0
+            - smoothstep(
+                -self.corner_half_width,
+                self.corner_half_width,
+                self.curves.signed_distance(point),
+            );
+        // 缝的两端之外缝线本身已经没有了，判据照抄缝线的延长线会在角点切出
+        // 一个折角（下颌势力被剪掉一块）。这里让端点附近按距离淡出，闸门
+        // 边界在角点处变成圆弧。
+        if point.x >= self.gap_left && point.x <= self.gap_right {
+            return seam;
+        }
+        let endpoint = if point.x < self.gap_left {
+            self.corner_left
+        } else {
+            self.corner_right
+        };
+        seam * smoothstep(0.0, self.corner_radius, point.distance(endpoint))
     }
 }
 

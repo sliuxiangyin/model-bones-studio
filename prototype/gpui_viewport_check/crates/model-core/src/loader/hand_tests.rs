@@ -81,6 +81,7 @@ fn near_contact_is_not_a_web() {
             solver: String::new(),
             palette: skeleton.bones.iter().map(|b| b.name.clone()).collect(),
             per_vertex: vec![hand; mesh.positions.len()],
+            jaw_region: None,
         };
         let counts = apply_hand_weight_rules(&mut weights, &mesh, &skeleton);
         assert_eq!(counts.0 + counts.1, mesh.positions.len());

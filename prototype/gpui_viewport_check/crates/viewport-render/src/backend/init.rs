@@ -156,8 +156,9 @@ impl GpuRenderer {
             label: Some("character-preview-camera-layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                // The GPU overlay projection reads the same camera uniform.
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::COMPUTE,
+                // The GPU overlay projection reads the same camera uniform, and
+                // the fragment stage reads `shading_mode` from it.
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -196,60 +197,10 @@ impl GpuRenderer {
             layout: &joints_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: joints_buffer.as_entire_binding() }],
         });
-        // Decode the GLB's embedded base-color images and stack them into a
-        // texture_2d_array. Each image is resized down to TEXTURE_SIZE so the
-        // 8192px source maps never sit in GPU memory. Layer index == source
-        // image index, which is what append_node records on each vertex.
-        let texture_gltf = gltf::Gltf::open(model_path)
-            .with_context(|| format!("failed to open GLB for textures {}", model_path.display()))?;
-        let texture_blob = texture_gltf.blob.as_deref()
-            .ok_or_else(|| anyhow!("GLB is missing its binary chunk for textures"))?;
-        let texture_pixels = load_textures(&texture_gltf.document, texture_blob)?;
-        let texture_layers = texture_pixels.len() as u32;
-        // Every vertex's tex_layer came from a baseColorTexture image index in
-        // load_glb; make sure the decoded array actually covers that range.
-        for vertex in &vertices {
-            anyhow::ensure!(
-                vertex.tex_layer == NO_TEXTURE_LAYER || vertex.tex_layer < texture_layers,
-                "vertex references texture image {} outside the {texture_layers} decoded layers",
-                vertex.tex_layer
-            );
-        }
-        let mip_levels = mip_level_count(TEXTURE_SIZE);
-        let texture_array = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-base-color-array"),
-            size: wgpu::Extent3d { width: TEXTURE_SIZE, height: TEXTURE_SIZE, depth_or_array_layers: texture_layers },
-            mip_level_count: mip_levels,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        for (layer, pixels) in texture_pixels.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture_array,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(TEXTURE_SIZE * 4), rows_per_image: Some(TEXTURE_SIZE) },
-                wgpu::Extent3d { width: TEXTURE_SIZE, height: TEXTURE_SIZE, depth_or_array_layers: 1 },
-            );
-        }
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("character-preview-base-color-sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        // The base-colour texture array and the group that samples it are
+        // model-dependent: the layer count follows the file, so a runtime
+        // model swap rebuilds them on the same device.
+        let mip_chain = resources::MipChain::new(&device);
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-preview-texture-layout"),
             entries: &[
@@ -271,19 +222,14 @@ impl GpuRenderer {
                 },
             ],
         });
-        let texture_view = texture_array.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("character-preview-texture-array-view"),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        let texture_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-preview-texture-group"),
-            layout: &texture_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            ],
-        });
+        let (texture_array, texture_group) = resources::create_texture_resources(
+            &device,
+            &queue,
+            &texture_layout,
+            model_path,
+            &vertices,
+            &mip_chain,
+        )?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("character-preview-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../character.wgsl").into()),
@@ -294,34 +240,6 @@ impl GpuRenderer {
         // table is one empty range per vertex, so the shader's morph loop runs
         // zero times and the binding stays mandatory (no optional bind group).
         let vertex_total = vertices.len();
-        let morph_offsets: Vec<u32> = morph_runtime
-            .as_ref()
-            .map(|runtime| runtime.offsets.clone())
-            .unwrap_or_else(|| vec![0; vertex_total + 1]);
-        let morph_entries: Vec<[f32; 4]> = morph_runtime
-            .as_ref()
-            .map(|runtime| runtime.entries.clone())
-            .unwrap_or_default();
-        let morph_offsets_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-morph-offsets"),
-            size: (morph_offsets.len() * std::mem::size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&morph_offsets_buffer, 0, bytemuck::cast_slice(&morph_offsets));
-        // A zero-length storage binding is invalid, so keep at least one entry.
-        let morph_entries_padded: Vec<[f32; 4]> = if morph_entries.is_empty() {
-            vec![[0.0; 4]]
-        } else {
-            morph_entries
-        };
-        let morph_entries_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-morph-entries"),
-            size: (morph_entries_padded.len() * std::mem::size_of::<[f32; 4]>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&morph_entries_buffer, 0, bytemuck::cast_slice(&morph_entries_padded));
         let morph_weights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-morph-weights"),
             size: std::mem::size_of::<MorphWeightsUniform>() as u64,
@@ -370,16 +288,18 @@ impl GpuRenderer {
                 },
             ],
         });
-        let morph_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-morph-group"),
-            layout: &morph_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: morph_offsets_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: morph_entries_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: morph_weights_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: weight_heat_buffer.as_entire_binding() },
-            ],
-        });
+        // The BlendShape CSR tables are model-dependent; a runtime model swap
+        // rebuilds them with the same helper.
+        let (morph_offsets_buffer, morph_entries_buffer, morph_group) =
+            resources::create_morph_resources(
+                &device,
+                &queue,
+                &morph_layout,
+                morph_runtime.as_ref(),
+                vertex_total,
+                &morph_weights_buffer,
+                &weight_heat_buffer,
+            )?;
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("character-preview-pipeline-layout"),
@@ -739,9 +659,6 @@ impl GpuRenderer {
         // endpoints, colours (normal/selected/occluded) and radius. Pose and
         // camera arrive through their existing uniforms, so the compute pass
         // replaces the old per-frame CPU projection and instance upload.
-        fn rgba(color: [u8; 4]) -> [f32; 4] {
-            [color[0] as f32 / 255.0, color[1] as f32 / 255.0, color[2] as f32 / 255.0, color[3] as f32 / 255.0]
-        }
         let radius_scale = width as f32 / WIDTH as f32;
         let line_radius = 3.0 * radius_scale;
         anyhow::ensure!(
@@ -749,23 +666,7 @@ impl GpuRenderer {
             "skeleton has {} bones but the joint palette holds {JOINT_COUNT}",
             skeleton.bones.len()
         );
-        let mut overlay_sources: Vec<OverlaySource> = Vec::with_capacity(skeleton.bones.len() * 2);
-        for (index, bone) in skeleton.bones.iter().enumerate() {
-            let (color, dim) = bone_overlay_colors(bone, false);
-            let (selected_color, selected_dim) = bone_overlay_colors(bone, true);
-            let head = [bone.head.x, bone.head.y, bone.head.z, 0.0];
-            let tail = [bone.tail.x, bone.tail.y, bone.tail.z, 0.0];
-            overlay_sources.push(OverlaySource {
-                p0: head, p1: tail, color: rgba(color), dim: rgba(dim),
-                selected_color: rgba(selected_color), selected_dim: rgba(selected_dim),
-                meta: [index as f32, 0.0, line_radius, 1.0],
-            });
-            overlay_sources.push(OverlaySource {
-                p0: head, p1: head, color: rgba(color), dim: rgba(dim),
-                selected_color: rgba(selected_color), selected_dim: rgba(selected_dim),
-                meta: [index as f32, 1.0, line_radius * 1.4, 1.0],
-            });
-        }
+        let overlay_sources = resources::bone_overlay_sources(&skeleton, line_radius);
         // Body/face annotation markers are no longer baked here: the editable
         // annotation layer (backend/annotations.rs) owns them so edits can be
         // re-uploaded without rebuilding the static skeleton overlay.
@@ -988,101 +889,6 @@ impl GpuRenderer {
             cache: None,
         });
 
-        // Generate the base-color mip chain on the GPU. Sampling a mipped
-        // texture removes the shimmering caused by the old single-level array.
-        let blit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-mip-blit-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let blit_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("character-mip-blit-pipeline-layout"),
-            bind_group_layouts: &[Some(&blit_layout)],
-            immediate_size: 0,
-        });
-        let mip_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("character-mip-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../mip.wgsl").into()),
-        });
-        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("character-mip-blit-pipeline"),
-            layout: Some(&blit_pipeline_layout),
-            vertex: wgpu::VertexState { module: &mip_shader, entry_point: Some("vs_fullscreen"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &mip_shader,
-                entry_point: Some("fs_blit"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8UnormSrgb, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        {
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("character-mip-encoder") });
-            for layer in 0..texture_layers {
-                for mip in 1..mip_levels {
-                    let source_view = texture_array.create_view(&wgpu::TextureViewDescriptor {
-                        label: Some("character-mip-source"),
-                        dimension: Some(wgpu::TextureViewDimension::D2),
-                        base_mip_level: mip - 1,
-                        mip_level_count: Some(1),
-                        base_array_layer: layer,
-                        array_layer_count: Some(1),
-                        ..Default::default()
-                    });
-                    let target_view = texture_array.create_view(&wgpu::TextureViewDescriptor {
-                        label: Some("character-mip-target"),
-                        dimension: Some(wgpu::TextureViewDimension::D2),
-                        base_mip_level: mip,
-                        mip_level_count: Some(1),
-                        base_array_layer: layer,
-                        array_layer_count: Some(1),
-                        ..Default::default()
-                    });
-                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("character-mip-group"),
-                        layout: &blit_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&source_view) },
-                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&linear_sampler) },
-                        ],
-                    });
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("character-mip-pass"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &target_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    pass.set_pipeline(&blit_pipeline);
-                    pass.set_bind_group(0, &group, &[]);
-                    pass.draw(0..3, 0..1);
-                }
-            }
-            queue.submit([encoder.finish()]);
-        }
-
         let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-vertices"),
             size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
@@ -1120,7 +926,8 @@ impl GpuRenderer {
             row_bytes,
             pick_pipeline, pick_group, pick_params_buffer, pick_result_buffer, pick_readback,
             center, radius, face_snap, landmarks, skeleton, body_mesh, weights, rig_bind,
-            joints_buffer, joints_group, _texture_array: texture_array, texture_group,
+            joints_buffer, joints_group, _texture_array: texture_array, texture_group, texture_layout,
+            mip_chain,
             morph_runtime, morph_state, morph_layout, sculpt, sculpt_active: false,
             _morph_offsets_buffer: morph_offsets_buffer,
             _morph_entries_buffer: morph_entries_buffer,
@@ -1142,11 +949,13 @@ impl GpuRenderer {
             annotation_overlay: AnnotationOverlayState::default(),
             cached_annotation: None,
             _overlay_source_buffer: overlay_source_buffer,
+            overlay_source_layout,
             overlay_compute_pipeline, overlay_compute_group,
             overlay_compute_params_buffer, overlay_compute_params_group,
             overlay_instance_count,
             cached_pose: None,
             cached_camera: None,
+            cached_shading: None,
             cached_selected_bone: None,
             cached_selected_part: None,
             hidden_bone_mask: [0; 2],

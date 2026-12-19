@@ -6,9 +6,9 @@ left_elbow_flex      forearm_l        1996   0.5208   0.6709  -0.1745  -0.4872  
 right_elbow_flex     forearm_r        1734   0.5187   0.6694   0.1760  -0.4844   0.0148  pass
 left_knee_flex       shin_l            538   0.2084   0.7050  -0.0035  -0.1949   0.0462  pass
 right_knee_flex      shin_r            508   0.1698   0.7061   0.0026  -0.1571   0.0347  pass
-neck_turn            neck            28226   0.0572   0.1975  -0.0167  -0.0038  -0.0024  pass
-head_turn            head            16568   0.0791   0.2077  -0.0375  -0.0066  -0.0042  pass
-torso_twist          chest           22958   0.1053   0.5828  -0.0046   0.0050  -0.0017  pass
+neck_turn            neck            28226   0.0567   0.1975  -0.0168  -0.0038  -0.0024  pass
+head_turn            head            16568   0.0656   0.2077  -0.0289  -0.0054  -0.0034  pass
+torso_twist          chest           22958   0.1052   0.5828  -0.0047   0.0050  -0.0017  pass
 left hip isolation: 2637 opposite verts, max drift 0.00000000, active max 5.52102 pass
 right hip isolation: 3631 opposite verts, max drift 0.00000000, active max 5.52241 pass
 left knee isolation: 2637 opposite verts, max drift 0.00000000, active max 1.14731 pass

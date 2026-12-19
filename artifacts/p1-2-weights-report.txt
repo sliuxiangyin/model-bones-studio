@@ -19,12 +19,14 @@
 [pass] hand-finger seam left — 0/2847 hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%
 [pass] hand cross-finger weights right — 1179 finger verts; mean cross 0.0128 (≤0.05), >0.05 7.0% (≤20%), >0.20 2.4% (≤12%), max 0.407, chains/vertex 3 (≤3)
 [pass] hand-finger seam right — 0/2812 hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%
-influence count histogram: 1=14179, 2=5713, 3=11806, 4=14165
+[pass] jaw stays inside the mandible region — 3551 weighted verts; behind condyle 0, below chin 0, above mouth line 0, jaw-dominant above mouth line 0
+[pass] chin follows the jaw — 369/369 verts within 0.126 of the chin carry jaw ≥ 0.8 (min 1.000)
+influence count histogram: 1=15098, 2=13617, 3=3770, 4=13378
 dominant bone distribution:
-    jaw           12897 (28.1%)
-    head           8571 (18.7%)
+    head          18738 (40.9%)
     pelvis         7259 (15.8%)
     spine_02       3461 (7.5%)
+    jaw            2640 (5.8%)
     toe_l          1618 (3.5%)
     spine_01       1450 (3.2%)
     toe_r           832 (1.8%)
@@ -38,11 +40,11 @@ dominant bone distribution:
     forearm_l       413 (0.9%)
     chest           384 (0.8%)
     forearm_r       374 (0.8%)
+    neck            357 (0.8%)
     hand_l          299 (0.7%)
     hand_r          290 (0.6%)
     foot_r          283 (0.6%)
     shin_l          269 (0.6%)
-    neck            267 (0.6%)
     shin_r          246 (0.5%)
     middle_03_l     167 (0.4%)
     thumb_03_l      165 (0.4%)

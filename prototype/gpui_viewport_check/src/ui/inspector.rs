@@ -1083,7 +1083,7 @@ fn model_actions(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEl
                     "模型标注调整"
                 })
                 .disabled(annotation_blocked)
-                .on_click(cx.listener(|this, _, window, cx| this.open_annotations(window, cx)));
+                .on_click(cx.listener(|this, _, _, cx| this.open_annotations(cx)));
             if annotation_active {
                 button.primary().into_any_element()
             } else {

@@ -1,0 +1,13 @@
+# 启动与检查
+
+命令行开关查 cli，生成操作查 generate，检查结果查 pipeline 与 report。
+
+首查 `src/main.rs` 中的 `main`。
+
+| 文件 | 职责 |
+|---|---|
+| `src/main.rs` | 宿主入口与跨 crate 别名 |
+| `src/cli.rs` | 参数解析、无头任务分派和 GUI 启动 |
+| `src/generate.rs` | cli 的生成与实时重新生成子模块 |
+| `crates/model-core/src/pipeline.rs` | 草稿骨架、蒙皮求值和检查报告编排 |
+| `crates/model-core/src/report.rs` | 报告输出接口与写入实现 |

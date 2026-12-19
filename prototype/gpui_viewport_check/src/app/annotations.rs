@@ -161,13 +161,15 @@ impl StudioPrototype {
             state.touch();
         }
         self.sync_annotation_state();
+        self.record_annotations();
     }
 
     pub(crate) fn finish_adjustment(&mut self) {
         self.annotation_drag = None;
         self.annotation_adjust_active = false;
         self.annotation_confirm_close = false;
-        self.annotation_window = None;
+        self.annotation_expanded = false;
+        self.history.clear_annotations();
         self.annotation_note.clear();
         if let Ok(mut state) = self.annotation_overlay.lock() {
             state.visible = false;
@@ -181,6 +183,7 @@ impl StudioPrototype {
         if self.annotation_busy() { return false; }
         self.cancel_annotation_drag();
         if self.annotation_dirty() {
+            self.annotation_expanded = true;
             self.annotation_confirm_close = true;
             return false;
         }
@@ -326,6 +329,7 @@ impl StudioPrototype {
             return false;
         };
         let Some(point) = state.find(&key).cloned() else { return false };
+        self.record_annotations();
         let Ok(camera) = self.camera.lock().map(|camera| *camera) else { return true };
         let axis = Vec3::new(
             camera.yaw.sin() * camera.pitch.cos(),
@@ -417,7 +421,9 @@ impl StudioPrototype {
     }
 
     pub(crate) fn annotation_pointer_up(&mut self) -> bool {
-        self.annotation_drag.take().is_some()
+        if self.annotation_drag.take().is_none() { return false; }
+        self.record_annotations();
+        true
     }
 
     /// Wheel while dragging a body marker: move it along the camera axis.

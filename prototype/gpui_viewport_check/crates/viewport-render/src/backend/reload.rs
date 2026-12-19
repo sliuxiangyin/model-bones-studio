@@ -1,0 +1,188 @@
+//! Swap the model behind the running renderer.
+//!
+//! The GPU device, the pipelines and the native swapchain stay exactly as
+//! they are: only the model-dependent resources (mesh buffers, base-colour
+//! textures, BlendShape tables, skeleton overlay) are rebuilt. The wgpu child
+//! window therefore stays valid, so the viewport keeps drawing while another
+//! GLB is loaded.
+
+use super::*;
+use std::path::Path;
+
+impl GpuRenderer {
+    /// Load `model_path` into the running renderer.
+    ///
+    /// Everything the new file brings (mesh, textures, rig, morph targets) is
+    /// rebuilt on the current device; everything the file does not bring
+    /// (device, pipelines, swapchain, framebuffer size) is kept.
+    pub fn reload_model(&mut self, model_path: &Path) -> Result<String> {
+        let loaded = crate::loader::load_glb(model_path).map_err(|error| {
+            anyhow::anyhow!(
+                "{} 不是可加载的二进制 GLB：{error:#}（需要带 BIN 数据块、含三角网格的文件）",
+                model_path.display()
+            )
+        })?;
+        // Morph sidecar next to the GLB, same naming rule as the first load.
+        let morph_sidecar = model_path.with_file_name(format!(
+            "{}_faceit_morphs.json",
+            model_path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        ));
+        let sculpt = sculpt::StudioSculpt::load(&loaded, &morph_sidecar)?;
+        let morph_runtime = sculpt
+            .as_ref()
+            .filter(|_| morph_sidecar.exists())
+            .map(|s| s.runtime())
+            .transpose()?;
+        let sculpt = sculpt.map(|s| Arc::new(std::sync::Mutex::new(s)));
+        let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
+            Arc::new(crate::service::FaceSnapMesh {
+                positions: shell
+                    .mesh
+                    .positions
+                    .iter()
+                    .map(|p| Vec3::new(p.x, p.z, -p.y))
+                    .collect(),
+                triangles: shell.mesh.triangles.clone(),
+            })
+        });
+        let LoadedCharacter {
+            vertices,
+            indices,
+            components,
+            landmarks,
+            skeleton,
+            body_mesh,
+            weights,
+            center,
+            radius,
+            parts,
+            ..
+        } = loaded;
+
+        // --- GPU resources, rebuilt on the same device ---------------------
+        let (texture_array, texture_group) = resources::create_texture_resources(
+            &self.device,
+            &self.queue,
+            &self.texture_layout,
+            model_path,
+            &vertices,
+            &self.mip_chain,
+        )?;
+        self._texture_array = texture_array;
+        self.texture_group = texture_group;
+
+        let vertex_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-preview-vertices"),
+            size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue
+            .write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+        self.vertex_buffer = vertex_buffer;
+
+        let index_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-preview-indices"),
+            size: (indices.len() * std::mem::size_of::<u32>()) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue
+            .write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
+        self.index_buffer = index_buffer;
+        self.index_count = indices.len() as u32;
+        self.all_indices = indices;
+
+        let (morph_offsets_buffer, morph_entries_buffer, morph_group) =
+            resources::create_morph_resources(
+                &self.device,
+                &self.queue,
+                &self.morph_layout,
+                morph_runtime.as_ref(),
+                vertices.len(),
+                &self.morph_weights_buffer,
+                &self.weight_heat_buffer,
+            )?;
+        self._morph_offsets_buffer = morph_offsets_buffer;
+        self._morph_entries_buffer = morph_entries_buffer;
+        self.morph_group = morph_group;
+
+        // Skeleton overlay: the bone count follows the model, so the source
+        // table and the group that reads it are rebuilt too.
+        let line_radius = 3.0 * self.width as f32 / WIDTH as f32;
+        let sources = resources::bone_overlay_sources(&skeleton, line_radius);
+        anyhow::ensure!(
+            sources.len() <= MAX_OVERLAY_INSTANCES as usize,
+            "overlay needs {} instances but the cap is {MAX_OVERLAY_INSTANCES}",
+            sources.len()
+        );
+        let overlay_source_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-overlay-sources"),
+            size: (sources.len() * std::mem::size_of::<OverlaySource>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue
+            .write_buffer(&overlay_source_buffer, 0, bytemuck::cast_slice(&sources));
+        self._overlay_source_buffer = overlay_source_buffer;
+        self.overlay_instance_count = sources.len() as u32;
+        let overlay_compute_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("character-overlay-source-group"),
+            layout: &self.overlay_source_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self._overlay_source_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.overlay_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        self.overlay_compute_group = overlay_compute_group;
+
+        // --- CPU-side model state -----------------------------------------
+        self.center = center;
+        self.radius = radius;
+        self.face_snap = face_snap;
+        self.landmarks = landmarks;
+        self.skeleton = skeleton;
+        self.body_mesh = body_mesh;
+        self.weights = weights;
+        self.rig_bind = RigBind::build(&self.skeleton);
+        self.parts = parts;
+        self.components = components;
+        self.sculpt = sculpt;
+        self.sculpt_active = false;
+        self.blink_marks.clear();
+        self.morph_runtime = morph_runtime;
+        self.morph_state = MorphState::with_shape_count(
+            self.morph_runtime
+                .as_ref()
+                .map_or(0, |runtime| runtime.names.len()),
+        );
+
+        // Every cache describes the old model: drop them so the next frame
+        // rewrites joints, overlay rows, annotations and morph weights.
+        self.cached_pose = None;
+        self.cached_camera = None;
+        self.cached_selected_bone = None;
+        self.cached_selected_part = None;
+        self.cached_hidden_bones = None;
+        self.cached_annotation = None;
+        self.cached_morph = None;
+        self.cached_weight_heat = None;
+        self.cached_controller_overlay = None;
+        self.hidden_bone_mask = [0; 2];
+
+        let name = model_path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(format!("已加载 {name}（{} 骨）", self.skeleton.bones.len()))
+    }
+}

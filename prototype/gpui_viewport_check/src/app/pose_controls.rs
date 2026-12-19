@@ -314,10 +314,12 @@ impl StudioPrototype {
     pub(crate) fn enter_app_mode(&mut self, mode: AppMode) {
         if self.app_mode == mode {
             self.mode_menu_open = false;
+            self.light_menu_open = false;
             return;
         }
         if self.annotation_adjust_active && !self.request_annotation_close() {
             self.mode_menu_open = false;
+            self.light_menu_open = false;
             return;
         }
         self.cancel_pose_modal();
@@ -327,6 +329,7 @@ impl StudioPrototype {
         self.pose_modal = None;
         self.pose_msg = None;
         self.mode_menu_open = false;
+        self.light_menu_open = false;
         self.set_selected(None);
     }
 

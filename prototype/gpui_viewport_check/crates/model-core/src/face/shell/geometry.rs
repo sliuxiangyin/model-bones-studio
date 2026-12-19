@@ -49,10 +49,14 @@ pub(super) const SLICE_JITTER: f32 = 1.3e-6;
 pub(super) const CHAIN_TOLERANCE: f32 = 1e-6;
 /// 落在缝线上的顶点（两条唇缘本身）按离哪条唇缘曲线近归属。
 pub(super) const SEAM_EPSILON: f32 = 0.002;
-/// 缝端点之外径向软过渡的半径（以端点为圆心）。
-pub(super) const CORNER_RADIUS: f32 = 0.03;
-/// 软过渡在缝线法向上的半宽。
-pub(super) const CORNER_HALF_WIDTH: f32 = 0.03;
+/// 缝端点之外径向软过渡的半径（以端点为圆心），按**检出缝宽**的比例定标。
+///
+/// 原来写死绝对长度（0.03），只对 nren-12 这一张嘴成立：换资产嘴宽一变，
+/// 过渡带就失配（宽嘴被撕、窄嘴过渡太宽）。按缝宽取比例后，过渡带跟着
+/// 嘴宽走，换脸自动跟着走。
+pub(super) const CORNER_RADIUS_RATIO: f32 = 0.2;
+/// 软过渡在缝线法向上的半宽，同样按缝宽比例定标。
+pub(super) const CORNER_HALF_WIDTH_RATIO: f32 = 0.2;
 /// 多数表决修正的轮数。
 pub(super) const SMOOTHING_PASSES: usize = 4;
 
