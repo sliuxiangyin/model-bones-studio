@@ -1,5 +1,7 @@
 # UI 样式规范（gpui-kit 1.0）— 项目固定标注
 
+**规范版本：1.1（2026-12-19）**。以检查器实际字号和颜色为基准，解决标注面板与检查器同级文字大小、对比度不一致的问题。文件名和 gpui-kit 依赖版本不变。
+
 **状态：** 冻结。后续所有界面改动以此为准，不得回退到散落的手写 `rgb()` 魔法数。
 
 ## 1. 版本与技术栈
@@ -58,12 +60,27 @@
 - 药丸/圆点：`rounded_full`（用 `theme.radius_full()`，主题为 0 时自动方化）。
 - 不写死 `rounded(px(8.))`。
 
-## 6. 字体
+## 6. 字体与用色（1.1）
 
-- 正文：默认（`cx.theme().font_family`，16px 基准）。
-- 次要/数值：`text_sm()` / `text_xs()`，单位与说明用 `muted_foreground`。
-- 等宽数值（坐标、偏差统计）：`font_family(theme.mono_font_family)` + `text_xs()`，保证列对齐。
-- 标题用加粗 `font_weight(FontWeight::BOLD)` + `foreground`，不靠颜色堆层级。
+以下为暗色工作区的**逻辑像素**。系统 DPI 由 GPUI 统一处理，不对字号额外乘缩放因子。检查器和标注面板共用 [palette::text](../prototype/gpui_viewport_check/src/ui/palette.rs) 和 [panel_title / panel_heading](../prototype/gpui_viewport_check/src/ui/widgets.rs)。正文用主题字体，计数和对齐数值用主题等宽字体。颜色值只用于设计核对，业务代码使用对应语义函数。
+
+| 固定位置 / 示例 | 字号 | 字重 | 前景色（palette） |
+| --- | ---: | --- | --- |
+| 面板标题：检查器、标注、左手·局部标注 | 13 / TITLE | Bold 700 | fg · #E6E8EC |
+| 区块标题：视角、自动识别、自动绑定；折叠组标题：主体、眼球等 | 12 / ROW | Semibold 600 | muted · #9AA1AD |
+| 树根、选中 Tab | 12 / ROW | Semibold 600 | fg |
+| 对象名、选择器条目、普通树行 | 12 / ROW | Regular 400 | fg，隐藏或禁用用 muted |
+| 面板底栏取消 / 保存 | 12 / ROW | 400 / 600 | 取消用 fg；保存用 fg 浅底、panel 深色字 |
+| 识别按钮、框选、特写工具、行内确认 | 11 / DETAIL | Regular 400 | fg；禁用用 muted |
+| 说明、单位、次级标签、识别状态、手部提示、次级骨骼行 | 11 / DETAIL | Regular 400 | muted；可操作正文用 fg |
+| 对象数、形态数、组计数与未找到 | 10 / COUNT | Regular 400 | muted，数字等宽 |
+| 状态异常（不改变所在位置字号） | 随行 | 随行 | 待调整 / 待确认用 warning #E0A640；失败用 danger #E06A6A；通过徽章用 success #4FB67A |
+
+- 面板底色 panel #252830，卡片 card #2A2D35，边框 border #3A3E48。选中用 accent #4F8FF7；强调底上的文字用 accent_fg。常态「已识别」仅作辅助信息，不整行染绿。异常同时写明原因，不能只依赖颜色。
+- 正文行高为字号的 1.5 倍，说明行高 1.4 倍。计数靠右，长对象名截断，不通过放大字号区分层次。按钮需明确指定组件尺寸和字号，图标大小与文字字号独立。
+- 标注收起按钮放在视口右边缘、罗盘下方，距视口上沿 152 逻辑像素，26 × 28。高度不足时向上限位，绘制与原生窗口命中区共用同一矩形。× 只收起面板，切换模式不弹二次确认，保存与取消固定在底部。
+
+> 1.0 历史口径：16px 为主题正文基准，次级文字用 text_sm / text_xs。1.1 起密集面板以本表为准，不使用相对字号覆盖固定层级。其他界面沿用主题基准。
 
 ## 7. 信息层级（INSPECTOR 面板固定结构）
 
@@ -84,7 +101,7 @@
 5. **骨架 / 蒙皮 / 姿态** — 检查结果，pass/warning/draft 用语义色徽章区分
 
 规则：
-- 区块标题统一 `text_xs` + `muted_foreground` + 大写；标题与内容 `gap_1`。
+- 区块标题统一采用第 6 节的 12px 半粗次要色；标题与内容 `gap_1`。
 - 状态徽章：pass=`success`，warning/draft=`warning`，error=`danger`，用 `accent`/`primary` 表示选中。
 - 数值列用等宽字体右对齐；正负/偏差用 `muted_foreground`，超标值用 `warning`。
 - 图例色块保留数据语义色（琥珀/蓝/粉/银），旁边文字用 `foreground`。

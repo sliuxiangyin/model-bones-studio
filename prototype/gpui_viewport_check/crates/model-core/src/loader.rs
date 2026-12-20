@@ -20,12 +20,16 @@ use crate::pose::RigBind;
 use crate::skeleton::{DraftSkeleton, generate_draft_skeleton};
 use crate::skinning::{BodyMesh, JawRegion, NearestSegmentSolver, SkinWeights, WeightSolver};
 
-/// Side length every decoded base-color texture is resized to before being
-/// stacked into the `texture_2d_array`. 2048 with Triangle is the quality/speed
-/// compromise: 8192² sources downscaled 4x keep fabric/hair detail for the
-/// 1280² viewport, while avoiding the 20 s cold start of Lanczos3→2048.
+/// Preferred side length every decoded base-color texture is resized to
+/// before being stacked into the `texture_2d_array`. 4096 with Triangle keeps
+/// the face and skin detail of 4K sources that 2048 blurred away, at 4x the
+/// GPU memory and a longer cold start.
+///
+/// This is the *preferred* size; the size actually used is
+/// `runtime::texture_size()`, which the renderer fits to the device's
+/// `max_texture_dimension_2d`.
 /// GPU-side mipmaps (generated in the backend) keep minification clean.
-pub const TEXTURE_SIZE: u32 = 2048;
+pub const TEXTURE_SIZE: u32 = 4096;
 /// Sentinel layer for primitives without a base-color texture; the shader
 /// falls back to the per-vertex color (baseColorFactor / COLOR_0) for these.
 pub const NO_TEXTURE_LAYER: u32 = u32::MAX;
@@ -54,7 +58,7 @@ pub struct Vertex {
     pub joints: [u32; 4],
     /// LBS weights matching `joints`, summing to 1.
     pub weights: [f32; 4],
-    /// Stable component id (derived from the GLB node name). 0 is reserved for
+    /// Stable component id (derived from the GLB node index). 0 is reserved for
     /// background; the renderer writes this to the part-id attachment so a
     /// screen click can identify which component was hit.
     pub part_id: u32,
@@ -82,14 +86,20 @@ impl Vertex {
 /// 下牙部件的几何（口裂定标靠它）。
 
 mod weights;
+mod binding_cache;
+use binding_cache::{BindingInputs, Strategy};
 mod hand_fit;
 mod hand_markers;
 #[cfg(test)]
 mod hand_tests;
 #[cfg(test)]
 mod jaw_tests;
+#[cfg(test)]
+mod part_sidecar_tests;
+#[cfg(test)]
+mod part_rules_tests;
 
-use weights::{apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules, apply_jaw_region_gate, derive_face_bones, face_front_limit, head_shell, head_shell_part, lower_teeth_geometry};
+use weights::{apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules, apply_jaw_region_gate, derive_face_bones, face_front_limit, head_region_floor, head_shell, head_shell_part, lower_teeth_geometry};
 
 pub const BODY_NODE_NAME: &str = "3d人物头部模型";
 
@@ -122,27 +132,35 @@ pub struct MeshPart {
 /// its index in the inventory vector.
 #[derive(Clone, Debug)]
 pub struct Component {
-    /// Node name from the GLB, used verbatim as the floating label.
+    /// Node label; duplicate names include the GLB node index.
     pub name: String,
 }
 
-/// Registry that assigns a stable 1-based component id per node name.
+/// Keep the existing name/primitive sidecar keys for unambiguous names. For
+/// collisions, reserve every original label before assigning node-qualified keys.
 #[derive(Default)]
 struct ComponentRegistry {
-    ids: std::collections::HashMap<String, u32>,
+    ids: HashMap<usize, u32>,
     names: Vec<String>,
+    reserved: HashMap<String, usize>,
 }
 
 impl ComponentRegistry {
-    /// Look up or create the id for `name`. Index 0 stays reserved for
-    /// background so 0 can mean "no component" everywhere.
-    fn id_for(&mut self, name: &str) -> u32 {
-        if let Some(&id) = self.ids.get(name) {
-            return id;
+    fn reserve(&mut self, name: &str) {
+        *self.reserved.entry(name.to_owned()).or_default() += 1;
+    }
+
+    fn id_for(&mut self, node: usize, name: &str) -> u32 {
+        if let Some(&id) = self.ids.get(&node) { return id; }
+        let mut label = name.to_string();
+        if self.reserved.get(name).is_some_and(|n| *n > 1) {
+            label = format!("{name} [#{node}]");
+            while self.reserved.contains_key(&label) { label.push('′'); }
+            self.reserved.insert(label.clone(), 1);
         }
         let id = self.names.len() as u32 + 1;
-        self.names.push(name.to_string());
-        self.ids.insert(name.to_string(), id);
+        self.names.push(label);
+        self.ids.insert(node, id);
         id
     }
 }
@@ -160,6 +178,7 @@ pub struct ShellRange {
 }
 
 /// Everything extracted from the GLB in one deterministic load pass.
+#[derive(Clone)]
 pub struct LoadedCharacter {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -176,6 +195,9 @@ pub struct LoadedCharacter {
     pub parts: Vec<MeshPart>,
     /// P2-0 part classification and rigid-binding decisions.
     pub classifications: Vec<PartClassification>,
+    /// 部件几何签名：写/读 `<stem>.part-classification.json` 时要带上它，
+    /// 部件增删或尺寸变了，旧的人工确认就整份作废。
+    pub part_signature: String,
     /// P2-2 face bones derived from the mesh, with the derivation note.
     pub facial_bones: Vec<crate::face_bones::FacialBoneSpec>,
     /// C3 眼球骨枢轴校正记录（`eye_l/r` 骨头落点与校正幅度）。
@@ -195,33 +217,8 @@ pub struct LoadedCharacter {
     pub hand_rebuilt: (usize, usize),
 }
 
-/// `load_glb`'s caller so the file is read once.
-pub fn load_textures(document: &gltf::Document, blob: &[u8]) -> Result<Vec<Vec<u8>>> {
-    let mut layers = Vec::new();
-    for image in document.images() {
-        let (bytes, mime_type) = match image.source() {
-            gltf::image::Source::View { view, mime_type } => {
-                let start = view.offset();
-                let end = start + view.length();
-                anyhow::ensure!(end <= blob.len(), "image buffer view is out of bounds");
-                (&blob[start..end], mime_type)
-            }
-            gltf::image::Source::Uri { uri, .. } => {
-                return Err(anyhow!("embedded GLB image uses unsupported external URI {uri}"));
-            }
-        };
-        let format = match mime_type {
-            "image/png" => image::ImageFormat::Png,
-            "image/jpeg" => image::ImageFormat::Jpeg,
-            other => return Err(anyhow!("unsupported image MIME type {other}")),
-        };
-        let decoded = image::load_from_memory_with_format(bytes, format)
-            .with_context(|| format!("failed to decode base-color image {}", image.index()))?;
-        let resized = decoded.resize_exact(TEXTURE_SIZE, TEXTURE_SIZE, image::imageops::FilterType::Triangle);
-        layers.push(resized.into_rgba8().into_raw());
-    }
-    Ok(layers)
-}
+mod textures;
+pub use textures::{base_color_layers, base_color_layers_until, load_textures};
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct BodyAnnotation {
@@ -307,8 +304,21 @@ pub fn save_body_landmarks(path: &Path, loaded: &LoadedCharacter) -> Result<()> 
 /// Keeps a `.bak` copy of the previous sidecar and swaps the new file in
 /// atomically; the existing version/vertex-signature checks still guard reloads.
 pub fn write_body_annotations(path: &Path, signature: &str, points: &[crate::annotation::AnnotationPoint]) -> Result<()> {
+    write_body_annotations_with_sources(path, signature, points, &[])
+}
+
+/// Preserve detection provenance when only an unrelated marker was edited.
+pub fn write_body_annotations_with_sources(path: &Path, signature: &str, points: &[crate::annotation::AnnotationPoint], refreshed: &[&str]) -> Result<()> {
     let target = path.with_extension("body-landmarks.json");
     let mut data = body_annotation_file_from_points(points);
+    let previous = body_landmark_sources(path);
+    for point in data.points.iter_mut().filter(|p| !p.edited) {
+        if refreshed.contains(&point.id.as_str()) {
+            point.source = "mediapipe_pose".into();
+        } else if let Some(source) = previous.get(&point.id).filter(|s| s.starts_with("mediapipe_")) {
+            point.source.clone_from(source);
+        }
+    }
     data.vertex_signature = signature.to_string();
     // A hand cache can be missing or stale. Preserve previously edited joints
     // for that side, without inventing coordinates for the current skeleton.
@@ -322,6 +332,226 @@ pub fn write_body_annotations(path: &Path, signature: &str, points: &[crate::ann
     std::fs::write(&temp, bytes)?;
     std::fs::rename(&temp, &target).with_context(|| format!("写入 {} 失败", target.display()))?;
     Ok(())
+}
+
+/// One detected body point, ready to be merged into the sidecar.
+#[derive(Clone, Debug)]
+pub struct DetectedBodyPoint {
+    pub id: String,
+    /// SHA space position.
+    pub position: Vec3,
+    /// 0..1 confidence.
+    pub confidence: f32,
+    /// Where the point came from: `mediapipe_pose` for the body detector,
+    /// `mediapipe_face` for the jaw and eyes the face detector provides.
+    pub source: String,
+}
+
+/// What one detection merge changed.
+#[derive(Clone, Debug, Default)]
+pub struct DetectionMerge {
+    /// Points refreshed from the detection.
+    pub updated: usize,
+    /// Points the user had dragged; kept exactly as they were.
+    pub kept_manual: usize,
+    /// Detected ids that are not part of the body's landmark set.
+    pub unknown: Vec<String>,
+}
+
+/// Merge detection results into `<stem>.body-landmarks.json`.
+
+/// Points the user dragged (`edited`) are left alone: re-running the
+/// detection must not throw manual work away. Everything else is refreshed
+/// from the detection, marked unconfirmed and sourced from the detector.
+pub fn merge_body_detection(
+    path: &Path,
+    signature: &str,
+    base: &[LandmarkCandidate],
+    detected: &[DetectedBodyPoint],
+) -> Result<DetectionMerge> {
+    let target = path.with_extension("body-landmarks.json");
+    // Start from the existing sidecar when it belongs to this model, otherwise
+    // from the geometric candidates.
+    let existing = std::fs::read(&target)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<BodyAnnotation>(&bytes).ok())
+        .filter(|saved| saved.version == 1 && saved.vertex_signature == signature);
+    let mut points: Vec<BodyPoint> = match existing {
+        Some(saved) => saved.points,
+        None => base
+            .iter()
+            .map(|landmark| BodyPoint {
+                id: landmark.id.into(),
+                sha_position: landmark.position.to_array(),
+                confidence: landmark.confidence,
+                confirmed: landmark.confirmed,
+                source: "geometry_t_pose".into(),
+                auto_position: Some(landmark.auto_position.to_array()),
+                edited: landmark.edited,
+            })
+            .collect(),
+    };
+
+    let mut merge = DetectionMerge::default();
+    for point in detected {
+        let Some(index) = points.iter().position(|saved| saved.id == point.id) else {
+            merge.unknown.push(point.id.clone());
+            continue;
+        };
+        if points[index].edited || points[index].confirmed {
+            merge.kept_manual += 1;
+            continue;
+        }
+        let saved = &mut points[index];
+        saved.sha_position = point.position.to_array();
+        saved.confidence = point.confidence.clamp(0.0, 1.0);
+        // A detected point is a candidate again: the user has to confirm it.
+        saved.confirmed = false;
+        saved.source = point.source.clone();
+        saved.auto_position = Some(point.position.to_array());
+        saved.edited = false;
+        merge.updated += 1;
+    }
+
+    let file = BodyAnnotation {
+        version: 1,
+        vertex_signature: signature.to_string(),
+        points,
+    };
+    let bytes = serde_json::to_vec_pretty(&file)?;
+    if target.try_exists()? {
+        let backup = target.with_extension("json.bak");
+        std::fs::copy(&target, &backup).with_context(|| format!("备份 {} 失败", target.display()))?;
+    }
+    let temp = target.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(&temp, &target).with_context(|| format!("写入 {} 失败", target.display()))?;
+    Ok(merge)
+}
+
+/// How many skins (armatures) the GLB carries.
+///
+/// The Studio binds a character itself, so a model that already has a rig is
+/// reported rather than silently re-bound.
+pub fn glb_skin_count(path: &Path) -> Result<usize> {
+    let gltf = gltf::Gltf::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    Ok(gltf.document.skins().len())
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct PartClassificationFile {
+    version: u32,
+    geometry_signature: String,
+    parts: Vec<PartClassificationEntry>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct PartClassificationEntry {
+    node: String,
+    primitive: usize,
+    kind: String,
+}
+
+/// 部件几何签名：部件增删或尺寸变化都会让旧的人工确认失效。
+pub fn part_classification_signature(parts: &[PartGeometry]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for part in parts {
+        part.node.hash(&mut hasher);
+        part.primitive.hash(&mut hasher);
+        part.triangles.hash(&mut hasher);
+        for value in [part.min.x, part.min.y, part.min.z, part.max.x, part.max.y, part.max.z] {
+            value.to_bits().hash(&mut hasher);
+        }
+    }
+    format!("{:016x}", hasher.finish())
+}
+
+/// 读 `<stem>.part-classification.json`，把人工确认的类别盖到自动分类上。
+///
+/// 只认人工确认过的部件；sidecar 里没有的部件保持自动分类结果。部件几何签名
+/// 不符（部件增删或尺寸变了）时整份 sidecar 作废、回到自动分类——宁可重新
+/// 确认，也不用过期的人工结论。读不到或解析失败同样静默回退：分类 sidecar
+/// 不该让模型加载失败。
+pub fn restore_part_classifications(
+    path: &Path,
+    signature: &str,
+    classifications: &mut [PartClassification],
+) {
+    let target = path.with_extension("part-classification.json");
+    let Ok(bytes) = std::fs::read(&target) else { return };
+    let Ok(file) = serde_json::from_slice::<PartClassificationFile>(&bytes) else { return };
+    if file.version != 1 || file.geometry_signature != signature {
+        for entry in classifications.iter_mut() {
+            entry.note = format!("{}（部件几何已变化，旧的人工确认作废）", entry.note);
+        }
+        return;
+    }
+    for saved in &file.parts {
+        let Some(kind) = PartKind::from_label(&saved.kind) else { continue };
+        let Some(entry) = classifications
+            .iter_mut()
+            .find(|entry| entry.node == saved.node && entry.primitive == saved.primitive)
+        else {
+            continue;
+        };
+        entry.kind = kind;
+        entry.confirmed = true;
+        entry.manual = true;
+        entry.confidence = 1.0;
+        entry.note = format!("人工确认为 {}", kind.label());
+    }
+}
+
+/// 写人工确认的部件类别到 `<stem>.part-classification.json`（覆盖式）。
+///
+/// `manual` 是完整的人工确认列表；空列表会删掉 sidecar，免得留一份空表。
+pub fn write_part_classifications(
+    path: &Path,
+    signature: &str,
+    manual: &[(String, usize, PartKind)],
+) -> Result<()> {
+    let target = path.with_extension("part-classification.json");
+    if manual.is_empty() {
+        if target.try_exists()? {
+            std::fs::remove_file(&target)?;
+        }
+        return Ok(());
+    }
+    let file = PartClassificationFile {
+        version: 1,
+        geometry_signature: signature.to_string(),
+        parts: manual
+            .iter()
+            .map(|(node, primitive, kind)| PartClassificationEntry {
+                node: node.clone(),
+                primitive: *primitive,
+                kind: kind.label().to_string(),
+            })
+            .collect(),
+    };
+    std::fs::write(&target, serde_json::to_vec_pretty(&file)?)?;
+    Ok(())
+}
+
+/// 读身体标注 sidecar 里每个点的来源标记（id → source）。
+///
+/// sidecar 不存在或解析不了时返回空表。调用方据此分清哪些点是检测得到的、
+/// 哪些只是几何比例估出来的——后者正是这套流程要替换掉的东西，不能拿来
+/// 当测量结果用。
+pub fn body_landmark_sources(path: &Path) -> HashMap<String, String> {
+    let target = path.with_extension("body-landmarks.json");
+    let Ok(bytes) = std::fs::read(&target) else {
+        return HashMap::new();
+    };
+    let Ok(saved) = serde_json::from_slice::<BodyAnnotation>(&bytes) else {
+        return HashMap::new();
+    };
+    saved
+        .points
+        .into_iter()
+        .map(|point| (point.id, point.source))
+        .collect()
 }
 
 fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [LandmarkCandidate]) -> Result<()> {
@@ -339,7 +569,7 @@ fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [Landmark
     }
     for current in landmarks {
         let finger = crate::annotation::is_finger_marker(current.id);
-        if finger && !saved.points.iter().any(|p| p.id == current.id && p.edited) {
+        if finger && !saved.points.iter().any(|p| p.id == current.id && (p.edited || p.confirmed)) {
             continue;
         }
         let p = saved.points.iter().find(|p| p.id == current.id).with_context(|| format!("缺少身体标注 {}", current.id))?;
@@ -359,6 +589,36 @@ fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [Landmark
 }
 
 pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
+    read_character(path, Strategy::Default).map(|(loaded, _)| loaded)
+}
+
+/// Experimental solvers share the local rules and vertex assembly, but never
+/// read or publish the default solver's persistent cache.
+pub fn load_glb_with_solver(path: &Path, solver: &dyn WeightSolver) -> Result<LoadedCharacter> {
+    read_character(path, Strategy::Custom(solver)).map(|(loaded, _)| loaded)
+}
+
+/// Keep the original binary chunk alive for rendering; CPU-only callers drop it immediately.
+pub fn load_glb_with_images(path: &Path) -> Result<(LoadedCharacter, gltf::Gltf, Vec<u32>)> {
+    let (mut loaded, file) = read_character(path, Strategy::Default)?;
+    let images = textures::compact(&mut loaded.vertices);
+    Ok((loaded, file, images))
+}
+
+/// Wall time inside the real loader, excluding file I/O and skeleton construction.
+#[derive(Default)]
+pub struct WeightTiming {
+    pub solve: std::time::Duration,
+    pub local_rules: std::time::Duration,
+}
+
+pub fn load_glb_profiled(path: &Path) -> Result<(LoadedCharacter, WeightTiming)> {
+    let mut timing = WeightTiming::default();
+    let (character, _) = read_character(path, Strategy::Profile(&mut timing))?;
+    Ok((character, timing))
+}
+
+fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacter, gltf::Gltf)> {
     let gltf = gltf::Gltf::open(path).with_context(|| format!("failed to load GLB {}", path.display()))?;
     let blob = gltf.blob.as_deref().ok_or_else(|| {
         anyhow!(
@@ -376,6 +636,9 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     let mut body_ranges: Vec<(u32, usize, usize)> = Vec::new();
     let mut parts: Vec<MeshPart> = Vec::new();
     let mut registry = ComponentRegistry::default();
+    for node in gltf.document.nodes().filter(|n| n.mesh().is_some()) {
+        registry.reserve(node.name().unwrap_or(&format!("node_{}", node.index())));
+    }
     let body = select_body(&scene)?;
     for node in scene.nodes() {
         append_node(node, body, Mat4::IDENTITY, blob, &mut vertices, &mut indices, &mut body_points, &mut body_triangles, &mut body_ranges, &mut parts, &mut registry)?;
@@ -395,6 +658,28 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     }
     let center = (min + max) * 0.5;
     let radius = (max - min).length() * 0.5;
+    // P2-0/P2-1: 部件分类要在解权重之前完成——面部权重规则要用牙齿几何来
+    // 划分上下唇，绑定表也要用同一份分类结果。
+    let part_geometry: Vec<PartGeometry> = parts
+        .iter()
+        .map(|part| {
+            PartGeometry::from_scene_bounds(
+                part.node.clone(),
+                part.primitive,
+                part.index_count / 3,
+                part.min,
+                part.max,
+            )
+        })
+        .collect();
+    let body_part = parts.iter().find(|part| part.is_body).context("主体缺少三角面")?;
+    let part_signature = part_classification_signature(&part_geometry);
+    let mut classifications = crate::face::parts::classify_body(&part_geometry, &body_part.node);
+    restore_part_classifications(path, &part_signature, &mut classifications);
+    crate::face::parts::apply_body_selection(
+        &mut parts, &classifications, &vertices, &indices,
+        &mut body_points, &mut body_triangles, &mut body_ranges,
+    )?;
     // Body height in the SHA Z-up frame, computed exactly like the landmark
     // generator so draft bones and candidates share one scale reference.
     let mut body_min = Vec3::splat(f32::INFINITY);
@@ -424,22 +709,7 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     // behind `WeightSolver` so a diffusion solver can replace it later
     // without touching this call site.
     let body_mesh = Arc::new(BodyMesh { positions: body_points, triangles: body_triangles });
-    // P2-0/P2-1: 部件分类要在解权重之前完成——面部权重规则要用牙齿几何来
-    // 划分上下唇，绑定表也要用同一份分类结果。
-    let part_geometry: Vec<PartGeometry> = parts
-        .iter()
-        .map(|part| {
-            PartGeometry::from_scene_bounds(
-                part.node.clone(),
-                part.primitive,
-                part.index_count / 3,
-                part.min,
-                part.max,
-            )
-        })
-        .collect();
-    let body_part = parts.iter().find(|part| part.is_body).context("主体缺少三角面")?;
-    let classifications = crate::face::parts::classify_body(&part_geometry, &body_part.node);
+    crate::face::parts::refine_bindings(&part_geometry, &mut classifications, &landmarks);
     // 头壳（焊接后）：面部骨与口裂曲线都在它上面推导，只算一次。
     let shell = head_shell(&parts, &vertices, &indices);
     // P2-1: 口裂分区靠实测的两条唇缘曲线；拿不到就退回下牙顶面的高度阈值。
@@ -462,38 +732,36 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     // 否则 `brow_l/r` 不在 palette 里，眉周权重带无从写起。
     let mut skeleton = skeleton.as_ref().clone();
     let brow_meshes = brow_meshes(&parts, &vertices, &classifications);
-    let (facial_specs, lid_bands) =
+    let (facial_specs, mut lid_bands) =
         derive_face_bones(shell.as_ref().map(|shell| &shell.mesh), &part_geometry, &classifications, &brow_meshes);
+    // Boundary loops can be traversed either way. Fix the projection order so
+    // reversing a segment cannot change the last bits of eyelid weights.
+    for band in &mut lid_bands {
+        if let (Some(a), Some(b)) = (band.arc.first(), band.arc.last()) {
+            if a.to_array().map(f32::to_bits) > b.to_array().map(f32::to_bits) {
+                band.arc.reverse();
+            }
+        }
+    }
     let facial_bones = facial_specs.clone();
     crate::skeleton::append_facial_bones(&mut skeleton, &facial_specs);
     // C3: 眼球骨原先落在 landmark 估的点（`center_x ± width*0.036`），绕它转
     // 等于让眼珠在眼窝里打滑。这里把它挪到眼球部件包围盒中心——和上睑骨用的
     // 是同一个球心，眨眼与转眼才绕同一根轴。
-    let eye_pivots = relocate_eye_pivots(&mut skeleton, &part_geometry, &classifications);
+    let eye_pivots = relocate_eye_pivots(&mut skeleton, &part_geometry, &classifications, &landmarks);
     let skeleton = Arc::new(skeleton);
-    let solver = NearestSegmentSolver::default();
-    let mut solved_weights = solver
-        .solve(&body_mesh, &skeleton)
-        .map_err(anyhow::Error::msg)?;
-    // P1-2 修正：通用求解器把下颌当成一条穿过颅骨的线段——后脑勺、耳后、颈后、
-    // 上胸口都被它抢走（实测头壳 59% 的顶点被下颌主导）。闸门先把下颌的势力
-    // 范围收回到下颌骨自己的地盘，再让面部规则接管口裂分区。
-    apply_jaw_region_gate(&mut solved_weights, &body_mesh, &skeleton, mouth_sheet.as_ref());
-    // P2-1: 面部权重规则要在通用求解器之后覆盖——求解器不知道上唇该锁 head。
-    apply_face_weight_rules(
-        &mut solved_weights,
-        &body_mesh,
-        &part_geometry,
-        &classifications,
-        &body_ranges,
-        mouth_sheet.as_ref(),
-        shell.as_ref().map(|shell| shell.raw_to_welded.as_slice()),
-    );
-    // P2-6: 眉骨现在是 deform 骨，通用求解器会把权重撒到整张脸；先清掉，
-    // 再只在眉线附近的头壳上按规则回填衰减带。
-    apply_brow_weight_rules(&mut solved_weights, &body_mesh, &facial_specs, &body_ranges);
-    // P2-7：指管分区必须在求解器之后——平滑会把邻指权重抹过来。
-    let hand_rebuilt = apply_hand_weight_rules(&mut solved_weights, &body_mesh, &skeleton);
+    let (solved_weights, hand_rebuilt) = BindingInputs {
+        mesh: &body_mesh,
+        skeleton: &skeleton,
+        geometry: &part_geometry,
+        classes: &classifications,
+        ranges: &body_ranges,
+        sheet: mouth_sheet.as_ref(),
+        welded: shell.as_ref().map(|shell| shell.raw_to_welded.as_slice()),
+        facial: &facial_specs,
+        parts: &parts,
+        landmarks: &landmarks,
+    }.bind(strategy, &vertices, &indices)?;
     let weights = Arc::new(solved_weights);
     // P1-3: backfill skin attributes on the body vertices. Non-body meshes
     // keep their root binding so un-bound parts stay at their bind pose.
@@ -516,6 +784,7 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
     // part geometry, and bone assignment needs the finished skeleton.
     let mut classifications = classifications;
     crate::face::assign_bones(&mut classifications, &part_geometry, &skeleton);
+    crate::face::parts::bind_shared_eyes(&parts, &mut classifications, &mut vertices, &skeleton);
     let bone_index_by_name: HashMap<&str, usize> = skeleton
         .bones
         .iter()
@@ -713,12 +982,13 @@ pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
             count,
             body_base,
         });
-    Ok(LoadedCharacter {
+    Ok((LoadedCharacter {
         vertices, indices, components, landmarks, skeleton, body_mesh, weights, center,
-        radius: radius.max(0.01), parts, classifications, facial_bones, eye_pivots, lid_bands,
+        radius: radius.max(0.01), parts, classifications, part_signature,
+        facial_bones, eye_pivots, lid_bands,
         head_shell, mouth_sheet,
         hands, hand_note, hand_rebuilt,
-    })
+    }, gltf))
 }
 
 /// 重新取出**焊接后**的头壳（S3 FaceIt 权重要在焊接网格上求解）。
@@ -770,29 +1040,62 @@ fn relocate_eye_pivots(
     skeleton: &mut DraftSkeleton,
     parts: &[PartGeometry],
     classifications: &[PartClassification],
+    landmarks: &[LandmarkCandidate],
 ) -> Vec<crate::face_bones::EyePivot> {
     let mut out = Vec::new();
     for (part, class) in parts.iter().zip(classifications.iter()) {
-        if class.kind != PartKind::Eyeball {
+        if !class.kind.is_eye() {
+            continue;
+        }
+        // 未确认的眼球部件不校正枢轴：骨头留在 landmark 估算点。眼球骨本来就在
+        // 骨架里，删骨比不校正更糟，所以这里只退回"不校正"。
+        if !class.confirmed {
             continue;
         }
         let center = part.center();
-        let name = if center.x > 0.0 { BoneName::EyeL } else { BoneName::EyeR };
-        let Some(before) = skeleton
-            .bones
-            .iter()
-            .find(|bone| bone.name == name.as_str())
-            .map(|bone| bone.head)
-        else {
+        let selected = class.kind.eye_side();
+        // 导出模型常把两只眼装进同一个部件（"HG_Eyes"）：包围盒横跨双眼，
+        // 中心落在中轴上，分不出左右。身体标注里的 eye_l / eye_r 能分侧。
+        let carries_both = part.shared_eyes()
+            && landmarks.iter().any(|item| item.id == "eye_l")
+            && landmarks.iter().any(|item| item.id == "eye_r");
+        if carries_both {
+            for (bone, id) in [(BoneName::EyeL, "eye_l"), (BoneName::EyeR, "eye_r")] {
+                if selected.is_some_and(|left| left != (id == "eye_l")) { continue; }
+                let Some(point) = landmarks.iter().find(|item| item.id == id) else {
+                    continue;
+                };
+                push_eye_pivot(skeleton, bone, point.position, &mut out);
+            }
             continue;
-        };
-        let Some(offset) = crate::skeleton::relocate_bone_head(skeleton, name, center) else {
-            continue;
-        };
-        out.push(crate::face_bones::EyePivot { bone: name, before, center, offset });
+        }
+        if part.shared_eyes() { continue; }
+        let name = if selected.unwrap_or(center.x > 0.0) { BoneName::EyeL } else { BoneName::EyeR };
+        push_eye_pivot(skeleton, name, center, &mut out);
     }
     out.sort_by(|a, b| a.bone.as_str().cmp(b.bone.as_str()));
     out
+}
+
+/// 把一根眼球骨挪到给定的球心，记录矫正前后的位置。
+fn push_eye_pivot(
+    skeleton: &mut DraftSkeleton,
+    name: BoneName,
+    center: Vec3,
+    out: &mut Vec<crate::face_bones::EyePivot>,
+) {
+    let Some(before) = skeleton
+        .bones
+        .iter()
+        .find(|bone| bone.name == name.as_str())
+        .map(|bone| bone.head)
+    else {
+        return;
+    };
+    let Some(offset) = crate::skeleton::relocate_bone_head(skeleton, name, center) else {
+        return;
+    };
+    out.push(crate::face_bones::EyePivot { bone: name, before, center, offset });
 }
 
 /// 提取每个眉部件的 SHA 空间顶点，供眉骨拟合眉弓弧线。
@@ -805,7 +1108,9 @@ fn brow_meshes(
 ) -> Vec<Vec<Vec3>> {
     let mut out = Vec::new();
     for entry in classifications {
-        if entry.kind != PartKind::Brow {
+        // 与 `derive_face_bones` 同一个门槛：未确认的部件既不推导眉骨，也不给
+        // 眉弓拟合供顶点，两边顺序保持一致。
+        if entry.kind != PartKind::Brow || !entry.confirmed {
             continue;
         }
         let points = parts
@@ -862,7 +1167,8 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
     let is_body_mesh = node.index() == body;
     if let Some(mesh) = node.mesh() {
         // Components are node-level: every primitive of this node shares one id.
-        let component_id = registry.id_for(node_name);
+        let component_id = registry.id_for(node.index(), node_name);
+        let node_name = &registry.names[component_id as usize - 1];
         for (primitive_index, primitive) in mesh.primitives().enumerate() {
             if primitive.mode() != gltf::mesh::Mode::Triangles { continue; }
             let reader = primitive.reader(|buffer| if buffer.index() == 0 { Some(blob) } else { None });

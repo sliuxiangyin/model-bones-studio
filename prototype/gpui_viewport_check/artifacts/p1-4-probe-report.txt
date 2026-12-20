@@ -1,28 +1,18 @@
 === P1-3/P1-4 pose probes (CPU LBS, SHA space) ===
 probe                bone            verts   mean      max     Δx       Δy       Δz      result
-left_arm_raise       upper_arm_l      1996   0.6635   0.7728  -0.0944  -0.0040   0.6564  pass
-right_arm_raise      upper_arm_r      1734   0.6618   0.7720   0.1057  -0.0063   0.6529  pass
-left_elbow_flex      forearm_l        1996   0.5208   0.6709  -0.1745  -0.4872   0.0146  pass
-right_elbow_flex     forearm_r        1734   0.5187   0.6694   0.1760  -0.4844   0.0148  pass
-left_knee_flex       shin_l            538   0.2084   0.7050  -0.0035  -0.1949   0.0462  pass
-right_knee_flex      shin_r            508   0.1698   0.7061   0.0026  -0.1571   0.0347  pass
-neck_turn            neck            28226   0.0567   0.1975  -0.0168  -0.0038  -0.0024  pass
-head_turn            head            16568   0.0656   0.2077  -0.0289  -0.0054  -0.0034  pass
-torso_twist          chest           22958   0.1052   0.5828  -0.0047   0.0050  -0.0017  pass
-left hip isolation: 2637 opposite verts, max drift 0.00000000, active max 5.52102 pass
-right hip isolation: 3631 opposite verts, max drift 0.00000000, active max 5.52241 pass
-left knee isolation: 2637 opposite verts, max drift 0.00000000, active max 1.14731 pass
-right knee isolation: 3631 opposite verts, max drift 0.00000000, active max 1.14920 pass
+left_arm_raise       upper_arm_l      1126   0.1728   0.2441   0.1055   0.0039   0.1362  pass
+right_arm_raise      upper_arm_r      1176   0.1750   0.2438  -0.0984   0.0042   0.1443  pass
+left_elbow_flex      forearm_l        1126   0.1076   0.1966  -0.0625  -0.0649   0.0514  pass
+right_elbow_flex     forearm_r        1176   0.1156   0.2042   0.0644  -0.0744   0.0538  pass
+left_knee_flex       shin_l            678   0.0654   0.1761  -0.0015  -0.0630   0.0128  pass
+right_knee_flex      shin_r            660   0.0616   0.1696   0.0014  -0.0593   0.0118  pass
+neck_turn            neck             2472   0.0156   0.0243   0.0068   0.0007  -0.0002  pass
+head_turn            head              869   0.0140   0.0213   0.0002  -0.0004  -0.0001  pass
+torso_twist          chest             288   0.0142   0.0335   0.0018   0.0006   0.0000  pass
+left hip isolation: 3622 opposite verts, max drift 0.00000000, active max 1.32457 pass
+right hip isolation: 3586 opposite verts, max drift 0.00000000, active max 1.32272 pass
+left knee isolation: 3622 opposite verts, max drift 0.00000000, active max 0.24996 pass
+right knee isolation: 3586 opposite verts, max drift 0.00000000, active max 0.24952 pass
 --- P2-7 finger probes (dominant-bone regions, SHA space) ---
-  fist_l  distal   576 verts  tip→palm 0.2797 → 0.1809 (-35.3%)  mean Δ (-0.2076,-0.0084,-0.1440)
-  palm_l  palm    51 verts  mean displacement 0.00302
-  point_l index tip 0.00000 vs ring tip 0.26155
-  isolate_l worst index drag mean 0.00026 (verts > limit 2.9%)
-  stretch_l max edge stretch 1.67x (pinky, limit 2.5x), thumb opposition+curl 2.71x (limit 3.0x)
-  oppose_l in-plane closure +42.2%  thumb IP -0.1189 (palm -0.0710) tip -0.1672 (palm -0.0427)  dorsal skin +0.0212  buried 9/234 worst +0.0067
-  fist_r  distal   494 verts  tip→palm 0.2735 → 0.1528 (-44.1%)  mean Δ (+0.2040,-0.0040,-0.1466)
-  palm_r  palm    54 verts  mean displacement 0.00330
-  point_r index tip 0.00000 vs ring tip 0.26523
-  isolate_r worst ring drag mean 0.00020 (verts > limit 2.4%)
-  stretch_r max edge stretch 1.60x (pinky, limit 2.5x), thumb opposition+curl 2.38x (limit 3.0x)
-  oppose_r in-plane closure +54.6%  thumb IP -0.1169 (palm -0.0580) tip -0.1511 (palm -0.0343)  dorsal skin +0.0212  buried 0/210 worst +0.0000
+  l: no sample selection for distal finger dominant regions; finger metrics unavailable
+  r: no sample selection for distal finger dominant regions; finger metrics unavailable

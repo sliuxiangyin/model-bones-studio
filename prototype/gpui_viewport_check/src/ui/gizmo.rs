@@ -35,24 +35,22 @@ const LABEL_MIN_FONT_PX: f32 = 9.0;
 /// whenever the gizmo is drawn (it is hidden during sculpt mode).
 pub(crate) fn viewport_overlay_cutouts(app: &StudioPrototype) -> Vec<OverlayCutout> {
     let mut cutouts = Vec::new();
-    if app.mode_menu_open {
-        cutouts.push(OverlayCutout {
-            x: 0.0,
-            y: 0.0,
-            width: 150.0,
-            height: 82.0,
-        });
-    }
-    if app.light_menu_open {
-        if let Some((panel_x, panel_y, _, _)) = app.image_rect {
-            let (menu_x, menu_y) = super::panels::light_menu_rect(app.image_rect);
+    for (open, rect) in [(app.mode_menu_open, &app.mode_menu_rect), (app.light_menu_open, &app.light_menu_rect)] {
+        if !open { continue; }
+        let menu_rect = rect.lock().ok().and_then(|guard| *guard);
+        if let (Some((menu_x, menu_y, menu_w, menu_h)), Some((panel_x, panel_y, _, _))) =
+            (menu_rect, app.image_rect)
+        {
+            let x = (menu_x - panel_x - 6.0).max(0.0);
+            let width = menu_x + menu_w + 6.0 - panel_x - x;
+            if width <= 0.0 { continue; }
             cutouts.push(OverlayCutout {
                 // Cutout coords are relative to the native child window (the
                 // viewport panel), while the menu is positioned in window space.
-                x: (menu_x - panel_x - 6.0).max(0.0),
+                x,
                 y: (menu_y - panel_y - 4.0).max(0.0),
-                width: super::panels::LIGHT_MENU_W + 12.0,
-                height: super::panels::LIGHT_MENU_H + 8.0,
+                width,
+                height: menu_h + 8.0,
             });
         }
     }
@@ -65,6 +63,7 @@ pub(crate) fn viewport_overlay_cutouts(app: &StudioPrototype) -> Vec<OverlayCuto
         }
     }
     cutouts.extend(super::annotation_window::drawer_rect(app));
+    cutouts.extend(super::pose_window::drawer_rect(app));
     cutouts.extend(super::model_picker::picker_rect(app));
     cutouts
 }

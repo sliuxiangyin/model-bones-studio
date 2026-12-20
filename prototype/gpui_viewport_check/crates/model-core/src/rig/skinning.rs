@@ -316,23 +316,34 @@ fn build_adjacency(mesh: &BodyMesh, vertex_count: usize) -> Vec<Vec<u32>> {
 /// sorted by descending count. Mirrors the statistics kept for the Blender
 /// auto-weight reference so the two can be compared side by side.
 pub fn weight_statistics(weights: &SkinWeights) -> (Vec<usize>, Vec<(String, usize)>) {
+    let (histogram, dominant, _) = influence_statistics(weights);
+    (histogram, ranked_counts(weights, dominant))
+}
+
+fn influence_statistics(weights: &SkinWeights) -> (Vec<usize>, HashMap<usize, usize>, HashMap<usize, usize>) {
     let mut histogram = vec![0_usize; 5];
-    let mut dominant: HashMap<usize, usize> = HashMap::new();
+    let mut dominant = HashMap::new();
+    let mut weighted = HashMap::new();
     for influences in &weights.per_vertex {
         let count = influences.iter().filter(|influence| influence.weight > 1e-6).count();
         histogram[count.min(4)] += 1;
-        if let Some(first) = influences.first() {
-            if first.weight > 1e-6 {
-                *dominant.entry(first.bone as usize).or_default() += 1;
-            }
+        for influence in influences.iter().filter(|influence| influence.weight > 1e-6) {
+            *weighted.entry(influence.bone as usize).or_default() += 1;
+        }
+        if let Some(first) = influences.first().filter(|influence| influence.weight > 1e-6) {
+            *dominant.entry(first.bone as usize).or_default() += 1;
         }
     }
-    let mut ranked: Vec<(String, usize)> = dominant
+    (histogram, dominant, weighted)
+}
+
+fn ranked_counts(weights: &SkinWeights, counts: HashMap<usize, usize>) -> Vec<(String, usize)> {
+    let mut ranked: Vec<(String, usize)> = counts
         .into_iter()
-        .map(|(bone_index, count)| (weights.palette[bone_index].clone(), count))
+        .filter_map(|(bone_index, count)| weights.palette.get(bone_index).map(|name| (name.clone(), count)))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    (histogram, ranked)
+    ranked
 }
 
 /// Fraction of region vertices whose dominant bone must be in the expected
@@ -341,14 +352,15 @@ pub fn weight_statistics(weights: &SkinWeights) -> (Vec<usize>, Vec<(String, usi
 /// threshold.
 const REGION_PASS_FRACTION: f32 = 0.9;
 
+use crate::pose::{RegionKind, ProbeRegion, RigBind};
 struct RegionSpec {
     check_label: &'static str,
     expected: Vec<&'static str>,
-    test: fn(Vec3) -> bool,
+    kind: RegionKind,
 }
 
 /// 本侧 15 根指骨的名字（`_l` 或 `_r`）。手臂区域必须把它们算进期望集：
-/// 手掌与手指都在 `|x| > 1.25` 这个盒子里，指骨合法主导自己的指节。
+/// 手部选区内指骨可以主导自己的指节。
 fn finger_names(left: bool) -> Vec<&'static str> {
     let suffix = if left { "_l" } else { "_r" };
     crate::skeleton::finger_bone_segments()
@@ -359,8 +371,7 @@ fn finger_names(left: bool) -> Vec<&'static str> {
 }
 
 /// Body regions with the bone chains that are allowed to dominate them.
-/// Region bounds mirror the Blender probe script regions (same SHA world
-/// coordinates for this asset) so later pose probes can reuse them.
+/// Share the bind-relative region definition with the pose probes.
 fn region_specs() -> Vec<RegionSpec> {
     let mut left_arm = vec![
         BoneName::UpperArmL.as_str(),
@@ -386,7 +397,7 @@ fn region_specs() -> Vec<RegionSpec> {
                 BoneName::Jaw.as_str(),
                 BoneName::Neck.as_str(),
             ],
-            test: |p| p.z > 5.5 && p.x.abs() < 0.35,
+            kind: RegionKind::Head,
         },
         RegionSpec {
             check_label: "region dominance: torso",
@@ -401,17 +412,17 @@ fn region_specs() -> Vec<RegionSpec> {
                 BoneName::ThighL.as_str(),
                 BoneName::ThighR.as_str(),
             ],
-            test: |p| p.x.abs() < 0.3 && 3.6 < p.z && p.z < 4.9,
+            kind: RegionKind::Torso,
         },
         RegionSpec {
             check_label: "region dominance: left arm",
             expected: left_arm,
-            test: |p| p.x > 1.25 && 4.85 < p.z && p.z < 5.35,
+            kind: RegionKind::Arm { left:true },
         },
         RegionSpec {
             check_label: "region dominance: right arm",
             expected: right_arm,
-            test: |p| p.x < -1.25 && 4.85 < p.z && p.z < 5.35,
+            kind: RegionKind::Arm { left:false },
         },
         RegionSpec {
             check_label: "region dominance: left leg",
@@ -421,7 +432,7 @@ fn region_specs() -> Vec<RegionSpec> {
                 BoneName::FootL.as_str(),
                 BoneName::Pelvis.as_str(),
             ],
-            test: |p| 0.1 < p.x && p.x < 0.7 && 0.4 < p.z && p.z < 2.3,
+            kind: RegionKind::Leg { left:true },
         },
         RegionSpec {
             check_label: "region dominance: right leg",
@@ -431,7 +442,7 @@ fn region_specs() -> Vec<RegionSpec> {
                 BoneName::FootR.as_str(),
                 BoneName::Pelvis.as_str(),
             ],
-            test: |p| -0.7 < p.x && p.x < -0.1 && 0.4 < p.z && p.z < 2.3,
+            kind: RegionKind::Leg { left:false },
         },
     ]
 }
@@ -562,8 +573,11 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
 
     // 6. No orphan palette bones: every palette bone must be referenced by at
     //    least one vertex, otherwise it is dead weight in the bind.
-    let (_, ranked) = weight_statistics(weights);
-    let used: std::collections::HashSet<&str> = ranked.iter().map(|(name, _)| name.as_str()).collect();
+    let (_, _, weighted) = influence_statistics(weights);
+    let used: std::collections::HashSet<&str> = weighted
+        .keys()
+        .filter_map(|index| weights.palette.get(*index).map(String::as_str))
+        .collect();
     let orphans: Vec<&str> = expected.iter().copied().filter(|name| !used.contains(name)).collect();
     checks.push(StructureCheck {
         label: "no orphan palette bones",
@@ -572,37 +586,48 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
         errors: orphans.iter().map(|name| format!("bone {name} influences no vertex")).collect(),
     });
 
+    if weights.per_vertex.len() != mesh.positions.len() || mesh.triangles.iter().flatten().any(|&i| i as usize >= mesh.positions.len()) {
+        checks.push(StructureCheck {label:"region samples",passed:false,detail:"unavailable: incompatible mesh and weight rows".into(),errors:vec![]});
+        return StructureReport{checks};
+    }
     // 7. Region dominance: weights drive the right chains.
+    let bind=RigBind::build(skeleton);
     for region in region_specs() {
+        let selection=ProbeRegion::new(region.kind,&bind);
         let expected_set: std::collections::HashSet<&str> = region.expected.iter().copied().collect();
         let indices: Vec<usize> = mesh
             .positions
             .iter()
             .enumerate()
-            .filter(|(_, point)| (region.test)(**point))
+            .filter(|(_, point)| selection.contains(**point))
             .map(|(index, _)| index)
             .collect();
         if indices.is_empty() {
             checks.push(StructureCheck {
                 label: region.check_label,
                 passed: false,
-                detail: "region matched no vertices".to_string(),
+                detail: "unavailable: region matched no vertices".to_string(),
                 errors: vec!["region predicate matched nothing — check region bounds".to_string()],
             });
             continue;
         }
-        let mut in_set = 0_usize;
+        let mut dominant_in_set = 0_usize;
+        let mut secondary_in_set = 0_usize;
         let mut leaks: HashMap<&str, usize> = HashMap::new();
         for &index in &indices {
-            let dominant = &weights.per_vertex[index][0];
-            let name = weights.palette.get(dominant.bone as usize).map(String::as_str).unwrap_or("?");
-            if dominant.weight > 1e-6 && expected_set.contains(name) {
-                in_set += 1;
-            } else if dominant.weight > 1e-6 {
+            let row = &weights.per_vertex[index];
+            let dominant = row.first().filter(|influence| influence.weight > 1e-6);
+            let dominant_name = dominant.and_then(|influence| weights.palette.get(influence.bone as usize)).map(String::as_str);
+            if dominant_name.is_some_and(|name| expected_set.contains(name)) {
+                dominant_in_set += 1;
+            } else if row.iter().any(|influence| influence.weight > 1e-6
+                && weights.palette.get(influence.bone as usize).is_some_and(|name| expected_set.contains(name.as_str()))) {
+                secondary_in_set += 1;
+            } else if let Some(name) = dominant_name {
                 *leaks.entry(name).or_default() += 1;
             }
         }
-        let fraction = in_set as f32 / indices.len() as f32;
+        let fraction = dominant_in_set as f32 / indices.len() as f32;
         let mut leak_ranked: Vec<(String, usize)> =
             leaks.into_iter().map(|(name, count)| (name.to_string(), count)).collect();
         leak_ranked.sort_by(|a, b| b.1.cmp(&a.1));
@@ -620,10 +645,9 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
             label: region.check_label,
             passed: fraction >= REGION_PASS_FRACTION,
             detail: format!(
-                "{} verts, {:.1}% dominant in set; leaks: {}",
-                indices.len(),
-                fraction * 100.0,
-                leak_text
+                "{} verts; dominant {}/{} ({:.1}%), secondary-only {}, zero/foreign {}; leaks: {}",
+                indices.len(), dominant_in_set, indices.len(), fraction * 100.0,
+                secondary_in_set, indices.len().saturating_sub(dominant_in_set + secondary_in_set), leak_text
             ),
             errors: Vec::new(),
         });
@@ -687,7 +711,7 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
                 return false;
             }
             let t = ((*point - *head).dot(axis) / length_sq).clamp(0.0, 1.0);
-            point.distance(*head + axis * t) <= 0.06
+            point.distance(*head + axis * t) <= 0.06 * skeleton.character_height / 7.0
         });
         if !near {
             continue;
@@ -708,9 +732,9 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
     checks.push(StructureCheck {
         label: "brow skin follows brow bones",
         passed: near_brow >= 20 && brow_fraction >= 0.6,
-        detail: format!(
-            "{following}/{near_brow} head-shell verts near brow carry a brow weight"
-        ),
+        detail: if brow_segments.is_empty() {"unavailable: no brow bones".into()}
+            else if near_brow==0 {"unavailable: no vertices in brow region".into()}
+            else {format!("{following}/{near_brow} head-shell verts near brow carry a brow weight")},
         errors: if near_brow >= 20 && brow_fraction >= 0.6 {
             Vec::new()
         } else {
@@ -835,11 +859,11 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
                 "hand cross-finger weights right"
             },
             passed: cross_ok,
-            detail: format!(
+            detail: if finger_dominant==0 {"unavailable: no dominant finger samples".into()}else{format!(
                 "{finger_dominant} finger verts; mean cross {mean_cross:.4} (≤0.05), >0.05 {:.1}% (≤20%), >0.20 {:.1}% (≤12%), max {cross_max:.3}, chains/vertex {max_chains} (≤3)",
                 share_005 * 100.0,
                 share_020 * 100.0
-            ),
+            )},
             errors: Vec::new(),
         });
         let mut region_triangles = 0_usize;
@@ -863,9 +887,9 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
         checks.push(StructureCheck {
             label: if left { "hand-finger seam left" } else { "hand-finger seam right" },
             passed: seam_ok,
-            detail: format!(
+            detail: if region_triangles==0 {"unavailable: no hand triangles".into()}else{format!(
                 "{seam_triangles}/{region_triangles} hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%"
-            ),
+            )},
             errors: Vec::new(),
         });
     }
@@ -916,10 +940,10 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
             }
             checks.push(StructureCheck {
                 label: "jaw stays inside the mandible region",
-                passed: behind == 0 && below == 0 && above == 0 && dominant_above == 0,
-                detail: format!(
+                passed: carriers > 0 && behind == 0 && below == 0 && above == 0 && dominant_above == 0,
+                detail: if carriers == 0 {"unavailable: no jaw carriers".into()} else {format!(
                     "{carriers} weighted verts; behind condyle {behind}, below chin {below}, above mouth line {above}, jaw-dominant above mouth line {dominant_above}"
-                ),
+                )},
                 errors: Vec::new(),
             });
 
@@ -942,9 +966,9 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
             checks.push(StructureCheck {
                 label: "chin follows the jaw",
                 passed: chin_verts > 0 && chin_following * 100 >= chin_verts * 90,
-                detail: format!(
+                detail: if chin_verts==0 {"unavailable: no chin samples".into()}else{format!(
                     "{chin_following}/{chin_verts} verts within {radius:.3} of the chin carry jaw ≥ 0.8 (min {chin_min:.3})"
-                ),
+                )},
                 errors: Vec::new(),
             });
         }
@@ -955,7 +979,10 @@ pub fn check_weights(weights: &SkinWeights, mesh: &BodyMesh, skeleton: &DraftSke
 
 /// Short inspector-panel summary lines.
 pub fn weights_summary(weights: &SkinWeights, report: &StructureReport) -> Vec<String> {
-    let (histogram, ranked) = weight_statistics(weights);
+    let (histogram, dominant, weighted) = influence_statistics(weights);
+    let ranked = ranked_counts(weights, dominant.clone());
+    let zero_impact = weights.palette.iter().enumerate().filter(|(index, _)| !weighted.contains_key(index)).count();
+    let secondary_only = weights.palette.iter().enumerate().filter(|(index, _)| weighted.contains_key(index) && !dominant.contains_key(index)).count();
     let mut lines = vec![
         "SKIN · P1-2 simplified auto weights".to_string(),
         format!("solver: {}", weights.solver),
@@ -969,17 +996,22 @@ pub fn weights_summary(weights: &SkinWeights, report: &StructureReport) -> Vec<S
             "influences 1/2/3/4: {}/{}/{}/{}",
             histogram[1], histogram[2], histogram[3], histogram[4]
         ),
+        format!("bone impact: zero={} · secondary-only={} · dominant={}", zero_impact, secondary_only, dominant.len()),
     ];
     if let Some((top_name, top_count)) = ranked.first() {
         lines.push(format!("dominant: {top_name} {top_count} verts"));
     }
-    lines.push("body mesh only · quality deferred".to_string());
+    let missing=report.checks.iter().filter(|c|c.detail.starts_with("unavailable:")).count();
+    lines.push(format!("未评估 {missing} 项 · 需复核 {} 项",report.checks.len()-report.passed_count()-missing));
     lines
 }
 
 /// Full console/artifact report.
 pub fn format_weights_report(weights: &SkinWeights, report: &StructureReport) -> String {
     let (histogram, ranked) = weight_statistics(weights);
+    let (_, dominant, weighted) = influence_statistics(weights);
+    let zero_impact = weights.palette.iter().enumerate().filter(|(index, _)| !weighted.contains_key(index)).count();
+    let secondary_only = weights.palette.iter().enumerate().filter(|(index, _)| weighted.contains_key(index) && !dominant.contains_key(index)).count();
     let mut out = String::new();
     out.push_str(&format!(
         "=== P1-2 skin weights ({}) — {} vertices, {} palette bones ===\n",
@@ -990,7 +1022,7 @@ pub fn format_weights_report(weights: &SkinWeights, report: &StructureReport) ->
     for check in &report.checks {
         out.push_str(&format!(
             "[{}] {} — {}\n",
-            if check.passed { "pass" } else { "FAIL" },
+            if check.passed { "pass" } else if check.detail.starts_with("unavailable:") { "N/A" } else { "FAIL" },
             check.label,
             check.detail
         ));
@@ -1002,6 +1034,7 @@ pub fn format_weights_report(weights: &SkinWeights, report: &StructureReport) ->
         "influence count histogram: 1={}, 2={}, 3={}, 4={}\n",
         histogram[1], histogram[2], histogram[3], histogram[4]
     ));
+    out.push_str(&format!("bone impact summary: zero={} · secondary-only={} · dominant={}\n", zero_impact, secondary_only, dominant.len()));
     out.push_str("dominant bone distribution:\n");
     for (name, count) in &ranked {
         out.push_str(&format!(
@@ -1013,4 +1046,19 @@ pub fn format_weights_report(weights: &SkinWeights, report: &StructureReport) ->
     }
     out.push_str("=== note: simplified weights; joint deformation quality is a deferred warning, not a pass ===\n");
     out
+}
+
+#[cfg(test)]
+mod inspection_tests {
+    use super::*;
+    #[test]
+    fn secondary_only_is_not_an_orphan() {
+        let weights=SkinWeights {solver:"test".into(),palette:vec!["main".into(),"secondary".into(),"unused".into()],
+            per_vertex:vec![[Influence{bone:0,weight:0.7},Influence{bone:1,weight:0.3},Influence::NONE,Influence::NONE]],jaw_region:None};
+        let (hist,dominant,weighted)=influence_statistics(&weights);
+        assert_eq!(hist[2],1);
+        assert_eq!(dominant.get(&1),None);
+        assert_eq!(weighted.get(&1),Some(&1));
+        assert!(!weighted.contains_key(&2));
+    }
 }

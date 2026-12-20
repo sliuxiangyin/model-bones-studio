@@ -7,6 +7,63 @@
 **当前测试资产：** Blender 场景 `D:\code\course\人物\nren-12.blend`
 **原则：** 先完成可重复的主体绑定闭环，再扩展面部、衣物、长发和导出。
 
+### 2026-12-20 指根校正、分级复检与保存恢复
+
+- 四指按掌法线求厚度，拇指采用自身出指方向。外侧点增加三条射线和同指下一关节约束。拖动只复测受影响区域，按点合并，重新检查跨链结构。确认保护只抑制建议和不确定提示，不屏蔽明确错误；移动后失效，Esc 恢复。
+- 历史同时记录坐标、确认、识别来源、面部草稿、手部待补与部件改派。保存失败检查恢复文件、备份、修形和渲染重载，原错误与恢复错误同时报告。
+- 在 `prototype/gpui_viewport_check` 运行 `cargo test --locked --workspace -- annotation correction modes:: history:: detection_draft sidecar_roundtrip regen::` 和 `cargo test --locked --workspace -- --ignored correction_real_meshes annotation_gpu_and_save real_finger_roots --nocapture`。两款角色四指指根均可求出候选，role-1_export 右拇指过厚仍保留核对。GPU 副本验证手指和面部确认重开，回滚使用隔离故障测试；实机交互仍待验。
+
+### 2026-12-20 标注连续编辑
+
+- 保存成功以重载的坐标建立基线，取消恢复基线；两者清理本轮历史、选择、警告、部件与手部临时状态，保留标注模式、页面和分组显示。失败保留草稿。换模型、切换模式与关闭窗口仍走原有退出检查。
+- `cargo test --locked -p gpui_viewport_check -- app::annotations::session` 覆盖保存后再修改、取消恢复、分组过滤保留和退出隐藏；桌面按钮实机待验。
+
+### 2026-12-20 标注几何校正
+
+- 标注模式收起后，准星下方打开校正。检测只读，批量更改一次进入撤销历史，保存复用原重算事务。手动点默认保护；不可靠截面和口眼歧义留给人工复核。几何距离按主体身高归一化，避免大尺度模型躯干射线过短。
+- 在 `prototype/gpui_viewport_check` 下运行 `cargo test --locked --workspace -- correction annotation`；真实样本运行 `cargo test --locked -p gpui_viewport_check -- --ignored correction_real_meshes annotation_gpu_and_save --nocapture`。实测两款角色骨盆与三段脊柱复查在容差内、面部有校正、人工点未覆盖，另用隔离副本测试 GPU 保存重开。实机还需检查双图标、高 DPI 命中、拖动和撤销。
+
+
+### 2026-12-19 · GLB 系统文件选择
+
+两个入口复用 open_model_picker，独立进程隔离旧版选框崩溃风险，选中后沿用 open_model_path。视口项目执行 `cargo test --locked -p gpui_viewport_check model_`：6 通过，1 项标注样本测试忽略。已检查 Windows 选框实例和过滤器；待在界面实测跨盘打开真实 GLB、取消保留当前模型。
+
+### 2026-12-19 · [GLB 加载 S2](蓝图/GLB渐进加载与缓存方案.md) 首帧实验
+
+在 prototype/gpui_viewport_check 下，RTX 3050 Laptop，开发构建。启动测量设置 MBS_LOAD_PROFILE=1、MBS_FIRST_FRAME_ONLY=1、STUDIO_WINDOW_SIZE=1200x760，用 cargo run --locked -- --input 加模型路径。只测渲染线程开始准备模型到首次 surface present 返回，不含进程前置启动、屏幕扫描、报告写盘及自动识别；每次新进程，非清系统缓存。
+
+| assets/characters/ 下模型 | 三轮桌面首帧 ms | 中位 ms | 同设备切换交互首帧 ms |
+|---|---|---:|---:|
+| role-1.glb | 890 / 787 / 767 | 787 | 278 |
+| role-1_export.glb | 840 / 975 / 899 | 899 | 385 |
+| nren-12_preview.glb | 1029 / 1064 / 1109 | 1064 | 435 |
+
+- 修复前 role-1 首次 15870 ms；另一次静止窗口等待，取消时打印 readback，非 present。GPU 上下文原先只在布局时接收；16 ms 轮询接到句柄后唤醒布局，修复后九次均为 present。
+- 交互基准：cargo run --locked -p viewport-render --example geometry_profile -- 后接 GLB 路径。1280² 离屏交互帧包含 GPU 回读，不含 UI 线程排队。MBS_SWAP_STRESS=1 依次传 role-1、nren-12_preview、role-1_export、role-1；首个含设备初始化 827 ms，其余如表。旋转缩放后画面变化、四点拾取有命中、隐藏后全零。末帧 d9ddde81dc3e22fd 与独立完整加载一致。取消在图像批次间检查，已进入的解码或形态解析可结束，但不再发布；保存/识别写入期间限制换模。
+- 不取消时按表中顺序跑完整交互基准，首帧 870 / 296 / 439 ms，最终帧 1275 / 8388 / 29795 ms，形态键 0 / 52 / 52。后两模型形态键在 888 / 1306 ms 就绪。这轮与构建有重叠，不能视作稳定吞吐或缓存测试。
+- cargo build --locked 通过；model-core 78、viewport-render 13（另 10 忽略）、model_open 筛选 3 通过。ai-index update/check 通过。实际窗口只自动测首次呈现，未人工验收长时间操作、全部光照或保存流程。独立启动的设备创建、首帧前的骨架和权重求解、旧批次占用解码名额仍是后续优化点。
+
+### 2026-12-19 · [GLB 加载 S0/S1](蓝图/GLB渐进加载与缓存方案.md) 实验
+
+在 prototype/gpui_viewport_check 下设置 $env:MBS_LOAD_PROFILE='1'，运行 `cargo run --locked -p viewport-render --example load_profile -- ../../assets/characters/role-1.glb ../../assets/characters/role-1_export.glb ../../assets/characters/nren-12_preview.glb`，发布对照加 --release。库实机测试设置 $env:MODEL_BONES_STUDIO_ROOT=(Resolve-Path ../..).Path，执行 `cargo test --locked -p viewport-render --lib native_vs_upscaled -- --ignored --nocapture`。
+
+- RTX 3050 Laptop，固定相机 256² 标准模式，首个模型创建设备，后两次在同一设备换模。各组仅一次，含 GPU 回读，不含进程启动、GUI 和自动识别；编译和测试负载有波动，数字不作冷热缓存或正式验收结论。
+- 按命令顺序，原 dev 总耗时 34893 / 39701 / 57747 ms；解码缩放 20617 / 17587 / 27637 ms，预览补偿 11265 / 18941 / 24102 ms。去冗余后 dev 3472 / 14640 / 37378 ms；再把两个库调至 opt-level 2 后 1744 / 6877 / 25010 ms。独立 release 1834 / 14521 / 28292 ms（有并行构建负载）。不能从单次数据推断 release 比 dev 慢。
+- 后两模型颜色+深度指纹与基线相同。role-1 原生 2K 对旧 4K 放大，深度一致，前景 RGB 平均绝对差 0.1626/255，峰值 5/255。库测试 model-core 78 通过、viewport-render 11 通过 10 忽略，其中上述 GPU 对照单独运行通过。nren-12 本次三模型基准未复现旧 face-shot 的异常退出，不代表旧命令故障已定位。
+- 下轮重点：隔离大图解码与滤波用时，独立测 GUI 首次呈现，加入渐进几何及取消、分辨率池和复开缓存。
+
+## 标注优化 · 2026-12-19
+
+- 检查器与标注面板共用固定文字层级，详见[样式规范 §6](规范/UI-样式规范-gpui-kit-1.0.md)。收起按钮距视口上沿 152 逻辑像素，短窗口限位。切换模式保留未保存草稿，取消与保存使用原面板底栏；回归检查包括收起按钮位置和模式循环。
+
+- 对象级绑定：由 GLB 源节点聚合面板列表，改派、解除和保存展开至各网格分段。同名独立对象以节点编号区分。实模专项 `cargo test --locked -p gpui_viewport_check nren_body_panel_is_one_object -- --ignored --nocapture`：nren-12_preview 主体列表 1 行，节点 0，分段 0、1，45,863 顶点、74,293 三角面。工作区回归 122 通过；同名对象保存重读和多分段改派均有测试。
+
+- 对齐[标注面板设计稿](prototype/ui-design/模型标注分组-设计稿.html)，以模式选择和 Tab 取代独立顶栏按钮。GPUI 与 Windows 原生子窗口共用模式切换。回归用例 `mode_menu_and_tab_cycle_agree`；`role_teeth_are_bound_without_manual_confirmation` 使用项目角色复核上牙和下牙的真实刚性权重。
+
+- [已确认的需求与验收步骤](蓝图/模型标注优化需求设计.md)。视口识别与 CLI 共用身体、面部候选构造。手部复用同轮 Pose 锚点，按模型高度和腕到指端距离定框，同帧深度映射回 SHA。指骨数量变化时重建叠加层源缓冲。
+- 在 `prototype/gpui_viewport_check` 运行 `cargo test --locked --workspace`；真实资产另跑 `cargo test --locked -p gpui_viewport_check annotation_tests:: -- --ignored --test-threads=1 --nocapture` 及 `cargo test --locked -p gpui_viewport_check hand::capture -- --include-ignored --nocapture`，使用隔离副本做写盘测试。
+- 首次绑定：nren-12_preview 左右各 21 点，30 根指骨全部有权重，CPU 握拳移动 1357 / 1168 个顶点。role-1_export 左手 15 根指骨有权重，移动 1740 个顶点；右手候选未通过左右/深度复核（第 18 号点），保留人工纠偏路径。未实测窗口缩放、鼠标框选、手工改派全过程及串指程度。
+
 ## P0：导入真实人物模型并完成规范评估、骨架标准（已完成 → 见 [STATUS.md](STATUS.md)）
 
 - [x] **检查 Rust + GPUI Kit + WGPU 视口技术链路** — 已满足：两阶段原型（测试立方体、真实人物网格）均通过 GPU readback → CPU → GPUI 显示，基本集成可行；结论与设备见 [视口原型说明](prototype/gpui_viewport_check/README.md)。
@@ -42,6 +99,16 @@
   - 记录算法自动完成比例及必须人工调整的位置。
   - 完成条件：能判断此模型是否适合自动绑定，以及哪些算法步骤需要改进。
   - 肘部权重局部平滑对照未带来改善，未合入 v0；肘点位置无明显偏差，Y/Z 两种测试旋转轴各有取舍，后续检查局部拓扑并统一动作/骨骼轴约定。
+- [x] **P1 蒙皮检查与绑定复用（2026-12-20）** — [三轮双模型复测](prototype/gpui_viewport_check/artifacts/p1-checks-20261220/samples.json)。同一输入指纹下，两角色的 quality 和 15 个 actions 与 P0 逐轮一致。nren-12_preview 权重检查 21/22、动作 28/28；role-1_export 为 19/22、16/18，缺眉骨与双手末节缺主导样本需单列。检查口径改变，不能按通过数推断变形改善。
+  - 编辑或姿态模式的骨骼页切换叠加、权重、主导、拉伸、关闭。拉伸按当前 GPU 形变计算三条对应边的最大倍率，超过 1.5 标红。Ctrl 单击仅查可见主体，按命中面最大重心坐标选角点，读取含眼睑修正的最终权重；点击影响骨名跳转热图。标注和雕刻期间暂停诊断。显卡单缓冲上限不足时禁用逐面视图。
+  - 缓存默认位于 %LOCALAPPDATA%/ModelBonesStudio/bindings，MODEL_BONES_BINDING_CACHE_DIR 可重定向，设置 MODEL_BONES_DISABLE_BINDING_CACHE 禁用、MODEL_BONES_BINDING_CACHE_TRACE 观察命中。无自动淘汰；规则变化更新 RULES_VERSION。P0 始终绕过缓存，缓存缺失、损坏、不可写时走正常求解。局部眼睑和独立部件在缓存之后装配。
+  - 在 prototype/gpui_viewport_check 运行 `cargo test --locked -p model-core --test binding_cache -- --ignored --nocapture` 检查两角色冷载、热载、导出逐位相同。GPU 检查使用 `cargo test --locked -p viewport-render -- service::inspection::tests inspect_switch_pose_reload_and_restore --include-ignored --test-threads=1`。桌面鼠标、缩放和布局需另验。
+- [x] **P0 蒙皮对照基线（2026-12-20）** — [实测报告](归档/P0-蒙皮权重与动作基线-20261220.md)。在 prototype/gpui_viewport_check 运行 `cargo test --locked -p model-core --bin p0_baseline` 和 `& ./tools/p0-baseline.ps1 -Runs 5`。每模型预热一次、独立进程交替五轮，使用现有标注，拆分通用求解与规则成本。新算法按同输入、同选区比较双臂上举、深蹲、下颌与指骨影响，保留旧规则原始结果。
+- [ ] **权重求解器换成扩散求解（热扩散 / 体素）** — 2026-12-19 评估后**后置**
+  - 现状：`rig/skinning.rs::NearestSegmentSolver` = 点到骨段距离的反平方衰减 + 2 轮邻接平滑 + 腿部 `LegBands` 投影 + top-4 截断。它不知道表面连通性与遮挡，手指、下巴、躯干之间会串权重。
+  - 评估数据：基准角色 `nren-12_preview.glb` 主体网格 45863 顶点 / 74293 三角 / 55 根变形骨，整包加载 2.2–2.5 s（含求解），权重检查 21/22，唯一 FAIL 是 `chin follows the jaw`（1850/3064）；导出模型 `role-1_export.glb` 26575 顶点 / 23 变形骨，加载约 0.8 s，检查 9/18。
+  - 改动量：不是小改。要新写一套 `WeightSolver` 实现（每根骨在表面做热扩散再归一化），并解决三件事——① 成本：朴素实现是「骨数 × 顶点 × 邻接 × 迭代」，必须做半径裁剪 / 稀疏活跃集 / SOR，否则加载会从 2 s 拖到十几秒；② 可见性：不做射线可见性测试，手指与贴身手臂仍会互相渗；③ 回归：下颌闸门、面部规则、眉周带、手指分区都建立在求解器输出上，`p1-2` artifacts 基线哈希要重标定，22 项权重检查要重新验收。
+  - 决策：先不动，保留 `WeightSolver` trait 作为替换点。MediaPipe 检测区域只适合当**约束与选区**（如 `head_region_floor` 用 `neck` 点圈头部），不适合当权重来源。
 
 ### Blender 侧已完成参考（对照用，不代表 Studio 能力）
 
@@ -255,4 +322,74 @@
 - `规范/SHA-V1-骨架约定.md` §5.1 已升到 60 根（SHA 1.2，含每手 15 指骨），代码侧 `config::JOINT_COUNT = 60`、`--check` 报告头与层级断言同步写 1.2，`annotations.rs` 的 `SKELETON_STANDARD` 也升为 `SHA-Skeleton-1.2`。新基线：`p1-1` = `261A0F07`、`p1-2` = `D3EB2AB8`、`p1-4` = `8B7488AF`（P2-6 骨名表 deform/control 标记与眉周权重带变更后的基线；此前记忆中的 `15252D60` / `6A7A2A55` 及更早的 `2801E60A` / `584E118D` / `2DD4630B` 均已作废）。
 - 当前源场景为 Z-up；Studio 内部约定已固定为右手 +Z-up。下游如采用不同轴向，在 P3 导出适配时转换。
 
+## P3：MediaPipe 人体检测与骨架生成（2026-12-19 新增）
 
+> 需求与设计见 [蓝图：MediaPipe 人体检测与骨架生成需求设计](蓝图/MediaPipe人体检测与骨架生成需求设计.md)。目标：导入模型不保证是 T-Pose，改用 MediaPipe 检测真实人体关节 → 深度回投影成 SHA 候选点 → 人工确认 → 生成正确的身体骨架；脸部沿用同一思路。
+
+- [x] **S0 MediaPipe Pose FFI 与资源（2026-12-19 落地）**
+  - 本项目内新写 `src/pose_detect/mediapipe_ffi.rs`：v0.10.35 ABI（PoseLandmarkerOptions 88 字节 / Result 48 字节），compile-time assert 锁布局；不动 `motion_capture`。
+  - 随包 DLL 实测只导出 `MpPoseLandmarkerCreate` / `DetectForVideo` / `Close`，**没有 DetectForImage** → 只能 VIDEO 模式 + 单调时间戳，单图检测按「视频第 0 帧」喂。
+  - `pose_landmarker_lite.task` 从 `motion_capture/runtime/models/` 复制进本项目 `runtime/models/`。
+  - 完成条件：`cargo check` 通过；`--detect-pose` 能跑出 33 点。
+- [x] **S1 全身离屏取景 + 端到端检测（2026-12-19 落地并实测）**
+  - `src/pose_detect/shot.rs`：复用视口自己的 WGPU 管线，只画主体身体部件（不画头发与衣物，衣物会盖住手臂轮廓），按包围盒构图，输出颜色 + 深度 + 相机矩阵。
+  - `src/pose_detect/pipeline.rs`：取景 → 检测 → 报告；`--detect-pose` 打印 33 点与肩腕高度差（粗看 T/A-Pose）。
+  - 完成条件：`--detect-pose` 在基准角色上稳定检出人体并给出合理的肩/肘/腕/髋/膝/踝位置。
+  - 实测（2026-12-19）：基准角色 `nren-12_preview.glb` 正面取景 1024² → 33 个 landmark 全部检出（可见度 0.64–1.00），产出 23 个 SHA 候选点、`sanity: ok`；肩肘腕左右位置与基准角色一致，**左右语义实测确认：MediaPipe `left_*` → SHA +X**（正面取景时角色左落在图像右侧，与 FaceLandmarker 的 X 镜像不同，两个检测器语义要分别校验）。
+  - 顺带修掉一个启动即崩的问题：`loader.rs` 把 `TEXTURE_SIZE` 提到 4096，而设备仍按 `downlevel_defaults()` 申请（贴图上限 2048），贴图数组创建被 wgpu 校验拒绝、渲染线程 panic。改为按适配器真实能力申请 + 贴图边长按设备收敛（本机 RTX 3050 上限 32768，实际用 4096）。
+
+- [x] **S2 深度回投影 + SHA 26 点映射 + 合理性校验（2026-12-19 落地并实测）**
+  - 复用 `face::annotate` 的深度回投影策略（1→2→4→8 px 递增搜索取最前表面）；渲染空间是 GLB Y-up，转 SHA 用 `face_bones::glb_point_to_sha`。
+  - MediaPipe 33 点 → SHA 26 个必需地标；中轴点（pelvis/spine_01/spine_02/chest/neck/head/root）与 jaw/eye_l/eye_r 需插值或由面部检测补齐。
+  - 合理性校验：肢体长度比例、关节顺序单调、左右对称、轮廓贴合、可见度门槛；任一项不过则整组拒绝并保留原候选。
+  - 左右语义必须实机校验一次再写死（Pose 与 Face 两个检测器的左右语义不保证一致）。
+- [x] **S3 视口入口与标注抽屉联动（2026-12-19 落地，待实机验收）**
+  - 视口内「自动识别（身体）」按钮 → 写候选 → 标注抽屉高亮低置信度点；重新识别保留 `edited=true` 的人工点。
+- [x] **S4 面部链路进视口（2026-12-19 落地，待实机验收）**
+  - 串起已有 `face_annotate` → `faceit_landmarks` → `rig_fit` → `faceit_weights` → `pose_bake`；产物与 CLI 一致；顺带回填 jaw/eye_l/eye_r。
+- [x] **S5 加载即自动识别 + 状态栏进度（2026-12-19 落地，待实机验收）**
+  - 探测 GLB 是否自带 `skins`：有则报告「自带 N 根骨，未自动采用」，无则自动跑识别。
+  - 7 个阶段进度显示在底部状态栏右端（`ui/panels.rs::status_bar` 现有 `model_note` 位置）。
+- [x] **S6 规范修订与文档闭环（2026-12-19 落地）**
+  - `规范/SHA-V1-骨架约定.md` §4 参考姿势条款：从「只支持 T-Pose」改为「支持检测确认的静立姿势（T/A/自然站姿）」，骨名与父子契约不动；文件头加修订注记，SHA-Skeleton 1.2 冻结表未动。
+  - 状态与证据同步到 [STATUS.md](STATUS.md) 与 `.ai/modules/{face,pose_detect}.md`。
+
+- [x] **S10 未确认部件不加骨、不校正枢轴（2026-12-19 落地）**
+  - 规则一（新增骨）：面部骨只由**已确认**的部件推导——`loader/weights.rs::derive_face_bones` 与 `loader.rs::brow_meshes` 都加 `confirmed` 门槛，未确认的眼球不出上睑骨、未确认的眉部件不出眉骨（眉弓拟合的顶点也跟着不给，两边顺序保持一致）。
+  - 规则二（校正已有骨）：`loader.rs::relocate_eye_pivots` 遇到未确认的眼球部件直接跳过——骨头留在 landmark 估算点，**不删骨**（眼球骨本来就在骨架里，删掉比不校正更糟）。`format_eye_pivots` 的空记录文案改为「no confirmed eyeball part」。
+  - 规则三（权重规则）：`apply_face_weight_rules` 改用 `confirmed_lower_teeth_geometry`——只认**已确认**的下牙部件，未确认时整条规则不跑、不改任何权重。口裂分区（`lower_teeth_geometry` → `MouthSheet`）按选择保留：它是几何测量，不是权重归属；下颌影响域闸门照旧运行，它只收权、不新增归属。舌头的软权重带与睫毛的逐顶点绑定本来就已经卡 `confirmed`。
+  - 决策：FaceIt 定位器不动（缺定位器会让骨网缺骨、形态键退化）。
+  - 实测：基准角色 `nren-12_preview.glb` 全部眼球／眉部件已确认 → 4 根面部骨、2 个枢轴、60 骨，行为不变；`role-1_export.glb` 的 `HG_Eyes`／`HG_TeethLower`／`HG_TeethUpper` 只有名称先验（0.60，未确认）→ 不再出面部骨、不校正枢轴，26 骨；在对象树里确认后整模重载才补上。
+  - 回归：`loader::part_rules_tests` 6 条（未确认不加骨、已确认照旧出骨、未确认不校正枢轴、已确认照旧校正、未确认不驱动面部权重规则、真实资产上的不变量），`cargo test -p model-core` 77 passed / 0 failed；`cargo check` 与 `ai-index check` 退出码 0。
+  - 遗留：GUI 实机验收；exe 被运行中的 app 占用，需关掉后重新构建。
+
+- [x] **S9 部件确认 UI + sidecar（2026-12-19 落地）**
+  - 目标：眼球、牙齿、舌头、眉毛、睫毛这类部件分类不可靠时，让用户手动确认类别；确认结果落盘、重开有效，部件几何变了就作废。规则（「未确认不加对应骨骼」）留到下一步，本轮只做入口。
+  - model-core：`PartClassification` 加 `manual` 字段、`PartKind::from_label` 逆映射；`loader.rs` 新增 `part_classification_signature` / `restore_part_classifications` / `write_part_classifications`，`load_glb` 分类后立即叠回 sidecar；`LoadedCharacter` 加 `part_signature`（写 sidecar 时要带同一个签名）。签名不符、读不到、解析失败都静默回退自动分类——分类 sidecar 不该让模型加载失败。
+  - viewport-render：`GpuRenderer` 保存 `classifications` / `part_signature` / `model_path`（初次加载、换模型、身体重算三处都要更新），`SharedRig` 发布给 UI。
+  - UI：对象树每个部件一行（`src/app/parts.rs` 出数据、`src/ui/inspector.rs` 画行），点行展开类别下拉与分类依据，行尾「确认」写 sidecar；人工确认过的部件多一行「撤销人工确认」。写盘与重载放后台线程，界面轮询结果。
+  - 决策：确认后走**整模重载**（`RenderCommand::LoadModel`）而不是身体重算——分类会改面部骨与刚性挂接，骨骼清单可能跟着变，而 `reload_body` 只接受骨骼清单不变的重建。
+  - 验证：`cargo check` 退出码 0（无新增警告）；`cargo test -p model-core` 71 passed / 0 failed（新增 sidecar 往返 4 条：人工确认覆盖、签名作废、空表删除、缺失/损坏回退）；`ai-index update` 与 `check` 退出码 0。
+  - 遗留：规则未上（未确认的部件仍按自动分类参与面部骨生成与眼球枢轴校正）；GUI 实机点击未验收；exe 被运行中的 app 占用，需关掉后重新构建。
+
+- [x] **S8 面部权重规则越界修复（2026-12-19 落地）**
+  - 症状：role-1 上 jaw 权重覆盖整片躯干（视口热图里下半身全蓝），`--check` 报 jaw 主导 7499/26575 个顶点、5467 个在下巴以下。
+  - 根因：不是求解器，是 `loader/weights.rs::apply_face_weight_rules` 的作用域。它遍历 `body_ranges.first()` 的全部顶点并强制写 jaw/head 权重，而头身合并的模型（role-1 的 `HG_Body` 单一 primitive）里"第一个 body range"就是整具身体；`shell_height` 同样按全身算，退化路径的过渡带被放大到半个身子，身体顶点直接饱和成 jaw。
+  - 触发时机：S7 给部件分类加英文先验后 `HG_TeethLower` 被认成下牙，`lower_teeth_geometry` 第一次返回非空，这条规则才开始在导出模型上跑——是 S7 引入的回归。
+  - 修法：新增 `head_region_floor`，独立头壳存在时返回 `None`（行为不变）；头身合并时用 body 标注的 `neck` 点圈出头部，规则只在颈线以上生效，头高也按头部算。
+  - 回归：`loader::jaw_tests::merged_head_body_keeps_jaw_off_the_torso`（真实资产 role-1，断言颈部以下没有 jaw 主导的顶点）；`cargo test -p model-core` 67 passed / 0 failed。
+  - 遗留（用户选择本轮只修越界）：`hand_l/hand_r/toe_l/toe_r` 仍 influences no vertex；求解器仍是欧氏距离反幂衰减，遮挡处会串权重。
+
+- [x] **S7 导出模型适配与无头全链实测（2026-12-19 落地）**
+  - 目标：任意姿势、任意结构的导出模型都能跑通「身体识别 → 面部识别 → 面部骨网 → 形态键」，不依赖 SHA 资产集的中文命名与独立头壳。
+  - 试的角色：`role-1_export.glb`（4 个网格 `HG_Body`/`HG_Eyes`/`HG_TeethLower`/`HG_TeethUpper`，无蒙皮，头身并成一张网格）。查出三处结构差异：
+    1. **部件命名是英文**：面部关键词只认中文 → 五官部件一个都选不中。改 `face/shot.rs` 的关键词表（中英文通吃、大小写不敏感）与 `model-core/src/face/parts.rs::name_prior` 的英文先验（`HG_TeethUpper` → 上牙、`HG_Eyes` → 眼球）。
+    2. **头身合并成一张网格**：按头壳部件包围盒取景会把整具身体框进画面，脸只剩几十像素，MediaPipe 直接报「no face」。新增 `face/annotate.rs::head_framing`：优先用 body 标注的 head/neck 定位（检测值，最准），其次用面部部件包围盒 + 身体网格顶部（几何自适配，不写死人体比例），都没有才退回按包围盒取景。
+    3. **两只眼装在同一个部件里**：包围盒横跨双眼、中心在中轴上，分不出左右。`loader.rs::relocate_eye_pivots` 改为这种情况用 body 标注的 eye_l/eye_r 分侧；`face/parts.rs::assign_bones` 对这类部件不做刚性挂接（否则转一只眼会带着另一只转）。
+  - 另一处阻塞：模型没有舌头 → 参考骨网里的 `DEF-tongue.*` 摆不出来 → 重锚定整表失败（`重锚定上下文缺少变形骨`）。改 `model-core/src/face/pose_bake.rs::reanchor_table`：模型没有的部件不参与重锚定，缺骨从表里去掉，缺该部件的表情整条去掉。
+  - 顺带修掉一个真实缺陷：`loader.rs::merge_body_detection` 之前不记来源，jaw/eye 回填会盖掉人工点；现在 `DetectedBodyPoint` 带 `source`，合并时写回 `source=mediapipe_face`。
+  - 无头实测（在 `%TEMP%` 的副本上跑，不污染 `assets/characters/`）：`--auto-detect` → 33 landmark、更新 23 点、**保留人工点 2 个**（D3 成立）、待确认无；`--auto-detect-face` → 72 地标写入、jaw/eye_l/eye_r 回填（`source=mediapipe_face`，左右对称 +X/−X 正确）、面部骨网 + 52 形态键烘焙完成（6 个眼形未校准，如实报告）。
+  - 完成条件：`cargo check` 通过；上面两条命令在导出模型上退出码 0 且产物齐全（`_faceit_landmarks/_rig/_weights/_pose_reanchored/_morphs`）。
+  - 从零导入（模型旁没有任何 sidecar）也要能识别：这时身体标注还是几何比例估出来的，`head`/`neck` 的位置不可信——拿它取景会把镜头带偏、MediaPipe 直接报「no face」。因此头部取景分三档：**实测点**（检测或人工拖的 head/neck）→ **面部部件包围盒 + 身体网格顶部**（几何自适配）→ **身体顶部兜底**（模型连独立面部部件都没有时，只用于取景，不产生任何骨架坐标）。新增 `model-core/src/loader.rs::body_landmark_sources` 读 sidecar 的来源标记，`face/annotate.rs::head_framing` 据此只采信实测点。
+  - 从零实测（`%TEMP%\` 全新副本，只放 glb）：`--auto-detect-face` 退出码 0，72 地标 + 面部骨网 + 52 形态键齐全；身体标注写出 26 点（23 `geometry_t_pose` + 3 `mediapipe_face`），jaw/eye_l/eye_r 左右对称正确。
+  - 回归：`cargo test -p model-core` 66 passed / 0 failed（含新增的 `face::rig_fit::tests::missing_teeth_and_tongue_mark_bones_removed` 与既有面部、下颌、权重单测）；`ai-index check` 退出码 0。

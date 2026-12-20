@@ -4,21 +4,24 @@
 //! (`render_interactive`, whose FXAA pass swizzles for GPUI's RenderImage).
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 use crate::config::{BoneName, HEIGHT, JOINT_COUNT, WIDTH};
-use model_core::face::morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};use crate::landmarks::LandmarkCandidate;
-use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, TEXTURE_SIZE, Vertex, load_glb, load_textures};
+use model_core::face::morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};
+use model_core::face::parts::PartClassification;use crate::landmarks::LandmarkCandidate;
+use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, Vertex};
+#[cfg(test)]
+use crate::loader::load_glb;
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
 #[cfg(test)]
 use crate::pose::compute_joint_matrices;
-use crate::camera::{CameraState, ShadingMode, compute_view_projection_aspect};
+use crate::camera::{CameraState, ShadingMode, compute_view, compute_view_projection_aspect};
 use crate::skeleton::DraftSkeleton;
 use crate::skinning::{BodyMesh, SkinWeights};
 
@@ -82,7 +85,8 @@ struct OverlayInstance {
     p1: [f32; 2],
     color: [f32; 4],
     occluded_color: [f32; 4],
-    /// x = NDC depth, y = radius in pixels, z = shape, w = unused.
+    /// x = NDC depth, y = radius in pixels, z = shape (0 line / 1 dot /
+    /// 2 ring), w = ring inner edge as a fraction of the radius.
     meta: [f32; 4],
 }
 
@@ -153,6 +157,9 @@ struct CameraUniform {
     // x = ShadingMode discriminant; y/z/w reserved for future light tweaks.
     // Kept as a vec4 so the uniform stays 16-byte aligned for WGSL.
     shading_mode: [f32; 4],
+    /// World-to-view matrix. The studio light rig is defined relative to the
+    /// viewer, so the fragment stage needs the view basis on its own.
+    view: [[f32; 4]; 4],
 }
 
 /// Joint-matrix palette uploaded every frame: 26 SHA-space matrices.
@@ -172,13 +179,12 @@ struct MorphWeightsUniform {
     weights: [[f32; 4]; MORPH_WEIGHT_SLOTS / 4],
 }
 
-/// Weight-heat overlay selection (group(3) binding 3). `enabled` is 1 only for
-/// a selected deform bone; control bones and no selection keep the material untouched.
+/// Interactive skin inspection, group(3) binding 3.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct WeightHeatUniform {
     selected: u32,
-    enabled: u32,
+    mode: u32,
 }
 
 pub struct GpuRenderer {
@@ -225,6 +231,8 @@ pub struct GpuRenderer {
     pub(crate) skeleton: Arc<DraftSkeleton>,
     pub(crate) body_mesh: Arc<BodyMesh>,
     pub(crate) weights: Arc<SkinWeights>,
+    /// Final GPU influences in body vertex order, including eyelid overrides.
+    pub(crate) body_slots: Vec<([u32; 4], [f32; 4])>,
     /// Bind data (B/L matrices) for joint evaluation.
     rig_bind: RigBind,
     joints_buffer: wgpu::Buffer,
@@ -232,6 +240,8 @@ pub struct GpuRenderer {
     /// Kept alive: the texture view/sampler are referenced by `texture_group`,
     /// but the owning texture must outlive the bind group.
     _texture_array: wgpu::Texture,
+    light: illumination::DeferredLight,
+    streaming: progressive::Stream,
     texture_group: wgpu::BindGroup,
     /// Layout of the base-colour texture group. Kept so a model swap can
     /// rebuild the group on the same device (see backend/reload.rs).
@@ -243,7 +253,7 @@ pub struct GpuRenderer {
     /// (re-uploaded only when they change). `morph_runtime` is `None` when the
     /// model has no morph sidecar; the buffers still exist and stay all-zero
     /// so the shader needs no optional binding.
-    morph_runtime: Option<MorphRuntime>,
+    pub(crate) morph_runtime: Option<MorphRuntime>,
     morph_layout: wgpu::BindGroupLayout,
     pub(crate) sculpt: Option<Arc<std::sync::Mutex<sculpt::StudioSculpt>>>,
     pub(crate) sculpt_active: bool,
@@ -255,9 +265,10 @@ pub struct GpuRenderer {
     morph_weights_buffer: wgpu::Buffer,
     morph_group: wgpu::BindGroup,
     cached_morph: Option<MorphState>,
-    /// Weight-heat overlay uniform (selected deform bone + enable flag),
+    /// Weight-heat overlay header and per-vertex body bitset,
     /// bound as group(3) binding 3 inside `morph_group`.
     weight_heat_buffer: wgpu::Buffer,
+    skin: skin_view::SkinView,
     cached_weight_heat: Option<(u32, u32)>,
     // GPU post chain: FXAA resolve, component outline, data overlays.
     fxaa_pipeline: wgpu::RenderPipeline,
@@ -330,9 +341,16 @@ pub struct GpuRenderer {
     parts: Vec<MeshPart>,
     /// Named components indexed by component id (index 0 = background).
     components: Vec<Component>,
+    /// P2-0 部件分类结果（含人工确认），发布给 UI 做部件确认入口。
+    pub(crate) classifications: Vec<PartClassification>,
+    /// 部件几何签名：UI 写 `<stem>.part-classification.json` 时必须带上，
+    /// 部件变了旧的人工确认就整份作废。
+    pub(crate) part_signature: String,
+    /// 当前加载的文件；sidecar 只能写在它旁边。
+    pub(crate) model_path: PathBuf,
     /// Framebuffer size of this renderer.
-    width: u32,
-    height: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
     /// Aspect ratio of the displayed panel. The framebuffer stays square;
     /// projection and screen-space overlays use this so a wide panel shows a
     /// wider field of view with the picture stretched to fill it, instead of
@@ -416,13 +434,36 @@ pub mod sculpt;
 mod annotations;
 mod controllers;
 mod draw;
+mod skin_view;
 mod init;
 mod raw;
 mod reload;
 mod resources;
+mod progressive;
+pub(crate) use progressive::Model;
+mod illumination;
+
+/// Optional CPU wall time; GPU submission is not GPU completion.
+struct LoadTick(Option<Instant>);
+
+impl LoadTick {
+    fn start() -> Self {
+        Self(std::env::var_os("MBS_LOAD_PROFILE").map(|_| Instant::now()))
+    }
+
+    fn mark(&mut self, stage: &str) {
+        if let Some(start) = &mut self.0 {
+            println!("[load] {stage}: {} ms", start.elapsed().as_millis());
+            *start = Instant::now();
+        }
+    }
+}
 mod surface;
 
-pub use annotations::AnnotationOverlayState;
+pub use annotations::{
+    ANNOTATION_FLASH_DURATION, ANNOTATION_FLASH_PULSES, AnnotationFlash, AnnotationOverlayState,
+    annotation_flash_pulse,
+};
 pub use surface::{GpuContext, SurfaceHost};
 
 #[cfg(test)]
@@ -466,7 +507,7 @@ mod tests {
             .expect("model asset must resolve");
         let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
             .expect("renderer must initialise");
-        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
         let pose = PoseState::rest(JOINT_COUNT);
         renderer
             .render_interactive(camera, &pose, None, None, None, None)
@@ -532,7 +573,7 @@ mod tests {
             .expect("model asset must resolve");
         let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
             .expect("renderer must initialise");
-        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
         let pose = PoseState::rest(JOINT_COUNT);
         // Centre of the character, a background corner, and both edges.
         let points = [(640_u32, 640_u32), (4, 4), (1279, 1279), (640, 200)];
@@ -588,7 +629,7 @@ mod tests {
             .expect("model asset must resolve");
         let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
             .expect("renderer must initialise");
-        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
         let pose = PoseState::rest(JOINT_COUNT);
 
         let first = renderer
@@ -621,7 +662,7 @@ mod tests {
         assert_ne!(first.color, reposed.color, "a pose change must reach the picture");
 
         let orbited = renderer
-            .render_interactive(CameraState { yaw: 0.6, ..camera }, &pose, None, None, None, None)
+            .render_interactive(CameraState { orthographic: false, yaw: 0.6, ..camera }, &pose, None, None, None, None)
             .expect("orbited frame must render");
         assert_ne!(first.color, orbited.color, "a camera change must reach the picture");
     }
@@ -636,7 +677,7 @@ mod tests {
             .expect("model asset must resolve");
         let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
             .expect("renderer must initialise");
-        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
         let pose = PoseState::rest(JOINT_COUNT);
         let first = renderer
             .render_interactive(camera, &pose, None, None, None, None)

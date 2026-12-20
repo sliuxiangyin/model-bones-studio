@@ -204,14 +204,24 @@ impl ReanchorContext {
     }
 
     /// 一次性重锚定整张表。返回新的 `PoseTable`，结构不变。
+    ///
+    /// 模型没有的部件不参与重锚定：没有舌头的模型就没有舌头变形骨，这种
+    /// delta 直接从表里去掉——对应的表情在缺该部件的模型上本来也没有可驱动
+    /// 的顶点。缺骨就让整表失败的话，一个没舌头的模型连表情都烘不出来。
     pub fn reanchor_table(&self, table: &PoseTable) -> Result<PoseTable> {
         let mut out = table.clone();
-        for expr in &mut out.expressions {
+        let mut kept = Vec::with_capacity(out.expressions.len());
+        for mut expr in out.expressions.drain(..) {
+            expr.bones.retain(|name, _| self.heads.contains_key(name));
             for (name, delta) in expr.bones.iter_mut() {
                 let m = self.reanchor(name, delta)?;
                 *delta = mat4_to_delta(m);
             }
+            if !expr.bones.is_empty() {
+                kept.push(expr);
+            }
         }
+        out.expressions = kept;
         Ok(out)
     }
 

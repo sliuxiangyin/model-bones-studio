@@ -44,15 +44,16 @@ pub fn run_probes(
 
         // Region is selected on bind positions, displacement measured posed − bind,
         // matching the Blender probe script.
+        let region=ProbeRegion::new(probe.region, bind);
         let indices: Vec<usize> = mesh
             .positions
             .iter()
             .enumerate()
-            .filter(|(_, point)| (probe.region)(**point))
+            .filter(|(_, point)| region.contains(**point))
             .map(|(index, _)| index)
             .collect();
         let (passed, detail, mean_delta, mean_displacement, max_displacement) = if indices.is_empty() {
-            (false, "region matched no vertices".to_string(), Vec3::ZERO, 0.0, 0.0)
+            (false, "unavailable: region matched no vertices".to_string(), Vec3::ZERO, 0.0, 0.0)
         } else {
             let deltas: Vec<Vec3> = indices
                 .iter()
@@ -66,27 +67,28 @@ pub fn run_probes(
                 .iter()
                 .map(|delta| delta.length())
                 .fold(0.0_f32, f32::max);
+            let scale = body_probes::probe_height(bind) / 6.0;
             let (passed, detail) = match &probe.expectation {
                 Expectation::DeltaAxis { axis, sign, min_magnitude } => {
+                    let threshold = *min_magnitude * scale;
                     let component = mean_delta[*axis];
                     let signed = component * *sign;
                     (
-                        signed >= *min_magnitude,
+                        signed >= threshold,
                         format!(
-                            "mean Δ{} {:+.4} (expect {} ≥ {:+.4})",
-                            ['x', 'y', 'z'][*axis.min(&2)],
-                            component,
-                            if *sign > 0.0 { '+' } else { '-' },
-                            min_magnitude
+                            "mean Δ{} {:+.4} (expect {} ≥ {:+.4}; scale {:.3})",
+                            ['x', 'y', 'z'][*axis.min(&2)], component,
+                            if *sign > 0.0 { '+' } else { '-' }, threshold, scale
                         ),
                     )
                 }
-                Expectation::Moved { min_mean_displacement } => (
-                    mean_displacement >= *min_mean_displacement,
-                    format!(
-                        "mean displacement {mean_displacement:.4} ≥ {min_mean_displacement:.4}"
-                    ),
-                ),
+                Expectation::Moved { min_mean_displacement } => {
+                    let threshold = *min_mean_displacement * scale;
+                    (
+                        mean_displacement >= threshold,
+                        format!("mean displacement {mean_displacement:.4} ≥ {threshold:.4} (scale {scale:.3})"),
+                    )
+                }
             };
             (passed, detail, mean_delta, mean_displacement, max_displacement)
         };
@@ -120,7 +122,7 @@ pub fn run_probes(
         let left = outcomes.iter().find(|outcome| outcome.name == left_name);
         let right = outcomes.iter().find(|outcome| outcome.name == right_name);
         let (passed, detail) = match (left, right) {
-            (Some(left), Some(right)) => {
+            (Some(left), Some(right)) if left.vertices > 0 && right.vertices > 0 => {
                 let left_magnitude = left.mean_delta[axis].abs();
                 let right_magnitude = right.mean_delta[axis].abs();
                 let relative = (left_magnitude - right_magnitude).abs()
@@ -132,7 +134,7 @@ pub fn run_probes(
                     ),
                 )
             }
-            _ => (false, "probe outcomes missing".to_string()),
+            _ => (false, "unavailable: missing or empty probe region".to_string()),
         };
         checks.push(crate::skeleton::StructureCheck {
             label: label,
@@ -156,7 +158,7 @@ pub fn run_probes(
             outcome.mean_delta.x,
             outcome.mean_delta.y,
             outcome.mean_delta.z,
-            if outcome.passed { "pass" } else { "FAIL" }
+            if outcome.vertices==0 { "N/A" } else if outcome.passed { "pass" } else { "FAIL" }
         ));
     }
     // Compare with skinned rest to exclude inverse-bind roundoff from drift.

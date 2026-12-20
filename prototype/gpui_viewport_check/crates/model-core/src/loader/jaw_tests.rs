@@ -127,3 +127,45 @@ fn jaw_region_gate_scales_with_the_character() {
     assert!(jaw_weight(&weights.per_vertex[1]) < 1e-4, "后脑勺不该有下颌权重");
     assert!(jaw_weight(&weights.per_vertex[2]) < 1e-4, "上胸口不该有下颌权重");
 }
+
+/// 头身合并成一张网格的导出模型：面部规则必须只管头部。
+///
+/// role-1 的 `HG_Body` 把头和身体并成一个 primitive。面部权重规则原来按
+/// `body_ranges.first()` 遍历整具身体，头高也按全身算，于是 26575 个顶点里
+/// 7499 个被 jaw 主导、其中 5467 个在下巴以下——整片躯干跟着下巴转。
+/// 修好后颈部以下不该再出现 jaw 主导的顶点。
+#[test]
+fn merged_head_body_keeps_jaw_off_the_torso() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../assets/characters/role-1_export.glb");
+    let Ok(loaded) = crate::loader::load_glb(&path) else {
+        eprintln!("skip: 资产 {} 不在仓库里", path.display());
+        return;
+    };
+    let jaw_index = loaded
+        .weights
+        .palette
+        .iter()
+        .position(|name| name == BoneName::Jaw.as_str())
+        .expect("role-1 应当有 jaw 骨");
+    let neck = loaded
+        .landmarks
+        .iter()
+        .find(|item| item.id == "neck")
+        .expect("role-1 应当有 neck 标注");
+    let mut dominated_below = 0_usize;
+    for (index, slot) in loaded.weights.per_vertex.iter().enumerate() {
+        let jaw: f32 = slot
+            .iter()
+            .filter(|influence| influence.bone as usize == jaw_index)
+            .map(|influence| influence.weight)
+            .sum();
+        if jaw > 0.5 && loaded.body_mesh.positions[index].z < neck.position.z {
+            dominated_below += 1;
+        }
+    }
+    assert_eq!(
+        dominated_below, 0,
+        "颈部以下不该有 jaw 主导的顶点（实测 {dominated_below} 个）"
+    );
+}

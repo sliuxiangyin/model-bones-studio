@@ -9,6 +9,7 @@ use crate::face_bones::ShellMesh;
 use super::geometry::{smoothstep, LipCurves, LipWindow, SliceDiagnostic, CHAIN_TOLERANCE, CORNER_HALF_WIDTH_RATIO, CORNER_RADIUS_RATIO, SLICE_JITTER, SLICE_STEP, SMOOTHING_PASSES};
 
 /// 口裂分区：每个焊接顶点属于哪一片，以及缝端点之外的软过渡。
+#[derive(Clone)]
 pub struct MouthSheet {
     curves: LipCurves,
     /// 每个焊接顶点的硬标签：0 = 上颌片，1 = 下颌片。

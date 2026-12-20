@@ -4,18 +4,28 @@
 
 首查 `crates/viewport-render/src/backend/init.rs` 中的 `new_with_size`。
 
+独立基准（examples 不进入源码索引）：`crates/viewport-render/examples/load_profile.rs` 记录初始化、同设备换模、标准帧回读与指纹；`MBS_LOAD_PROFILE=1` 开启分段日志。
+
+交互基准：`crates/viewport-render/examples/geometry_profile.rs` 使用实体预览、相机变化、完整帧回读；`MBS_SWAP_STRESS=1` 连续换模只等末项。桌面 `MBS_FIRST_FRAME_ONLY=1` 收到首帧后退出且跳过报告写入和自动识别，配合 `MBS_LOAD_PROFILE=1` 区分 present 与回读。
+
 | 文件 | 职责 |
 |---|---|
 | `crates/viewport-render/src/lib.rs` | 渲染库导出与领域别名 |
 | `crates/viewport-render/src/backend.rs` | GPU 上下文、资源状态和后端子模块入口 |
 | `crates/viewport-render/src/backend/init.rs` | 设备、管线、纹理和着色器绑定 |
+| `crates/viewport-render/src/backend/progressive.rs` | 几何首帧占位、后台贴图与形态键、取消及回收 |
+| `crates/viewport-render/src/service/geometry.rs` | 单读取线程、合并连续请求、隔离回执 |
+| `crates/viewport-render/src/backend/illumination.rs` | 材质预览按需光照任务、精确分位数、RGBA 上传 |
 | `crates/viewport-render/src/backend/resources.rs` | 贴图数组、形态键表与骨架叠加行的共享构建 |
 | `crates/viewport-render/src/backend/reload.rs` | 同一 GPU 设备上换模型的资源重建 |
 | `crates/viewport-render/src/backend/draw.rs` | 交互帧绘制、叠加实例和呈现 |
 | `crates/viewport-render/src/backend/raw.rs` | 离屏原始帧读取 |
 | `crates/viewport-render/src/backend/surface.rs` | 子窗口表面配置、缩放与取帧 |
-| `crates/viewport-render/src/service.rs` | 渲染线程、命令、帧消息与共享骨架 |
-| `crates/viewport-render/src/camera.rs` | 相机矩阵和屏幕投影 |
+| `crates/viewport-render/src/service/inspection.rs` | 诊断模式、最终权重槽统计、可见主体变形后射线拾取及双模型 GPU 回归 |
+| `crates/viewport-render/tests/skin_view.rs` | GPU 模式切换、异常拉伸、材质还原、标注和模型重载回归 |
+| `crates/viewport-render/src/backend/skin_view.rs` | 主体位图、选骨权重、逐面主导骨与拉伸 GPU 管线 |
+| `crates/viewport-render/src/service.rs` | 渲染线程、命令、帧消息、共享骨架与部件源节点编号 |
+| `crates/viewport-render/src/camera.rs` | 轴向正交 / 自由透视相机矩阵和屏幕投影 |
 | `crates/viewport-render/src/gizmo.rs` | 方向轴布局、缩放与命中几何 |
 | `crates/viewport-render/src/overlay.rs` | 骨骼和地标的叠加颜色与锚点 |
 | `crates/viewport-render/src/character.wgsl` | 实际人物顶点蒙皮、形态键与像素着色，按 init 引用定位 |

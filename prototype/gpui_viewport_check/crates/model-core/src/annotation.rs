@@ -185,6 +185,13 @@ pub const FINGER_CHAINS: [[&str; 5]; 10] = [
     ["wrist_r", "pinky_1_r", "pinky_2_r", "pinky_3_r", "pinky_4_r"],
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum DiagnosticLevel {
+    Review,
+    Suggestion,
+    Error,
+}
+
 pub fn is_finger_marker(id: &str) -> bool {
     FINGER_CHAINS.iter().any(|chain| chain[1..].contains(&id))
 }
@@ -236,7 +243,7 @@ pub fn face_annotation_points(set: &FaceItLandmarks) -> Vec<AnnotationPoint> {
                 auto_position: lm.auto_position.or(lm.position).unwrap_or(Vec3::ZERO),
                 edited: lm.edited,
                 confidence: 0.0,
-                confirmed: false,
+                confirmed: lm.confirmed,
                 valid: lm.position.is_some() || fallback != Vec3::ZERO,
             }
         })

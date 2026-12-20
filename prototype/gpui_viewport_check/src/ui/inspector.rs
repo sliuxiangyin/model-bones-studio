@@ -1,3 +1,4 @@
+mod skin;
 use std::time::Instant;
 
 use gpui_kit::StatefulInteractiveElement;
@@ -46,7 +47,7 @@ fn tree_row(level: f32) -> Div {
         .pl(px(6.0 + TREE_INDENT * level))
         .pr(px(6.))
         .rounded(px(5.))
-        .text_size(px(12.))
+        .text_size(px(palette::text::ROW))
         .line_height(relative(1.5))
 }
 
@@ -171,7 +172,7 @@ fn sculpt_panel(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> Vec<An
             .max_h(px(470.))
             .overflow_y_scroll()
             .occlude()
-            .text_size(px(12.))
+            .text_size(px(palette::text::ROW))
             .child(div().text_color(cx.theme().primary).child(format!(
                 "{name} · {}",
                 if b.both {
@@ -289,7 +290,7 @@ fn tree_row_element(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(10.))
+                        .text_size(px(palette::text::COUNT))
                         .font_family(mono(theme))
                         .text_color(theme.muted_foreground)
                         .child(format!("{count} 对象")),
@@ -349,7 +350,7 @@ fn tree_row_element(
                         .children(has_shapes.then(|| {
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(10.))
+                                .text_size(px(palette::text::COUNT))
                                 .font_family(mono(theme))
                                 .text_color(theme.muted_foreground)
                                 .child(format!("{shapes} 形"))
@@ -390,7 +391,7 @@ fn tree_row_element(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(10.))
+                        .text_size(px(palette::text::COUNT))
                         .font_family(mono(theme))
                         .text_color(theme.muted_foreground)
                         .child(format!("{count}")),
@@ -437,7 +438,7 @@ fn tree_row_element(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(10.))
+                        .text_size(px(palette::text::COUNT))
                         .font_family(mono(theme))
                         .text_color(theme.muted_foreground)
                         .child(counter),
@@ -477,7 +478,7 @@ fn tree_row_element(
                         .min_w_0()
                         .truncate()
                         .font_family(mono(theme))
-                        .text_size(px(11.))
+                        .text_size(px(palette::text::DETAIL))
                         .text_color(palette::fg())
                         .child(name.clone()),
                 )
@@ -486,7 +487,7 @@ fn tree_row_element(
                         .flex_shrink_0()
                         .w(px(34.))
                         .text_right()
-                        .text_size(px(11.))
+                        .text_size(px(palette::text::DETAIL))
                         .font_family(mono(theme))
                         .text_color(value_color)
                         .font_weight(if active {
@@ -555,7 +556,7 @@ fn tree_row_element(
             .flex_shrink_0()
             .flex()
             .items_center()
-            .text_size(px(11.))
+            .text_size(px(palette::text::DETAIL))
             .text_color(theme.muted_foreground)
             .child("无匹配形态键")
             .into_any_element(),
@@ -600,7 +601,7 @@ fn shape_editor_panel(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(10.))
+                        .text_size(px(palette::text::COUNT))
                         .font_family(mono(theme))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
@@ -609,7 +610,7 @@ fn shape_editor_panel(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(10.))
+                        .text_size(px(palette::text::COUNT))
                         .font_family(mono(theme))
                         .text_color(theme.primary)
                         .child(format!("{value:.2}")),
@@ -641,7 +642,7 @@ fn shape_editor_panel(
                 .gap_1()
                 .child(
                     div()
-                        .text_size(px(10.))
+                        .text_size(px(palette::text::COUNT))
                         .line_height(relative(1.2))
                         .text_color(theme.muted_foreground)
                         .child("拖动实时预览"),
@@ -756,7 +757,7 @@ fn bone_row_element(
                 .min_w_0()
                 .truncate()
                 .cursor_pointer()
-                .text_size(px(11.))
+                .text_size(px(palette::text::DETAIL))
                 .text_color(if hidden {
                     theme.muted_foreground
                 } else {
@@ -846,7 +847,7 @@ fn bone_tab_panel(
         })
         .collect();
 
-    let note = inspector_note(cx, "点击骨骼 → 视窗高亮 + 权重热力图 · 眼睛切换显隐", true);
+    let note = skin::panel(this, cx);
     let search = div()
         .flex()
         .items_center()
@@ -869,7 +870,7 @@ fn bone_tab_panel(
         .child(
             div()
                 .flex_shrink_0()
-                .text_size(px(10.))
+                .text_size(px(palette::text::COUNT))
                 .font_family(theme.mono_font_family.clone())
                 .text_color(theme.muted_foreground)
                 .child(format!("{}/{}", matched.len(), all_rows.len())),
@@ -915,7 +916,7 @@ fn bone_tab_panel(
         .flex()
         .items_center()
         .gap_2()
-        .text_size(px(10.))
+        .text_size(px(palette::text::COUNT))
         .child(
             div()
                 .flex()
@@ -995,7 +996,7 @@ pub(crate) fn object_bone_tab_card(
             } else {
                 theme.transparent
             })
-            .text_size(px(12.))
+            .text_size(px(palette::text::ROW))
             .line_height(relative(1.4))
             .cursor_pointer()
             .child(
@@ -1017,7 +1018,7 @@ pub(crate) fn object_bone_tab_card(
                     .px(px(6.))
                     .rounded_full()
                     .bg(palette::muted().alpha(0.15))
-                    .text_size(px(10.))
+                    .text_size(px(palette::text::COUNT))
                     .line_height(relative(1.4))
                     .font_family(mono(theme))
                     .text_color(palette::muted())
@@ -1064,32 +1065,13 @@ fn model_actions(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEl
     use gpui_kit::component::Disableable;
     let busy = this.bake_rx.is_some();
     let mut body = vec![];
-    let annotation_active = this.annotation_adjust_active;
-    let annotation_blocked = busy || this.bake_confirm || this.sculpt_camera.is_some() || this.app_mode != crate::app::AppMode::Edit;
+    let annotation_active = this.annotation_session_open();
     body.push(
         div()
-            .text_size(px(11.))
+            .text_size(px(palette::text::DETAIL))
             .text_color(palette::muted())
             .child("面部")
             .into_any_element(),
-    );
-    body.push(
-        {
-            let button = Button::new("annotation-adjust")
-                .small()
-                .label(if annotation_active {
-                    "模型标注调整（进行中）"
-                } else {
-                    "模型标注调整"
-                })
-                .disabled(annotation_blocked)
-                .on_click(cx.listener(|this, _, _, cx| this.open_annotations(cx)));
-            if annotation_active {
-                button.primary().into_any_element()
-            } else {
-                button.into_any_element()
-            }
-        },
     );
     if this.bake_confirm {
         let legacy = this.shared_rig.get().is_some_and(|r| {
@@ -1187,7 +1169,6 @@ pub(crate) fn inspector_panel(
     rig_panel_lines: Vec<AnyElement>,
     skin_panel_lines: Vec<AnyElement>,
     pose_panel_lines: Vec<String>,
-    pose_mode: bool,
     cx: &Context<StudioPrototype>,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -1232,7 +1213,7 @@ pub(crate) fn inspector_panel(
             .flex()
             .items_start()
             .gap(px(6.))
-            .text_size(px(11.))
+            .text_size(px(palette::text::DETAIL))
             .line_height(relative(1.4))
             .child(
                 div()
@@ -1260,22 +1241,15 @@ pub(crate) fn inspector_panel(
     {
         pose_lines.push(inspector_note(cx, line.clone(), true));
     }
+    // The old separate「探针状态」card (pose-only) is folded into this card so
+    // the inspector content is identical in every mode.
+    pose_lines.push(legend_row(cx, amber, "中轴 / 面部锚点"));
+    pose_lines.push(legend_row(cx, blue, "角色左侧 (+X)"));
+    pose_lines.push(legend_row(cx, pink, "角色右侧 (-X)"));
+    pose_lines.push(inspector_note(cx, "仅取主体网格 · 确认前需复核与修正", true));
     let pose = inspector_card(cx, "姿态 · 控制器", None, pose_lines);
 
-    // Pose-mode legend: same semantic swatches, probe-oriented note.
-    let probe_legend = inspector_card(
-        cx,
-        "探针状态",
-        None,
-        vec![
-            legend_row(cx, amber, "中轴 / 面部锚点"),
-            legend_row(cx, blue, "角色左侧 (+X)"),
-            legend_row(cx, pink, "角色右侧 (-X)"),
-            inspector_note(cx, "仅取主体网格 · 确认前需复核与修正", true),
-        ],
-    );
-
-    let panel = div()
+    div()
         .size_full()
         .min_w_0()
         .flex()
@@ -1286,25 +1260,15 @@ pub(crate) fn inspector_panel(
         .text_color(palette::fg())
         .overflow_y_scrollbar()
         .child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(palette::fg())
-                .child("检查器"),
+            super::widgets::panel_title("检查器"),
         )
         .child(view)
-        .child(model_actions(this, cx));
-
-    if pose_mode {
-        panel.child(pose).child(probe_legend).into_any_element()
-    } else {
-        // 卡片顺序（设计稿已确认）：视角 → 对象｜骨骼 Tab → 关节点候选 → 骨架 → 蒙皮 → 姿态。
-        panel
-            .child(tab_card)
-            .child(landmark)
-            .child(rig)
-            .child(skin)
-            .child(pose)
-            .into_any_element()
-    }
+        .child(model_actions(this, cx))
+        // 卡片顺序三模式一致：视角 → 模型操作 → 对象｜骨骼 Tab → 关节点候选 → 骨架 → 蒙皮 → 姿态。
+        .child(tab_card)
+        .child(landmark)
+        .child(rig)
+        .child(skin)
+        .child(pose)
+        .into_any_element()
 }

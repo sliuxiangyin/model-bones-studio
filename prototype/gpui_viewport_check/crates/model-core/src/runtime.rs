@@ -27,7 +27,9 @@ fn candidate_roots() -> Vec<PathBuf> {
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
     let mut roots = Vec::new();
-    for _ in 0..6 {
+    // Cargo 1.100 debug test binaries may live under build/<crate>/<hash>/out.
+    let depth = if cfg!(debug_assertions) { 9 } else { 6 };
+    for _ in 0..depth {
         roots.push(dir.clone());
         match dir.parent() {
             Some(parent) => dir = parent.to_path_buf(),
@@ -118,6 +120,39 @@ pub fn output_dir(relative: &str) -> Result<PathBuf> {
         .join(relative);
     std::fs::create_dir_all(&path)?;
     Ok(path)
+}
+
+/// Edge length of the base-colour texture array.
+///
+/// The decoder and the GPU texture array must agree on this value, so it lives
+/// here rather than in the loader: the renderer fits it to the device once it
+/// knows the adapter limits.
+///
+/// The preferred value is `loader::TEXTURE_SIZE` (4096). `downlevel_defaults`
+/// caps `max_texture_dimension_2d` at 2048, so on a device that cannot do
+/// 4096 the array is created at 2048 instead of failing validation and
+/// panicking at startup.
+static TEXTURE_SIZE: std::sync::RwLock<u32> = std::sync::RwLock::new(crate::loader::TEXTURE_SIZE);
+
+/// The texture edge length currently in use.
+pub fn texture_size() -> u32 {
+    TEXTURE_SIZE
+        .read()
+        .map(|size| *size)
+        .unwrap_or(crate::loader::TEXTURE_SIZE)
+}
+
+/// Fit the texture edge length to what the device can do, and return it.
+///
+/// Rounded down to a power of two: the mip level count is derived with
+/// `trailing_zeros` and the upload row alignment wants whole texels.
+pub fn fit_texture_size(max_texture_dimension_2d: u32) -> u32 {
+    let limit = max_texture_dimension_2d.min(crate::loader::TEXTURE_SIZE);
+    let size = if limit == 0 { 1 } else { 1u32 << (31 - limit.leading_zeros()) };
+    if let Ok(mut guard) = TEXTURE_SIZE.write() {
+        *guard = size;
+    }
+    size
 }
 
 /// Make the bundled native library discoverable before the first `dlopen`.

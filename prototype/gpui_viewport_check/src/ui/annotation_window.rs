@@ -1,42 +1,53 @@
 //! In-viewport annotation drawer. Layout and native clipping share one rectangle.
+mod correction;
+
+use super::annotation_groups;
 use crate::{
+    annotation::AnnotationSet,
     app::{AppMode, StudioPrototype},
-    ui::{
-        palette,
-        widgets::{inspector_note, legend_row},
-    },
+    ui::{palette, widgets::inspector_note},
 };
 use gpui_kit::{
+    assets::IconName,
     component::{
-        Sizable,
+        ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
         scroll::ScrollableElement,
     },
     *,
 };
 
+/// Expanded drawer width, matching the annotation-group design draft. Shared
+/// with the pose drawer so both panels sit in the same in-viewport slot.
+pub(super) const PANEL_WIDTH: f32 = 300.0;
+pub(super) const COLLAPSED_WIDTH: f32 = 26.0;
+pub(super) const RAIL_HEIGHT: f32 = 2.0 * 28.0;
+
+pub(super) fn rail_top(height: f32) -> f32 {
+    152.0_f32.min((height - RAIL_HEIGHT).max(0.0))
+}
+
 impl StudioPrototype {
     pub(crate) fn open_annotations(&mut self, cx: &mut Context<Self>) {
-        if self.app_mode != AppMode::Edit
-            || self.sculpt_camera.is_some()
-            || self.bake_confirm
-            || self.bake_rx.is_some()
-        {
-            return;
-        }
-        if self.annotation_adjust_active {
+        self.enter_app_mode(AppMode::Annotate);
+        if self.app_mode == AppMode::Annotate {
             self.annotation_expanded = true;
-        } else {
-            self.begin_adjustment();
+            self.correction.open = false;
         }
         cx.notify();
+    }
+
+    fn detection_blocked(&self) -> bool {
+        self.annotation_busy() || self.bake_confirm || self.bake_rx.is_some()
     }
 }
 
 pub(super) fn drawer_rect(
     app: &StudioPrototype,
 ) -> Option<crate::app::native_viewport::OverlayCutout> {
-    if !app.annotation_adjust_active || app.app_mode != AppMode::Edit || app.sculpt_camera.is_some()
+    if !app.annotation_adjust_active
+        || app.app_mode != AppMode::Annotate
+        || app.sculpt_camera.is_some()
     {
         return None;
     }
@@ -44,15 +55,16 @@ pub(super) fn drawer_rect(
     if w <= 0. || h <= 0. {
         return None;
     }
-    let (_, top, _, size) = crate::render::gizmo_panel_rect(w, h);
-    let y = (top + size + 4.).min((h - 120.).max(0.));
-    let (width, height) = if app.annotation_expanded {
-        (322_f32, 610_f32)
+    let (y, width, height) = if app.annotation_expanded {
+        // The drawer hugs the viewport's right edge from just below the topbar
+        // all the way down to the status bar.
+        (0.0, PANEL_WIDTH, h)
     } else {
-        (26., 104.)
+        let y = rail_top(h);
+        (y, COLLAPSED_WIDTH, RAIL_HEIGHT)
     };
     Some(crate::app::native_viewport::OverlayCutout {
-        x: (w - width).max(0.),
+        x: (w - width).max(0.0),
         y,
         width: width.min(w),
         height: height.min(h - y),
@@ -68,9 +80,10 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
         .top(px(rect.y))
         .w(px(rect.width))
         .h(px(rect.height))
-        .bg(palette::panel())
         .text_color(palette::fg())
-        .text_size(px(13.))
+        .text_size(px(palette::text::ROW))
+        .line_height(relative(1.5))
+        .border_color(cx.theme().border)
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -81,287 +94,456 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
     if !app.annotation_expanded {
         return Some(
             panel
-                .cursor_pointer()
+                .border_1()
+                .rounded_lg()
+                .bg(palette::topbar())
                 .items_center()
-                .justify_center()
-                .line_height(px(16.))
-                .gap_1()
-                .text_color(rgb(0x80baff))
-                .children(["‹", "标", "注", "调", "整"])
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.annotation_expanded = true;
-                    cx.notify();
-                }))
+                .child(rail_button(false, rect.height, cx))
+                .child(rail_button(true, rect.height, cx))
                 .into_any_element(),
         );
     }
-    let header = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .p_2()
-        .child("模型标注调整")
-        .child(
-            Button::new("fold-annotations")
-                .small()
-                .ghost()
-                .label("收起 ›")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.annotation_expanded = false;
-                    cx.notify();
-                })),
-        )
-        .child(
-            Button::new("close-annotations")
-                .small()
-                .ghost()
-                .label("关闭")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.request_annotation_close();
-                    cx.notify();
-                })),
+    let panel = panel.bg(palette::panel()).border_l_1().shadow(vec![
+        BoxShadow::new(px(0.), px(8.), palette::shadow()).blur_radius(px(24.)),
+    ]);
+
+    if app.hand_editor_active() {
+        return Some(
+            panel
+                .child(super::hand_editor::editor(app, cx))
+                .into_any_element(),
         );
+    }
+    let header = drawer_header(app.correction.open, cx);
     Some(
         panel
             .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .p_3()
-                    .gap_2()
-                    .overflow_y_scrollbar()
-                    .children(annotation_adjust_panel(app, cx)),
-            )
+            .child(drawer_body(app, cx))
+            .child(drawer_footer(app, cx))
             .into_any_element(),
     )
 }
 
-fn annotation_adjust_panel(
-    this: &StudioPrototype,
-    cx: &Context<StudioPrototype>,
-) -> Vec<AnyElement> {
-    use gpui_kit::component::Disableable;
-    let state = this.annotation_state();
-    let busy = this.annotation_busy();
-    let blocked = busy || this.bake_rx.is_some();
-    let (body_changed, face_changed) = this.annotation_changed_counts();
-    let selected = state
-        .selected
-        .as_ref()
-        .and_then(|key| state.find(key).cloned());
-    let mut body: Vec<AnyElement> = Vec::new();
-    if this.annotation_confirm_close {
-        body.push(inspector_note(
-            cx,
-            "有未保存的标注，放弃修改并关闭标注吗？",
-            false,
-        ));
-        body.push(
-            div()
-                .flex()
-                .gap_2()
-                .child(
-                    Button::new("confirm-discard")
-                        .small()
-                        .label("放弃并关闭")
-                        .on_click(cx.listener(|this, _, _, cx| this.annotation_discard(cx))),
-                )
-                .child(
-                    Button::new("keep-adjusting")
-                        .small()
-                        .primary()
-                        .label("继续调整")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.annotation_confirm_close = false;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-        );
-        return body;
-    }
-    body.push(inspector_note(
-        cx,
-        format!(
-            "已加载：身体 {} 点（含手指 {}）· 面部 {} 点",
-            state.body_count(),
-            state
-                .points
-                .iter()
-                .filter(|p| crate::annotation::is_finger_marker(&p.name))
-                .count(),
-            state.face_count()
-        ),
-        false,
-    ));
-    if !state.face_available && !state.face_status.is_empty() {
-        body.push(inspector_note(cx, state.face_status.clone(), true));
-    }
-    body.push(
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                Button::new("annot-show-body")
-                    .small()
-                    .ghost()
-                    .label(if state.show_body {
-                        "身体：显示"
-                    } else {
-                        "身体：隐藏"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.annotation_toggle_visible_set(crate::annotation::AnnotationSet::Body);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("annot-show-face")
-                    .small()
-                    .ghost()
-                    .label(if state.show_face {
-                        "面部：显示"
-                    } else {
-                        "面部：隐藏"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.annotation_toggle_visible_set(crate::annotation::AnnotationSet::Face);
-                        cx.notify();
-                    })),
-            )
-            .into_any_element(),
-    );
-    body.push(inspector_note(
-        cx,
-        "拖动微调：身体用屏幕平面拖动，滚轮沿视线调深度；面部沿视线吸附皮肤表面。Esc 取消当前拖动。",
-        true,
-    ));
-    if let Some(point) = selected {
-        let flags = match (
-            point.set == crate::annotation::AnnotationSet::Face && point.derived,
-            point.edited,
-        ) {
-            (true, true) => "C 档派生 · 已手动调整",
-            (true, false) => "C 档派生（琥珀光环）",
-            (false, true) => "已手动调整（白芯）",
-            (false, false) => "自动标注",
-        };
-        body.push(inspector_note(
-            cx,
-            format!(
-                "选中：{} · {} #{} · {}",
-                point.name,
-                point.set_label(),
-                point.index,
-                flags
-            ),
-            false,
-        ));
-        body.push(inspector_note(
-            cx,
-            format!(
-                "侧别：{} · 坐标 ({:.3}, {:.3}, {:.3})",
-                point.side.label(),
-                point.position.x,
-                point.position.y,
-                point.position.z
-            ),
-            true,
-        ));
-        body.push(
-            Button::new("annot-reset-selected")
-                .small()
-                .label("恢复自动值")
-                .disabled(blocked)
-                .on_click(cx.listener(|this, _, _, cx| this.annotation_reset_selected(cx)))
-                .into_any_element(),
-        );
+fn rail_button(correction: bool, height: f32, cx: &Context<StudioPrototype>) -> Button {
+    let (id, icon, label) = if correction {
+        ("expand-correction", IconName::SlidersHorizontal, "校正")
     } else {
-        body.push(inspector_note(
-            cx,
-            "点击标记微调 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做",
-            true,
-        ));
-    }
-    body.push(
-        Button::new("annot-reset-all")
-            .small()
-            .ghost()
-            .label("全部恢复自动值")
-            .disabled(blocked)
-            .on_click(cx.listener(|this, _, _, cx| this.annotation_reset_all(cx)))
-            .into_any_element(),
-    );
-    let dirty = body_changed + face_changed > 0;
-    body.push(inspector_note(
-        cx,
-        if dirty {
-            format!(
-                "未保存更改：身体 {} 点 · 面部 {} 点",
-                body_changed, face_changed
-            )
+        ("expand-annotations", IconName::Crosshair, "标注")
+    };
+    let row = (height * 0.5 - 1.).max(0.);
+    Button::new(id)
+        .ghost()
+        .size(px(22.))
+        .h(px(row))
+        .p_0()
+        .rounded_md()
+        .text_color(palette::muted())
+        .icon(Icon::new(icon).with_size(px(row.min(13.))))
+        .accessibility_label(label)
+        .tooltip(label)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.annotation_expanded = true;
+            this.correction.open = correction;
+            cx.notify();
+        }))
+}
+
+fn drawer_header(correction: bool, cx: &Context<StudioPrototype>) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .px(px(12.))
+        .pt(px(12.))
+        .pb(px(8.))
+        .flex_shrink_0()
+        .gap_2()
+        .child(super::widgets::panel_title(if correction {
+            "校正"
         } else {
-            "没有未保存的更改".to_string()
-        },
-        true,
-    ));
-    body.push(
+            "标注"
+        }))
+        .child(div().flex_1())
+        .children(correction.then(|| {
+            Button::new("back-to-annotations")
+                .ghost()
+                .xsmall()
+                .text_size(px(palette::text::DETAIL))
+                .text_color(palette::fg())
+                .label("返回标注")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.correction.open = false;
+                    cx.notify();
+                }))
+        }))
+        .child(
+            Button::new("close-annotations")
+                .ghost()
+                .rounded(px(5.))
+                .text_size(px(palette::text::ROW))
+                .text_color(palette::muted())
+                .px(px(6.))
+                .py(px(2.))
+                .h(px(23.5))
+                .label("×")
+                .tooltip("收起标注，保留草稿")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.annotation_expanded = false;
+                    this.correction.open = false;
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Body,
+    Face,
+    Fingers,
+}
+
+fn status_badge(status: String, _cx: &Context<StudioPrototype>) -> AnyElement {
+    let color = if ["未检出", "失败", "未有效绑定", "无有效权重"]
+        .iter()
+        .any(|word| status.contains(word))
+    {
+        palette::danger()
+    } else if status.contains('待') || status.contains('未') || status.starts_with("权重 ") {
+        palette::warning()
+    } else {
+        palette::muted()
+    };
+    div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(palette::text::DETAIL))
+        .text_color(color)
+        .child(status)
+        .into_any_element()
+}
+
+fn detection_controls(
+    target: Target,
+    visible: bool,
+    blocked: bool,
+    cx: &Context<StudioPrototype>,
+) -> (Button, Button) {
+    let (label, action, eye) = match target {
+        Target::Body => ("身体", "自动识别（身体）", "annot-show-body"),
+        Target::Face => ("面部", "自动识别（面部）", "annot-show-face"),
+        Target::Fingers => ("手指", "自动识别（手指）", "annot-show-fingers"),
+    };
+    let detect = Button::new(action)
+        .xsmall()
+        .flex_shrink_0()
+        .h(px(26.))
+        .px(px(10.))
+        .py(px(3.))
+        .rounded(px(7.))
+        .bg(cx.theme().input)
+        .border_1()
+        .border_color(cx.theme().border)
+        .text_color(palette::fg())
+        .text_size(px(palette::text::DETAIL))
+        .label(label)
+        .accessibility_label(action)
+        .tooltip(action)
+        .disabled(blocked)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if this.detection_blocked() {
+                return;
+            }
+            match target {
+                Target::Body => this.start_auto_detect(cx),
+                Target::Face => this.start_face_detect(cx),
+                Target::Fingers => this.start_hand_detect(cx),
+            };
+        }));
+    let verb = if visible { "隐藏" } else { "显示" };
+    let toggle = Button::new(eye)
+        .ghost()
+        .size(px(20.))
+        .rounded(px(5.))
+        .flex_shrink_0()
+        .text_color(if visible {
+            palette::fg()
+        } else {
+            palette::muted()
+        })
+        .icon(Icon::new(if visible {
+            IconName::Eye
+        } else {
+            IconName::EyeClosed
+        }))
+        .accessibility_label(format!("{verb}{label}标注"))
+        .tooltip(format!("{verb}{label}标注"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            match target {
+                Target::Body => this.annotation_toggle_visible_set(AnnotationSet::Body),
+                Target::Face => this.annotation_toggle_visible_set(AnnotationSet::Face),
+                Target::Fingers => this.toggle_fingers(),
+            };
+            cx.notify();
+        }));
+    (detect, toggle)
+}
+
+fn detection_row((detect, toggle): (Button, Button), status: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .h(px(30.))
+        .gap(px(8.))
+        .px(px(4.))
+        .rounded(px(7.))
+        .hover(|style| style.bg(palette::hover()))
+        .child(detect)
+        .child(status)
+        .child(toggle)
+        .into_any_element()
+}
+
+fn hand_row(
+    left: bool,
+    status: String,
+    blocked: bool,
+    cx: &Context<StudioPrototype>,
+) -> AnyElement {
+    let (side, label) = if left {
+        ("左手", "框选左手")
+    } else {
+        ("右手", "框选右手")
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .text_size(px(palette::text::DETAIL))
+        .child(side)
+        .child(status_badge(status, cx))
+        .child(
+            Button::new(label)
+                .xsmall()
+                .text_size(px(palette::text::DETAIL))
+                .text_color(palette::fg())
+                .label(label)
+                .disabled(blocked)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.detection_blocked() {
+                        this.open_hand_editor(left, cx);
+                    }
+                })),
+        )
+        .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct FingerDetails {
+    summary: &'static str,
+    controls: (Button, Button),
+    hands: [AnyElement; 2],
+}
+
+impl RenderOnce for FingerDetails {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let expanded = window.use_keyed_state(self.summary, cx, |_, _| self.summary != "已识别");
+        let open = *expanded.read(cx);
+        let summary = Button::new("hand-details")
+            .xsmall()
+            .ghost()
+            .text_size(px(palette::text::DETAIL))
+            .text_color(if self.summary == "已识别" {
+                palette::muted()
+            } else {
+                palette::warning()
+            })
+            .px_0()
+            .gap(px(4.))
+            .label(self.summary)
+            .icon(Icon::new(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            }))
+            .tooltip(if open {
+                "收起双手"
+            } else {
+                "展开双手并框选纠偏"
+            })
+            .on_click(move |_, window, cx| {
+                expanded.update(cx, |value, _| *value = !*value);
+                window.refresh();
+            });
+        let row = detection_row(
+            self.controls,
+            div().flex_1().min_w_0().child(summary).into_any_element(),
+        );
+        let column = div().flex().flex_col().gap_1().child(row);
+        if open {
+            column.children(self.hands)
+        } else {
+            column
+        }
+    }
+}
+
+fn section(title: &'static str, hint: Option<&'static str>, _cx: &Context<StudioPrototype>) -> Div {
+    div().flex().flex_col().flex_shrink_0().gap(px(6.)).child(
         div()
             .flex()
+            .justify_between()
             .items_center()
-            .gap_1()
-            .child(
-                Button::new("annot-save")
-                    .primary()
-                    .small()
-                    .label(if busy {
-                        "保存并重算中…"
-                    } else {
-                        "保存并重算"
-                    })
-                    .disabled(blocked || !dirty)
-                    .on_click(cx.listener(|this, _, _, cx| this.annotation_save(cx))),
-            )
-            .child(
-                Button::new("annot-discard")
-                    .ghost()
-                    .small()
-                    .label("放弃更改")
-                    .disabled(blocked)
-                    .on_click(cx.listener(|this, _, _, cx| this.annotation_discard(cx))),
-            )
+            .px(px(2.))
+            .child(super::widgets::panel_heading(title))
+            .children(hint.map(|text| {
+                div()
+                    .text_size(px(palette::text::DETAIL))
+                    .text_color(palette::muted())
+                    .child(text)
+            })),
+    )
+}
+
+fn drawer_toolbar(
+    app: &StudioPrototype,
+    cx: &Context<StudioPrototype>,
+    [body_visible, face_visible, fingers_visible]: [bool; 3],
+) -> AnyElement {
+    let blocked = app.detection_blocked();
+    let [body, face, left, right] = app.annotation_statuses();
+    let summary = match (left.as_str(), right.as_str()) {
+        ("识别中…", _) | (_, "识别中…") => "识别中…",
+        ("已识别", "已识别") => "已识别",
+        ("待保存", "待保存" | "已识别") | ("已识别", "待保存") => "待保存",
+        (_, "已识别" | "待保存") => "左手待处理",
+        ("已识别" | "待保存", _) => "右手待处理",
+        _ => "双手待处理",
+    };
+    section("自动识别", Some("显示标注"), cx)
+        .child(detection_row(
+            detection_controls(Target::Body, body_visible, blocked, cx),
+            status_badge(body, cx),
+        ))
+        .child(detection_row(
+            detection_controls(Target::Face, face_visible, blocked, cx),
+            status_badge(face, cx),
+        ))
+        .child(FingerDetails {
+            summary,
+            controls: detection_controls(Target::Fingers, fingers_visible, blocked, cx),
+            hands: [
+                hand_row(true, left, blocked, cx),
+                hand_row(false, right, blocked, cx),
+            ],
+        })
+        .into_any_element()
+}
+
+fn drawer_body(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyElement {
+    let mut children = if app.correction.open {
+        correction::content(app, cx)
+    } else {
+        annotation_content(app, cx)
+    };
+    let busy = app.annotation_busy();
+    if let Some(progress) = &app.auto_detect_progress {
+        children.push(inspector_note(cx, progress.clone(), false));
+    }
+    if busy && app.auto_detect_rx.is_none() {
+        children.push(inspector_note(cx, "正在保存标注并更新绑定…", true));
+    }
+    if !app.annotation_note.is_empty() {
+        children.push(inspector_note(cx, app.annotation_note.clone(), false));
+    }
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .pt(px(4.))
+        .px(px(12.))
+        .pb(px(12.))
+        .overflow_y_scrollbar()
+        .children(children)
+        .into_any_element()
+}
+
+fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Vec<AnyElement> {
+    let state = app.annotation_state();
+    let mut children = vec![drawer_toolbar(
+        app,
+        cx,
+        [state.show_body, state.show_face, state.show_fingers],
+    )];
+    if state.face_status.starts_with("面部标注读取失败") {
+        children.push(inspector_note(cx, state.face_status.clone(), true));
+    }
+    children.push(
+        section("自动绑定", None, cx)
+            .children(annotation_groups::part_groups(app, cx))
             .into_any_element(),
     );
-    if busy {
-        body.push(inspector_note(
-            cx,
-            "正在保存并重算（身体骨架 + 面部骨架/权重/形态键），完成前不可拖动…",
-            true,
-        ));
+    children
+}
+
+fn drawer_footer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyElement {
+    let busy = app.annotation_busy();
+    let blocked = busy || app.bake_rx.is_some();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(12.))
+        .py(px(10.))
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .flex_shrink_0()
+        .child(
+            Button::new("annot-discard")
+                .small()
+                .flex_1()
+                .h(px(32.))
+                .rounded(px(8.))
+                .text_size(px(palette::text::ROW))
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(palette::topbar())
+                .text_color(palette::fg())
+                .label("取消")
+                .disabled(blocked)
+                .on_click(cx.listener(|this, _, _, cx| this.annotation_discard(cx))),
+        )
+        .child(
+            Button::new("annot-save")
+                .small()
+                .flex_1()
+                .h(px(32.))
+                .rounded(px(8.))
+                .text_size(px(palette::text::ROW))
+                .font_weight(FontWeight::SEMIBOLD)
+                .border_1()
+                .border_color(palette::fg())
+                .bg(palette::fg())
+                .text_color(palette::panel())
+                .label(if app.annotation_job_rx.is_some() {
+                    "保存中…"
+                } else {
+                    "保存"
+                })
+                .disabled(blocked || app.auto_detect_rx.is_some())
+                .on_click(cx.listener(|this, _, _, cx| this.annotation_save(cx))),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rail_stays_below_compass_and_inside_short_viewports() {
+        assert_eq!(super::rail_top(720.), 152.);
+        assert_eq!(super::rail_top(160.), 104.);
+        assert_eq!(super::rail_top(20.), 0.);
     }
-    if !this.annotation_note.is_empty() {
-        body.push(inspector_note(cx, this.annotation_note.clone(), false));
-    }
-    // Legend sits below the actions so the selected-marker info and the
-    // 保存/放弃 buttons stay visible without scrolling.
-    let amber: Hsla = rgb(0xffbe37).into();
-    let blue: Hsla = rgb(0x41cdff).into();
-    let pink: Hsla = rgb(0xff699b).into();
-    let lip: Hsla = rgb(0xff606c).into();
-    let green: Hsla = rgb(0x7ee28c).into();
-    let brow: Hsla = rgb(0xffd048).into();
-    let teal: Hsla = rgb(0x74d0b0).into();
-    body.push(inspector_note(cx, "图例", true));
-    body.push(legend_row(cx, amber, "身体中轴 / C 档派生光环"));
-    body.push(legend_row(cx, blue, "身体角色左 (+X) / 面部眼环"));
-    body.push(legend_row(cx, pink, "身体角色右 (-X)"));
-    body.push(legend_row(cx, green, "面部：鼻 / 耳前 / 颧颊 / 下颌"));
-    body.push(legend_row(cx, brow, "面部：眉"));
-    body.push(legend_row(cx, lip, "面部：唇"));
-    body.push(legend_row(cx, teal, "面部：额头；白芯=已改，白环=选中"));
-    body
 }

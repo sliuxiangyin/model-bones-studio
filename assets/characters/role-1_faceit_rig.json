@@ -1,0 +1,3936 @@
+{
+  "bones": [
+    {
+      "name": "MCH-eyes_parent",
+      "parent": null,
+      "deform": false,
+      "head": [
+        0.00020518154,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.0002817104,
+        -0.022282004,
+        1.4910065
+      ],
+      "head_source": "locator:109 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "eyes",
+      "parent": "MCH-eyes_parent",
+      "deform": false,
+      "head": [
+        0.0004513182,
+        -0.24662265,
+        1.5289097
+      ],
+      "tail": [
+        0.0005355516,
+        -0.24662265,
+        1.5477341
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "eye.L",
+      "parent": "eyes",
+      "deform": false,
+      "head": [
+        0.030388435,
+        -0.24662265,
+        1.5287758
+      ],
+      "tail": [
+        0.030472668,
+        -0.24662265,
+        1.5476003
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "eye.R",
+      "parent": "eyes",
+      "deform": false,
+      "head": [
+        -0.029485798,
+        -0.24662265,
+        1.5290437
+      ],
+      "tail": [
+        -0.029401565,
+        -0.24662265,
+        1.5478681
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-face",
+      "parent": null,
+      "deform": true,
+      "head": [
+        0.00020518154,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.00051129743,
+        -0.022282004,
+        1.5423145
+      ],
+      "head_source": "locator:109 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-forehead.L",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.014694855,
+        -0.09507722,
+        1.5798976
+      ],
+      "tail": [
+        0.014694855,
+        -0.09840316,
+        1.5511397
+      ],
+      "head_source": "landmark:67",
+      "tail_source": "landmark:57",
+      "removed": false
+    },
+    {
+      "name": "DEF-forehead.R",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.014123271,
+        -0.09507524,
+        1.5799693
+      ],
+      "tail": [
+        -0.014123271,
+        -0.098422885,
+        1.5504233
+      ],
+      "head_source": "landmark:66",
+      "tail_source": "landmark:58",
+      "removed": false
+    },
+    {
+      "name": "DEF-forehead.L.001",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.03701993,
+        -0.096340284,
+        1.5830272
+      ],
+      "tail": [
+        0.03701993,
+        -0.09153674,
+        1.5543073
+      ],
+      "head_source": "landmark:71",
+      "tail_source": "landmark:63",
+      "removed": false
+    },
+    {
+      "name": "DEF-forehead.R.001",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.035602804,
+        -0.09612298,
+        1.5831251
+      ],
+      "tail": [
+        -0.035602804,
+        -0.092405975,
+        1.5539156
+      ],
+      "head_source": "landmark:70",
+      "tail_source": "landmark:64",
+      "removed": false
+    },
+    {
+      "name": "DEF-forehead.L.002",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.04972613,
+        -0.09003784,
+        1.5673976
+      ],
+      "tail": [
+        0.04972613,
+        -0.08202522,
+        1.5525692
+      ],
+      "head_source": "landmark:69",
+      "tail_source": "landmark:62",
+      "removed": false
+    },
+    {
+      "name": "DEF-forehead.R.002",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.04726507,
+        -0.09136173,
+        1.5674403
+      ],
+      "tail": [
+        -0.04726507,
+        -0.08533497,
+        1.5526757
+      ],
+      "head_source": "landmark:68",
+      "tail_source": "landmark:61",
+      "removed": false
+    },
+    {
+      "name": "DEF-temple.L",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.06484973,
+        -0.06532403,
+        1.5230722
+      ],
+      "tail": [
+        0.06362348,
+        -0.022282004,
+        1.47362
+      ],
+      "head_source": "landmark:59",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-temple.R",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.06364174,
+        -0.06923517,
+        1.5241268
+      ],
+      "tail": [
+        -0.06321312,
+        -0.022282004,
+        1.4741876
+      ],
+      "head_source": "landmark:60",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "master_eye.L",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.031568967,
+        -0.10138989,
+        1.5308286
+      ],
+      "head_source": "locator:101 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "brow.B.L",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.05213377,
+        -0.08098053,
+        1.5449755
+      ],
+      "tail": [
+        0.0521775,
+        -0.08098053,
+        1.5547485
+      ],
+      "head_source": "landmark:52 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.L",
+      "parent": "brow.B.L",
+      "deform": true,
+      "head": [
+        0.05213377,
+        -0.08098053,
+        1.5449755
+      ],
+      "tail": [
+        0.046274435,
+        -0.08709134,
+        1.5485209
+      ],
+      "head_source": "landmark:52",
+      "tail_source": "landmark:56",
+      "removed": false
+    },
+    {
+      "name": "brow.B.L.001",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.046274435,
+        -0.08709134,
+        1.5485209
+      ],
+      "tail": [
+        0.046318162,
+        -0.08709134,
+        1.5582938
+      ],
+      "head_source": "landmark:56 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.L.001",
+      "parent": "brow.B.L.001",
+      "deform": true,
+      "head": [
+        0.046274435,
+        -0.08709134,
+        1.5485209
+      ],
+      "tail": [
+        0.03838385,
+        -0.091680646,
+        1.5497739
+      ],
+      "head_source": "landmark:56",
+      "tail_source": "landmark:54",
+      "removed": false
+    },
+    {
+      "name": "brow.B.L.002",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.03838385,
+        -0.091680646,
+        1.5497739
+      ],
+      "tail": [
+        0.03842758,
+        -0.091680646,
+        1.5595468
+      ],
+      "head_source": "landmark:54 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.L.002",
+      "parent": "brow.B.L.002",
+      "deform": true,
+      "head": [
+        0.03838385,
+        -0.091680646,
+        1.5497739
+      ],
+      "tail": [
+        0.027746683,
+        -0.09473238,
+        1.5489227
+      ],
+      "head_source": "landmark:54",
+      "tail_source": "landmark:47",
+      "removed": false
+    },
+    {
+      "name": "brow.B.L.003",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.027746683,
+        -0.09473238,
+        1.5489227
+      ],
+      "tail": [
+        0.027790414,
+        -0.09473238,
+        1.5586957
+      ],
+      "head_source": "landmark:47 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.L.003",
+      "parent": "brow.B.L.003",
+      "deform": true,
+      "head": [
+        0.027746683,
+        -0.09473238,
+        1.5489227
+      ],
+      "tail": [
+        0.013121118,
+        -0.095841646,
+        1.543606
+      ],
+      "head_source": "landmark:47",
+      "tail_source": "landmark:40",
+      "removed": false
+    },
+    {
+      "name": "brow.B.L.004",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.013121118,
+        -0.095841646,
+        1.543606
+      ],
+      "tail": [
+        0.013164848,
+        -0.095841646,
+        1.553379
+      ],
+      "head_source": "landmark:40 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.L",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.01832932,
+        -0.0812119,
+        1.5286747
+      ],
+      "tail": [
+        0.018373052,
+        -0.0812119,
+        1.5384477
+      ],
+      "head_source": "landmark:32 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.L.001",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.021288801,
+        -0.08106741,
+        1.5280161
+      ],
+      "tail": [
+        0.02133253,
+        -0.08106741,
+        1.5377891
+      ],
+      "head_source": "landmark:29 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.L.002",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031135935,
+        -0.08624627,
+        1.5267037
+      ],
+      "tail": [
+        0.031179667,
+        -0.08624627,
+        1.5364767
+      ],
+      "head_source": "landmark:30 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.L.003",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.04018777,
+        -0.0825437,
+        1.5293533
+      ],
+      "tail": [
+        0.0402315,
+        -0.0825437,
+        1.5391263
+      ],
+      "head_source": "landmark:34 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.L",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.04411436,
+        -0.07911386,
+        1.5322707
+      ],
+      "tail": [
+        0.04415809,
+        -0.07911386,
+        1.5420437
+      ],
+      "head_source": "landmark:41 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.L.001",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.03984308,
+        -0.08375343,
+        1.5342093
+      ],
+      "tail": [
+        0.03988681,
+        -0.08375343,
+        1.5439821
+      ],
+      "head_source": "landmark:45 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.L.002",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.030132392,
+        -0.084061235,
+        1.5354334
+      ],
+      "tail": [
+        0.03017612,
+        -0.084061235,
+        1.5452064
+      ],
+      "head_source": "landmark:44 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.L.003",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.020369213,
+        -0.08431487,
+        1.5311142
+      ],
+      "tail": [
+        0.020412944,
+        -0.08431487,
+        1.5408872
+      ],
+      "head_source": "landmark:37 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-eye.L",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.031568967,
+        -0.10138989,
+        1.5308286
+      ],
+      "head_source": "locator:101 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF_eye.L",
+      "parent": "MCH-eye.L",
+      "deform": true,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.031568967,
+        -0.10638242,
+        1.5308286
+      ],
+      "head_source": "locator:101 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-eye.L.001",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.030388435,
+        -0.08515115,
+        1.5287758
+      ],
+      "tail": [
+        0.030405218,
+        -0.08515115,
+        1.5325264
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.L",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.01832932,
+        -0.0812119,
+        1.5286747
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:32",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.L",
+      "parent": "MCH-lid.B.L",
+      "deform": true,
+      "head": [
+        0.01832932,
+        -0.0812119,
+        1.5286747
+      ],
+      "tail": [
+        0.021288801,
+        -0.08106741,
+        1.5280161
+      ],
+      "head_source": "landmark:32",
+      "tail_source": "landmark:29",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.L.001",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.021288801,
+        -0.08106741,
+        1.5280161
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:29",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.L.001",
+      "parent": "MCH-lid.B.L.001",
+      "deform": true,
+      "head": [
+        0.021288801,
+        -0.08106741,
+        1.5280161
+      ],
+      "tail": [
+        0.031135935,
+        -0.08624627,
+        1.5267037
+      ],
+      "head_source": "landmark:29",
+      "tail_source": "landmark:30",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.L.002",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.031135935,
+        -0.08624627,
+        1.5267037
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:30",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.L.002",
+      "parent": "MCH-lid.B.L.002",
+      "deform": true,
+      "head": [
+        0.031135935,
+        -0.08624627,
+        1.5267037
+      ],
+      "tail": [
+        0.04018777,
+        -0.0825437,
+        1.5293533
+      ],
+      "head_source": "landmark:30",
+      "tail_source": "landmark:34",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.L.003",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.04018777,
+        -0.0825437,
+        1.5293533
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:34",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.L.003",
+      "parent": "MCH-lid.B.L.003",
+      "deform": true,
+      "head": [
+        0.04018777,
+        -0.0825437,
+        1.5293533
+      ],
+      "tail": [
+        0.04411436,
+        -0.07911386,
+        1.5322707
+      ],
+      "head_source": "landmark:34",
+      "tail_source": "landmark:41",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.L",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.04411436,
+        -0.07911386,
+        1.5322707
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:41",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.L",
+      "parent": "MCH-lid.T.L",
+      "deform": true,
+      "head": [
+        0.04411436,
+        -0.07911386,
+        1.5322707
+      ],
+      "tail": [
+        0.03984308,
+        -0.08375343,
+        1.5342093
+      ],
+      "head_source": "landmark:41",
+      "tail_source": "landmark:45",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.L.001",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.03984308,
+        -0.08375343,
+        1.5342093
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:45",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.L.001",
+      "parent": "MCH-lid.T.L.001",
+      "deform": true,
+      "head": [
+        0.03984308,
+        -0.08375343,
+        1.5342093
+      ],
+      "tail": [
+        0.030132392,
+        -0.084061235,
+        1.5354334
+      ],
+      "head_source": "landmark:45",
+      "tail_source": "landmark:44",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.L.002",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.030132392,
+        -0.084061235,
+        1.5354334
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:44",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.L.002",
+      "parent": "MCH-lid.T.L.002",
+      "deform": true,
+      "head": [
+        0.030132392,
+        -0.084061235,
+        1.5354334
+      ],
+      "tail": [
+        0.020369213,
+        -0.08431487,
+        1.5311142
+      ],
+      "head_source": "landmark:44",
+      "tail_source": "landmark:37",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.L.003",
+      "parent": "master_eye.L",
+      "deform": false,
+      "head": [
+        0.031568967,
+        -0.08323688,
+        1.5308286
+      ],
+      "tail": [
+        0.020369213,
+        -0.08431487,
+        1.5311142
+      ],
+      "head_source": "locator:101",
+      "tail_source": "landmark:37",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.L.003",
+      "parent": "MCH-lid.T.L.003",
+      "deform": true,
+      "head": [
+        0.020369213,
+        -0.08431487,
+        1.5311142
+      ],
+      "tail": [
+        0.01832932,
+        -0.0812119,
+        1.5286747
+      ],
+      "head_source": "landmark:37",
+      "tail_source": "landmark:32",
+      "removed": false
+    },
+    {
+      "name": "master_eye.R",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.030911168,
+        -0.10216001,
+        1.5312384
+      ],
+      "head_source": "locator:111 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "brow.B.R",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.049682084,
+        -0.084208556,
+        1.545356
+      ],
+      "tail": [
+        -0.049638353,
+        -0.084208556,
+        1.555129
+      ],
+      "head_source": "landmark:51 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.R",
+      "parent": "brow.B.R",
+      "deform": true,
+      "head": [
+        -0.049682084,
+        -0.084208556,
+        1.545356
+      ],
+      "tail": [
+        -0.044523105,
+        -0.08857285,
+        1.5488827
+      ],
+      "head_source": "landmark:51",
+      "tail_source": "landmark:55",
+      "removed": false
+    },
+    {
+      "name": "brow.B.R.001",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.044523105,
+        -0.08857285,
+        1.5488827
+      ],
+      "tail": [
+        -0.044479378,
+        -0.08857285,
+        1.5586557
+      ],
+      "head_source": "landmark:55 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.R.001",
+      "parent": "brow.B.R.001",
+      "deform": true,
+      "head": [
+        -0.044523105,
+        -0.08857285,
+        1.5488827
+      ],
+      "tail": [
+        -0.036912736,
+        -0.09243262,
+        1.5497036
+      ],
+      "head_source": "landmark:55",
+      "tail_source": "landmark:53",
+      "removed": false
+    },
+    {
+      "name": "brow.B.R.002",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.036912736,
+        -0.09243262,
+        1.5497036
+      ],
+      "tail": [
+        -0.036869004,
+        -0.09243262,
+        1.5594766
+      ],
+      "head_source": "landmark:53 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.R.002",
+      "parent": "brow.B.R.002",
+      "deform": true,
+      "head": [
+        -0.036912736,
+        -0.09243262,
+        1.5497036
+      ],
+      "tail": [
+        -0.026781797,
+        -0.094814986,
+        1.5484674
+      ],
+      "head_source": "landmark:53",
+      "tail_source": "landmark:48",
+      "removed": false
+    },
+    {
+      "name": "brow.B.R.003",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.026781797,
+        -0.094814986,
+        1.5484674
+      ],
+      "tail": [
+        -0.026738066,
+        -0.094814986,
+        1.5582404
+      ],
+      "head_source": "landmark:48 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.B.R.003",
+      "parent": "brow.B.R.003",
+      "deform": true,
+      "head": [
+        -0.026781797,
+        -0.094814986,
+        1.5484674
+      ],
+      "tail": [
+        -0.0126270205,
+        -0.095631756,
+        1.5429178
+      ],
+      "head_source": "landmark:48",
+      "tail_source": "landmark:39",
+      "removed": false
+    },
+    {
+      "name": "brow.B.R.004",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.0126270205,
+        -0.095631756,
+        1.5429178
+      ],
+      "tail": [
+        -0.01258329,
+        -0.095631756,
+        1.5526907
+      ],
+      "head_source": "landmark:39 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.R",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.018058456,
+        -0.08305508,
+        1.5288137
+      ],
+      "tail": [
+        -0.018014725,
+        -0.08305508,
+        1.5385867
+      ],
+      "head_source": "landmark:33 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.R.001",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.020790849,
+        -0.08120194,
+        1.5281162
+      ],
+      "tail": [
+        -0.02074712,
+        -0.08120194,
+        1.5378892
+      ],
+      "head_source": "landmark:28 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.R.002",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.03076545,
+        -0.08501398,
+        1.5275303
+      ],
+      "tail": [
+        -0.030721718,
+        -0.08501398,
+        1.5373032
+      ],
+      "head_source": "landmark:31 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.B.R.003",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.039282784,
+        -0.08349256,
+        1.5299201
+      ],
+      "tail": [
+        -0.039239053,
+        -0.08349256,
+        1.5396931
+      ],
+      "head_source": "landmark:35 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.R",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.04304571,
+        -0.08060582,
+        1.5329287
+      ],
+      "tail": [
+        -0.04300198,
+        -0.08060582,
+        1.5427017
+      ],
+      "head_source": "landmark:42 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.R.001",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.038961075,
+        -0.0845774,
+        1.534637
+      ],
+      "tail": [
+        -0.038917344,
+        -0.0845774,
+        1.5444099
+      ],
+      "head_source": "landmark:46 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.R.002",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.029111445,
+        -0.08729536,
+        1.5353551
+      ],
+      "tail": [
+        -0.029067714,
+        -0.08729536,
+        1.5451281
+      ],
+      "head_source": "landmark:43 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lid.T.R.003",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.02045345,
+        -0.08431938,
+        1.5311286
+      ],
+      "tail": [
+        -0.020409718,
+        -0.08431938,
+        1.5409017
+      ],
+      "head_source": "landmark:38 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-eye.R",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.030911168,
+        -0.10216001,
+        1.5312384
+      ],
+      "head_source": "locator:111 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF_eye.R",
+      "parent": "MCH-eye.R",
+      "deform": true,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.030911168,
+        -0.10715254,
+        1.5312384
+      ],
+      "head_source": "locator:111 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-eye.R.001",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.029485798,
+        -0.08515115,
+        1.5290437
+      ],
+      "tail": [
+        -0.029469015,
+        -0.08515115,
+        1.5327942
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.R",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.018058456,
+        -0.08305508,
+        1.5288137
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:33",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.R",
+      "parent": "MCH-lid.B.R",
+      "deform": true,
+      "head": [
+        -0.018058456,
+        -0.08305508,
+        1.5288137
+      ],
+      "tail": [
+        -0.020790849,
+        -0.08120194,
+        1.5281162
+      ],
+      "head_source": "landmark:33",
+      "tail_source": "landmark:28",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.R.001",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.020790849,
+        -0.08120194,
+        1.5281162
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:28",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.R.001",
+      "parent": "MCH-lid.B.R.001",
+      "deform": true,
+      "head": [
+        -0.020790849,
+        -0.08120194,
+        1.5281162
+      ],
+      "tail": [
+        -0.03076545,
+        -0.08501398,
+        1.5275303
+      ],
+      "head_source": "landmark:28",
+      "tail_source": "landmark:31",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.R.002",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.03076545,
+        -0.08501398,
+        1.5275303
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:31",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.R.002",
+      "parent": "MCH-lid.B.R.002",
+      "deform": true,
+      "head": [
+        -0.03076545,
+        -0.08501398,
+        1.5275303
+      ],
+      "tail": [
+        -0.039282784,
+        -0.08349256,
+        1.5299201
+      ],
+      "head_source": "landmark:31",
+      "tail_source": "landmark:35",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.B.R.003",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.039282784,
+        -0.08349256,
+        1.5299201
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:35",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.B.R.003",
+      "parent": "MCH-lid.B.R.003",
+      "deform": true,
+      "head": [
+        -0.039282784,
+        -0.08349256,
+        1.5299201
+      ],
+      "tail": [
+        -0.04304571,
+        -0.08060582,
+        1.5329287
+      ],
+      "head_source": "landmark:35",
+      "tail_source": "landmark:42",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.R",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.04304571,
+        -0.08060582,
+        1.5329287
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:42",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.R",
+      "parent": "MCH-lid.T.R",
+      "deform": true,
+      "head": [
+        -0.04304571,
+        -0.08060582,
+        1.5329287
+      ],
+      "tail": [
+        -0.038961075,
+        -0.0845774,
+        1.534637
+      ],
+      "head_source": "landmark:42",
+      "tail_source": "landmark:46",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.R.001",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.038961075,
+        -0.0845774,
+        1.534637
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:46",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.R.001",
+      "parent": "MCH-lid.T.R.001",
+      "deform": true,
+      "head": [
+        -0.038961075,
+        -0.0845774,
+        1.534637
+      ],
+      "tail": [
+        -0.029111445,
+        -0.08729536,
+        1.5353551
+      ],
+      "head_source": "landmark:46",
+      "tail_source": "landmark:43",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.R.002",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.029111445,
+        -0.08729536,
+        1.5353551
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:43",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.R.002",
+      "parent": "MCH-lid.T.R.002",
+      "deform": true,
+      "head": [
+        -0.029111445,
+        -0.08729536,
+        1.5353551
+      ],
+      "tail": [
+        -0.02045345,
+        -0.08431938,
+        1.5311286
+      ],
+      "head_source": "landmark:43",
+      "tail_source": "landmark:38",
+      "removed": false
+    },
+    {
+      "name": "MCH-lid.T.R.003",
+      "parent": "master_eye.R",
+      "deform": false,
+      "head": [
+        -0.030911168,
+        -0.084006995,
+        1.5312384
+      ],
+      "tail": [
+        -0.02045345,
+        -0.08431938,
+        1.5311286
+      ],
+      "head_source": "locator:111",
+      "tail_source": "landmark:38",
+      "removed": false
+    },
+    {
+      "name": "DEF-lid.T.R.003",
+      "parent": "MCH-lid.T.R.003",
+      "deform": true,
+      "head": [
+        -0.02045345,
+        -0.08431938,
+        1.5311286
+      ],
+      "tail": [
+        -0.018058456,
+        -0.08305508,
+        1.5288137
+      ],
+      "head_source": "landmark:38",
+      "tail_source": "landmark:33",
+      "removed": false
+    },
+    {
+      "name": "jaw_master",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        -0.0005416013,
+        -0.090511404,
+        1.425669
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "post:chin.head",
+      "removed": false
+    },
+    {
+      "name": "chin",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.090511404,
+        1.425669
+      ],
+      "tail": [
+        -0.00049787026,
+        -0.090511404,
+        1.435442
+      ],
+      "head_source": "landmark:0 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-chin",
+      "parent": "chin",
+      "deform": true,
+      "head": [
+        -0.0005416013,
+        -0.090511404,
+        1.425669
+      ],
+      "tail": [
+        -0.00036907874,
+        -0.09319328,
+        1.432901
+      ],
+      "head_source": "landmark:0",
+      "tail_source": "landmark:2",
+      "removed": false
+    },
+    {
+      "name": "chin.001",
+      "parent": "chin",
+      "deform": false,
+      "head": [
+        -0.0003690787,
+        -0.09319328,
+        1.432901
+      ],
+      "tail": [
+        -0.0003253477,
+        -0.09319328,
+        1.442674
+      ],
+      "head_source": "landmark:2 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-chin.001",
+      "parent": "chin.001",
+      "deform": true,
+      "head": [
+        -0.00036907874,
+        -0.09319328,
+        1.432901
+      ],
+      "tail": [
+        -0.00027431696,
+        -0.095191,
+        1.4383458
+      ],
+      "head_source": "landmark:2",
+      "tail_source": "landmark:3",
+      "removed": false
+    },
+    {
+      "name": "chin.L",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        0.0239042,
+        -0.07705063,
+        1.4299788
+      ],
+      "tail": [
+        0.023947932,
+        -0.07705063,
+        1.4397519
+      ],
+      "head_source": "landmark:5 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-chin.L",
+      "parent": "chin.L",
+      "deform": true,
+      "head": [
+        0.0239042,
+        -0.07705063,
+        1.4299788
+      ],
+      "tail": [
+        0.023300251,
+        -0.08952312,
+        1.4604347
+      ],
+      "head_source": "landmark:5",
+      "tail_source": "landmark:12",
+      "removed": false
+    },
+    {
+      "name": "chin.R",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        -0.024557017,
+        -0.0763883,
+        1.4304242
+      ],
+      "tail": [
+        -0.024513286,
+        -0.0763883,
+        1.4401971
+      ],
+      "head_source": "landmark:4 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-chin.R",
+      "parent": "chin.R",
+      "deform": true,
+      "head": [
+        -0.024557017,
+        -0.0763883,
+        1.4304242
+      ],
+      "tail": [
+        -0.021682303,
+        -0.091557175,
+        1.4617978
+      ],
+      "head_source": "landmark:4",
+      "tail_source": "landmark:13",
+      "removed": false
+    },
+    {
+      "name": "jaw",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        -0.00036907874,
+        -0.08823181,
+        1.4195217
+      ],
+      "tail": [
+        -0.00032534773,
+        -0.08823181,
+        1.4292947
+      ],
+      "head_source": "landmark:1 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-jaw",
+      "parent": "jaw",
+      "deform": true,
+      "head": [
+        -0.00036907874,
+        -0.08823181,
+        1.4195217
+      ],
+      "tail": [
+        -0.0005416013,
+        -0.090511404,
+        1.425669
+      ],
+      "head_source": "landmark:1",
+      "tail_source": "landmark:0",
+      "removed": false
+    },
+    {
+      "name": "jaw.L.001",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        0.054932557,
+        -0.041623533,
+        1.4475462
+      ],
+      "tail": [
+        0.05497629,
+        -0.041623533,
+        1.4573193
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-jaw.L.001",
+      "parent": "jaw.L.001",
+      "deform": true,
+      "head": [
+        0.054932557,
+        -0.041623533,
+        1.4475462
+      ],
+      "tail": [
+        0.0239042,
+        -0.07705063,
+        1.4299788
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "landmark:5",
+      "removed": false
+    },
+    {
+      "name": "jaw.R.001",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        -0.054755874,
+        -0.041623533,
+        1.4480371
+      ],
+      "tail": [
+        -0.054712143,
+        -0.041623533,
+        1.4578102
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-jaw.R.001",
+      "parent": "jaw.R.001",
+      "deform": true,
+      "head": [
+        -0.054755874,
+        -0.041623533,
+        1.4480371
+      ],
+      "tail": [
+        -0.024557017,
+        -0.0763883,
+        1.4304242
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "landmark:4",
+      "removed": false
+    },
+    {
+      "name": "MCH-tongue.001",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        0.00015156755,
+        -0.070732795,
+        1.4619216
+      ],
+      "tail": [
+        0.0001366135,
+        -0.08583131,
+        1.4585797
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "tongue.001",
+      "parent": "MCH-tongue.001",
+      "deform": false,
+      "head": [
+        0.00015156755,
+        -0.070732795,
+        1.4619216
+      ],
+      "tail": [
+        0.00018635885,
+        -0.070732795,
+        1.4696968
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "DEF-tongue.001",
+      "parent": "tongue.001",
+      "deform": true,
+      "head": [
+        0.00015156755,
+        -0.070732795,
+        1.4619216
+      ],
+      "tail": [
+        0.00013741455,
+        -0.050442304,
+        1.4587586
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "MCH-tongue.002",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        0.00015156755,
+        -0.070732795,
+        1.4619216
+      ],
+      "tail": [
+        0.0001366135,
+        -0.08583131,
+        1.4585797
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "tongue.002",
+      "parent": "MCH-tongue.002",
+      "deform": false,
+      "head": [
+        0.00013741455,
+        -0.050442304,
+        1.4587586
+      ],
+      "tail": [
+        0.00017220585,
+        -0.050442304,
+        1.4665338
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "DEF-tongue.002",
+      "parent": "tongue.002",
+      "deform": true,
+      "head": [
+        0.00013741455,
+        -0.050442304,
+        1.4587586
+      ],
+      "tail": [
+        0.0000637126,
+        -0.037134133,
+        1.4422878
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "tongue_master",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        0.00015156755,
+        -0.070732795,
+        1.4619216
+      ],
+      "tail": [
+        0.0001366135,
+        -0.08583131,
+        1.4585797
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "tongue",
+      "parent": "tongue_master",
+      "deform": false,
+      "head": [
+        0.0001366135,
+        -0.08583131,
+        1.4585797
+      ],
+      "tail": [
+        0.0001714048,
+        -0.08583131,
+        1.4663547
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "DEF-tongue",
+      "parent": "tongue",
+      "deform": true,
+      "head": [
+        0.0001366135,
+        -0.08583131,
+        1.4585797
+      ],
+      "tail": [
+        0.00015156755,
+        -0.070732795,
+        1.4619216
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "tongue.003",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        0.0000637126,
+        -0.037134133,
+        1.4422878
+      ],
+      "tail": [
+        0.00009850391,
+        -0.037134133,
+        1.4500629
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": true
+    },
+    {
+      "name": "teeth.B",
+      "parent": "jaw_master",
+      "deform": false,
+      "head": [
+        -0.0000045569614,
+        -0.052491058,
+        1.4547744
+      ],
+      "tail": [
+        -0.0000045569614,
+        -0.082798034,
+        1.4547744
+      ],
+      "head_source": "locator:107 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-teeth.B",
+      "parent": "teeth.B",
+      "deform": true,
+      "head": [
+        -0.0000045569614,
+        -0.052491058,
+        1.4547744
+      ],
+      "tail": [
+        -0.0000045569614,
+        -0.082798034,
+        1.4547744
+      ],
+      "head_source": "locator:107 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "brow.T.L",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.055760376,
+        -0.07412698,
+        1.5478641
+      ],
+      "tail": [
+        0.055804107,
+        -0.07412698,
+        1.557637
+      ],
+      "head_source": "landmark:49 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.T.L",
+      "parent": "brow.T.L",
+      "deform": true,
+      "head": [
+        0.055760376,
+        -0.07412698,
+        1.5478641
+      ],
+      "tail": [
+        0.041533608,
+        -0.0777566,
+        1.491534
+      ],
+      "head_source": "landmark:49",
+      "tail_source": "landmark:23",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.L",
+      "parent": "brow.T.L",
+      "deform": true,
+      "head": [
+        0.055760376,
+        -0.07412698,
+        1.5478641
+      ],
+      "tail": [
+        0.04972613,
+        -0.08202522,
+        1.5525692
+      ],
+      "head_source": "landmark:49",
+      "tail_source": "landmark:62",
+      "removed": false
+    },
+    {
+      "name": "brow.T.L.001",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.04972613,
+        -0.08202522,
+        1.5525692
+      ],
+      "tail": [
+        0.04976986,
+        -0.08202522,
+        1.5623422
+      ],
+      "head_source": "landmark:62 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.L.001",
+      "parent": "brow.T.L.001",
+      "deform": true,
+      "head": [
+        0.04972613,
+        -0.08202522,
+        1.5525692
+      ],
+      "tail": [
+        0.03701993,
+        -0.09153674,
+        1.5543073
+      ],
+      "head_source": "landmark:62",
+      "tail_source": "landmark:63",
+      "removed": false
+    },
+    {
+      "name": "brow.T.L.002",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.03701993,
+        -0.09153674,
+        1.5543073
+      ],
+      "tail": [
+        0.037063662,
+        -0.09153674,
+        1.5640804
+      ],
+      "head_source": "landmark:63 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.L.002",
+      "parent": "brow.T.L.002",
+      "deform": true,
+      "head": [
+        0.03701993,
+        -0.09153674,
+        1.5543073
+      ],
+      "tail": [
+        0.014694855,
+        -0.09840316,
+        1.5511397
+      ],
+      "head_source": "landmark:63",
+      "tail_source": "landmark:57",
+      "removed": false
+    },
+    {
+      "name": "brow.T.L.003",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.014694855,
+        -0.09840316,
+        1.5511397
+      ],
+      "tail": [
+        0.014738586,
+        -0.09840316,
+        1.5609127
+      ],
+      "head_source": "landmark:57 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.L.003",
+      "parent": "brow.T.L.003",
+      "deform": true,
+      "head": [
+        0.014694855,
+        -0.09840316,
+        1.5511397
+      ],
+      "tail": [
+        0.00024796007,
+        -0.0954327,
+        1.532396
+      ],
+      "head_source": "landmark:57",
+      "tail_source": "landmark:36",
+      "removed": false
+    },
+    {
+      "name": "brow.T.R",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.053419948,
+        -0.07871207,
+        1.5484447
+      ],
+      "tail": [
+        -0.053376216,
+        -0.07871207,
+        1.5582176
+      ],
+      "head_source": "landmark:50 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.T.R",
+      "parent": "brow.T.R",
+      "deform": true,
+      "head": [
+        -0.053419948,
+        -0.07871207,
+        1.5484447
+      ],
+      "tail": [
+        -0.04007961,
+        -0.07872702,
+        1.49247
+      ],
+      "head_source": "landmark:50",
+      "tail_source": "landmark:22",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.R",
+      "parent": "brow.T.R",
+      "deform": true,
+      "head": [
+        -0.053419948,
+        -0.07871207,
+        1.5484447
+      ],
+      "tail": [
+        -0.04726507,
+        -0.08533497,
+        1.5526757
+      ],
+      "head_source": "landmark:50",
+      "tail_source": "landmark:61",
+      "removed": false
+    },
+    {
+      "name": "brow.T.R.001",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.04726507,
+        -0.08533497,
+        1.5526757
+      ],
+      "tail": [
+        -0.04722134,
+        -0.08533497,
+        1.5624487
+      ],
+      "head_source": "landmark:61 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.R.001",
+      "parent": "brow.T.R.001",
+      "deform": true,
+      "head": [
+        -0.04726507,
+        -0.08533497,
+        1.5526757
+      ],
+      "tail": [
+        -0.035602804,
+        -0.092405975,
+        1.5539156
+      ],
+      "head_source": "landmark:61",
+      "tail_source": "landmark:64",
+      "removed": false
+    },
+    {
+      "name": "brow.T.R.002",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.035602804,
+        -0.092405975,
+        1.5539156
+      ],
+      "tail": [
+        -0.035559073,
+        -0.092405975,
+        1.5636886
+      ],
+      "head_source": "landmark:64 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.R.002",
+      "parent": "brow.T.R.002",
+      "deform": true,
+      "head": [
+        -0.035602804,
+        -0.092405975,
+        1.5539156
+      ],
+      "tail": [
+        -0.014123271,
+        -0.098422885,
+        1.5504233
+      ],
+      "head_source": "landmark:64",
+      "tail_source": "landmark:58",
+      "removed": false
+    },
+    {
+      "name": "brow.T.R.003",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.014123271,
+        -0.098422885,
+        1.5504233
+      ],
+      "tail": [
+        -0.01407954,
+        -0.098422885,
+        1.5601963
+      ],
+      "head_source": "landmark:58 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-brow.T.R.003",
+      "parent": "brow.T.R.003",
+      "deform": true,
+      "head": [
+        -0.014123271,
+        -0.098422885,
+        1.5504233
+      ],
+      "tail": [
+        0.00024796007,
+        -0.0954327,
+        1.532396
+      ],
+      "head_source": "landmark:58",
+      "tail_source": "landmark:36",
+      "removed": false
+    },
+    {
+      "name": "jaw.L",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.06362348,
+        -0.022282004,
+        1.47362
+      ],
+      "tail": [
+        0.063667215,
+        -0.022282004,
+        1.4833931
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-jaw.L",
+      "parent": "jaw.L",
+      "deform": true,
+      "head": [
+        0.06362348,
+        -0.022282004,
+        1.47362
+      ],
+      "tail": [
+        0.054932557,
+        -0.041623533,
+        1.4475462
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "jaw.R",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.06321312,
+        -0.022282004,
+        1.4741876
+      ],
+      "tail": [
+        -0.06316938,
+        -0.022282004,
+        1.4839606
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-jaw.R",
+      "parent": "jaw.R",
+      "deform": true,
+      "head": [
+        -0.06321312,
+        -0.022282004,
+        1.4741876
+      ],
+      "tail": [
+        -0.054755874,
+        -0.041623533,
+        1.4480371
+      ],
+      "head_source": "rest+similarity",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "nose",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.00024796007,
+        -0.0954327,
+        1.532396
+      ],
+      "tail": [
+        0.00029169113,
+        -0.0954327,
+        1.542169
+      ],
+      "head_source": "landmark:36 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose",
+      "parent": "nose",
+      "deform": true,
+      "head": [
+        0.00024796007,
+        -0.0954327,
+        1.532396
+      ],
+      "tail": [
+        -0.000058961727,
+        -0.13107319,
+        1.4698598
+      ],
+      "head_source": "landmark:36",
+      "tail_source": "locator:103",
+      "removed": false
+    },
+    {
+      "name": "nose.L",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.010192708,
+        -0.08761126,
+        1.5303493
+      ],
+      "tail": [
+        0.010236439,
+        -0.08761126,
+        1.5401223
+      ],
+      "head_source": "landmark:26 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.L",
+      "parent": "nose.L",
+      "deform": true,
+      "head": [
+        0.010192708,
+        -0.08761126,
+        1.5303493
+      ],
+      "tail": [
+        0.017133905,
+        -0.09130324,
+        1.489768
+      ],
+      "head_source": "landmark:26",
+      "tail_source": "landmark:17",
+      "removed": false
+    },
+    {
+      "name": "nose.R",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.009820569,
+        -0.088625014,
+        1.5304258
+      ],
+      "tail": [
+        -0.009776838,
+        -0.088625014,
+        1.5401988
+      ],
+      "head_source": "landmark:27 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.R",
+      "parent": "nose.R",
+      "deform": true,
+      "head": [
+        -0.009820569,
+        -0.088625014,
+        1.5304258
+      ],
+      "tail": [
+        -0.016681498,
+        -0.092174955,
+        1.4908535
+      ],
+      "head_source": "landmark:27",
+      "tail_source": "landmark:18",
+      "removed": false
+    },
+    {
+      "name": "MCH-mouth_lock",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.0000029178154,
+        -0.100059435,
+        1.428702
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-jaw_master",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.00003662837,
+        -0.08709653,
+        1.4362357
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lip.B",
+      "parent": "MCH-jaw_master",
+      "deform": false,
+      "head": [
+        0.0000706149,
+        -0.10002836,
+        1.4513328
+      ],
+      "tail": [
+        0.00011434591,
+        -0.10002836,
+        1.4611058
+      ],
+      "head_source": "landmark:6 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.B.L",
+      "parent": "lip.B",
+      "deform": true,
+      "head": [
+        0.0000706149,
+        -0.10002836,
+        1.4513328
+      ],
+      "tail": [
+        0.021797257,
+        -0.09020283,
+        1.4598458
+      ],
+      "head_source": "landmark:6",
+      "tail_source": "landmark:8",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.B.R",
+      "parent": "lip.B",
+      "deform": true,
+      "head": [
+        0.0000706149,
+        -0.10002836,
+        1.4513328
+      ],
+      "tail": [
+        -0.02030748,
+        -0.092092566,
+        1.4611365
+      ],
+      "head_source": "landmark:6",
+      "tail_source": "landmark:7",
+      "removed": false
+    },
+    {
+      "name": "chin.002",
+      "parent": "lip.B",
+      "deform": false,
+      "head": [
+        -0.00027431696,
+        -0.095191,
+        1.4383458
+      ],
+      "tail": [
+        -0.00023058595,
+        -0.095191,
+        1.4481188
+      ],
+      "head_source": "landmark:3 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-jaw_master.001",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.00007033892,
+        -0.07413362,
+        1.4437693
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lip.B.L.001",
+      "parent": "MCH-jaw_master.001",
+      "deform": false,
+      "head": [
+        0.021797257,
+        -0.09020283,
+        1.4598458
+      ],
+      "tail": [
+        0.021840988,
+        -0.09020283,
+        1.4696188
+      ],
+      "head_source": "landmark:8 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.B.L.001",
+      "parent": "lip.B.L.001",
+      "deform": true,
+      "head": [
+        0.021797257,
+        -0.09020283,
+        1.4598458
+      ],
+      "tail": [
+        0.023300251,
+        -0.08952312,
+        1.4604347
+      ],
+      "head_source": "landmark:8",
+      "tail_source": "landmark:12",
+      "removed": false
+    },
+    {
+      "name": "lip.B.R.001",
+      "parent": "MCH-jaw_master.001",
+      "deform": false,
+      "head": [
+        -0.02030748,
+        -0.092092566,
+        1.4611365
+      ],
+      "tail": [
+        -0.020263748,
+        -0.092092566,
+        1.4709095
+      ],
+      "head_source": "landmark:7 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.B.R.001",
+      "parent": "lip.B.R.001",
+      "deform": true,
+      "head": [
+        -0.02030748,
+        -0.092092566,
+        1.4611365
+      ],
+      "tail": [
+        -0.021682303,
+        -0.091557175,
+        1.4617978
+      ],
+      "head_source": "landmark:7",
+      "tail_source": "landmark:13",
+      "removed": false
+    },
+    {
+      "name": "MCH-jaw_master.002",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.000104049876,
+        -0.06117072,
+        1.451303
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "cheek.B.L.001",
+      "parent": "MCH-jaw_master.002",
+      "deform": false,
+      "head": [
+        0.04590939,
+        -0.066862784,
+        1.471022
+      ],
+      "tail": [
+        0.04595312,
+        -0.066862784,
+        1.480795
+      ],
+      "head_source": "landmark:16 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.B.L.001",
+      "parent": "cheek.B.L.001",
+      "deform": true,
+      "head": [
+        0.04590939,
+        -0.066862784,
+        1.471022
+      ],
+      "tail": [
+        0.055760376,
+        -0.07412698,
+        1.5478641
+      ],
+      "head_source": "landmark:16",
+      "tail_source": "landmark:49",
+      "removed": false
+    },
+    {
+      "name": "cheek.B.R.001",
+      "parent": "MCH-jaw_master.002",
+      "deform": false,
+      "head": [
+        -0.04540968,
+        -0.06744727,
+        1.4720879
+      ],
+      "tail": [
+        -0.04536595,
+        -0.06744727,
+        1.4818609
+      ],
+      "head_source": "landmark:15 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.B.R.001",
+      "parent": "cheek.B.R.001",
+      "deform": true,
+      "head": [
+        -0.04540968,
+        -0.06744727,
+        1.4720879
+      ],
+      "tail": [
+        -0.053419948,
+        -0.07871207,
+        1.5484447
+      ],
+      "head_source": "landmark:15",
+      "tail_source": "landmark:50",
+      "removed": false
+    },
+    {
+      "name": "lips.L",
+      "parent": "MCH-jaw_master.002",
+      "deform": false,
+      "head": [
+        0.023300251,
+        -0.08952312,
+        1.4604347
+      ],
+      "tail": [
+        0.023343982,
+        -0.08952312,
+        1.4702077
+      ],
+      "head_source": "landmark:12 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.B.L",
+      "parent": "lips.L",
+      "deform": true,
+      "head": [
+        0.023300251,
+        -0.08952312,
+        1.4604347
+      ],
+      "tail": [
+        0.04590939,
+        -0.066862784,
+        1.471022
+      ],
+      "head_source": "landmark:12",
+      "tail_source": "landmark:16",
+      "removed": false
+    },
+    {
+      "name": "lips.R",
+      "parent": "MCH-jaw_master.002",
+      "deform": false,
+      "head": [
+        -0.021682303,
+        -0.091557175,
+        1.4617978
+      ],
+      "tail": [
+        -0.021638572,
+        -0.091557175,
+        1.4715708
+      ],
+      "head_source": "landmark:13 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.B.R",
+      "parent": "lips.R",
+      "deform": true,
+      "head": [
+        -0.021682303,
+        -0.091557175,
+        1.4617978
+      ],
+      "tail": [
+        -0.04540968,
+        -0.06744727,
+        1.4720879
+      ],
+      "head_source": "landmark:13",
+      "tail_source": "landmark:15",
+      "removed": false
+    },
+    {
+      "name": "MCH-jaw_master.003",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.00013776043,
+        -0.048207816,
+        1.4588367
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "lip.T.L.001",
+      "parent": "MCH-jaw_master.003",
+      "deform": false,
+      "head": [
+        0.016175298,
+        -0.09689728,
+        1.4646555
+      ],
+      "tail": [
+        0.01621903,
+        -0.09689728,
+        1.4744285
+      ],
+      "head_source": "landmark:11 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.T.L.001",
+      "parent": "lip.T.L.001",
+      "deform": true,
+      "head": [
+        0.016175298,
+        -0.09689728,
+        1.4646555
+      ],
+      "tail": [
+        0.023300251,
+        -0.08952312,
+        1.4604347
+      ],
+      "head_source": "landmark:11",
+      "tail_source": "landmark:12",
+      "removed": false
+    },
+    {
+      "name": "lip.T.R.001",
+      "parent": "MCH-jaw_master.003",
+      "deform": false,
+      "head": [
+        -0.015340383,
+        -0.09787538,
+        1.4659882
+      ],
+      "tail": [
+        -0.015296652,
+        -0.09787538,
+        1.475761
+      ],
+      "head_source": "landmark:10 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.T.R.001",
+      "parent": "lip.T.R.001",
+      "deform": true,
+      "head": [
+        -0.015340383,
+        -0.09787538,
+        1.4659882
+      ],
+      "tail": [
+        -0.021682303,
+        -0.091557175,
+        1.4617978
+      ],
+      "head_source": "landmark:10",
+      "tail_source": "landmark:13",
+      "removed": false
+    },
+    {
+      "name": "lip.T",
+      "parent": "MCH-jaw_master.003",
+      "deform": false,
+      "head": [
+        0.00011769768,
+        -0.103548795,
+        1.4683988
+      ],
+      "tail": [
+        0.00016142869,
+        -0.103548795,
+        1.4781718
+      ],
+      "head_source": "landmark:9 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.T.L",
+      "parent": "lip.T",
+      "deform": true,
+      "head": [
+        0.00011769768,
+        -0.103548795,
+        1.4683988
+      ],
+      "tail": [
+        0.016175298,
+        -0.09689728,
+        1.4646555
+      ],
+      "head_source": "landmark:9",
+      "tail_source": "landmark:11",
+      "removed": false
+    },
+    {
+      "name": "DEF-lip.T.R",
+      "parent": "lip.T",
+      "deform": true,
+      "head": [
+        0.00011769768,
+        -0.103548795,
+        1.4683988
+      ],
+      "tail": [
+        -0.015340383,
+        -0.09787538,
+        1.4659882
+      ],
+      "head_source": "landmark:9",
+      "tail_source": "landmark:10",
+      "removed": false
+    },
+    {
+      "name": "nose.005",
+      "parent": "lip.T",
+      "deform": false,
+      "head": [
+        0.000035785866,
+        -0.1059615,
+        1.4764493
+      ],
+      "tail": [
+        0.000079516874,
+        -0.1059615,
+        1.4862221
+      ],
+      "head_source": "locator:104 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "MCH-jaw_master.004",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        -0.0005416013,
+        -0.022282004,
+        1.4739039
+      ],
+      "tail": [
+        0.000171471,
+        -0.035244912,
+        1.4663702
+      ],
+      "head_source": "locator:102 (translate) (x←chin)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "nose_master",
+      "parent": "MCH-jaw_master.004",
+      "deform": false,
+      "head": [
+        -0.000046125962,
+        -0.108374216,
+        1.4844996
+      ],
+      "tail": [
+        -0.000046125962,
+        -0.12547705,
+        1.4844996
+      ],
+      "head_source": "landmark:14 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "nose.002",
+      "parent": "nose_master",
+      "deform": false,
+      "head": [
+        0.00006741783,
+        -0.116397694,
+        1.49561
+      ],
+      "tail": [
+        0.00011114884,
+        -0.116397694,
+        1.505383
+      ],
+      "head_source": "landmark:21 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.002",
+      "parent": "nose.002",
+      "deform": true,
+      "head": [
+        0.000067417845,
+        -0.116397694,
+        1.49561
+      ],
+      "tail": [
+        0.000010645934,
+        -0.11238596,
+        1.4900548
+      ],
+      "head_source": "landmark:21",
+      "tail_source": "locator:105",
+      "removed": false
+    },
+    {
+      "name": "nose.003",
+      "parent": "nose.002",
+      "deform": false,
+      "head": [
+        0.000010645919,
+        -0.11238596,
+        1.4900548
+      ],
+      "tail": [
+        0.000054376927,
+        -0.11238596,
+        1.4998279
+      ],
+      "head_source": "locator:105 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.003",
+      "parent": "nose.003",
+      "deform": true,
+      "head": [
+        0.000010645934,
+        -0.11238596,
+        1.4900548
+      ],
+      "tail": [
+        -0.00004612596,
+        -0.108374216,
+        1.4844996
+      ],
+      "head_source": "locator:105",
+      "tail_source": "landmark:14",
+      "removed": false
+    },
+    {
+      "name": "nose.001",
+      "parent": "nose_master",
+      "deform": false,
+      "head": [
+        -0.00005896174,
+        -0.13107319,
+        1.4698598
+      ],
+      "tail": [
+        -0.000015230733,
+        -0.13107319,
+        1.4796327
+      ],
+      "head_source": "locator:103 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.001",
+      "parent": "nose.001",
+      "deform": true,
+      "head": [
+        -0.000058961727,
+        -0.13107319,
+        1.4698598
+      ],
+      "tail": [
+        0.000067417845,
+        -0.116397694,
+        1.49561
+      ],
+      "head_source": "locator:103",
+      "tail_source": "landmark:21",
+      "removed": false
+    },
+    {
+      "name": "nose.004",
+      "parent": "nose_master",
+      "deform": false,
+      "head": [
+        -0.000046125962,
+        -0.108374216,
+        1.4844996
+      ],
+      "tail": [
+        -0.0000023949542,
+        -0.108374216,
+        1.4942726
+      ],
+      "head_source": "landmark:14 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.004",
+      "parent": "nose.004",
+      "deform": true,
+      "head": [
+        -0.000046125962,
+        -0.108374216,
+        1.4844996
+      ],
+      "tail": [
+        0.00003578586,
+        -0.1059615,
+        1.4764493
+      ],
+      "head_source": "landmark:14 (translate)",
+      "tail_source": "locator:104",
+      "removed": false
+    },
+    {
+      "name": "nose.L.001",
+      "parent": "nose_master",
+      "deform": false,
+      "head": [
+        0.017133905,
+        -0.09130324,
+        1.489768
+      ],
+      "tail": [
+        0.017177636,
+        -0.09130324,
+        1.499541
+      ],
+      "head_source": "landmark:17 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.L.001",
+      "parent": "nose.L.001",
+      "deform": true,
+      "head": [
+        0.017133905,
+        -0.09130324,
+        1.489768
+      ],
+      "tail": [
+        0.000067417845,
+        -0.116397694,
+        1.49561
+      ],
+      "head_source": "landmark:17",
+      "tail_source": "landmark:21",
+      "removed": false
+    },
+    {
+      "name": "nose.R.001",
+      "parent": "nose_master",
+      "deform": false,
+      "head": [
+        -0.016681498,
+        -0.092174955,
+        1.4908535
+      ],
+      "tail": [
+        -0.016637767,
+        -0.092174955,
+        1.5006266
+      ],
+      "head_source": "landmark:18 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-nose.R.001",
+      "parent": "nose.R.001",
+      "deform": true,
+      "head": [
+        -0.016681498,
+        -0.092174955,
+        1.4908535
+      ],
+      "tail": [
+        0.000067417845,
+        -0.116397694,
+        1.49561
+      ],
+      "head_source": "landmark:18",
+      "tail_source": "landmark:21",
+      "removed": false
+    },
+    {
+      "name": "cheek.T.L.001",
+      "parent": "MCH-jaw_master.004",
+      "deform": false,
+      "head": [
+        0.041533608,
+        -0.0777566,
+        1.491534
+      ],
+      "tail": [
+        0.04157734,
+        -0.0777566,
+        1.501307
+      ],
+      "head_source": "landmark:23 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.T.L.001",
+      "parent": "cheek.T.L.001",
+      "deform": true,
+      "head": [
+        0.041533608,
+        -0.0777566,
+        1.491534
+      ],
+      "tail": [
+        0.010192708,
+        -0.08761126,
+        1.5303493
+      ],
+      "head_source": "landmark:23",
+      "tail_source": "landmark:26",
+      "removed": false
+    },
+    {
+      "name": "cheek.T.R.001",
+      "parent": "MCH-jaw_master.004",
+      "deform": false,
+      "head": [
+        -0.04007961,
+        -0.07872702,
+        1.49247
+      ],
+      "tail": [
+        -0.040035877,
+        -0.07872702,
+        1.502243
+      ],
+      "head_source": "landmark:22 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-cheek.T.R.001",
+      "parent": "cheek.T.R.001",
+      "deform": true,
+      "head": [
+        -0.04007961,
+        -0.07872702,
+        1.49247
+      ],
+      "tail": [
+        -0.009820569,
+        -0.088625014,
+        1.5304258
+      ],
+      "head_source": "landmark:22",
+      "tail_source": "landmark:27",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_01.L",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.06484973,
+        -0.06532403,
+        1.5230722
+      ],
+      "tail": [
+        0.04972613,
+        -0.09003784,
+        1.5673976
+      ],
+      "head_source": "landmark:59",
+      "tail_source": "landmark:69",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_02.L",
+      "parent": "DEF_forhead_01.L",
+      "deform": true,
+      "head": [
+        0.04972613,
+        -0.09003784,
+        1.5673976
+      ],
+      "tail": [
+        0.03701993,
+        -0.096340284,
+        1.5830272
+      ],
+      "head_source": "landmark:69 (connect)",
+      "tail_source": "landmark:71",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_03.L",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.03701993,
+        -0.096340284,
+        1.5830272
+      ],
+      "tail": [
+        0.014694855,
+        -0.09507722,
+        1.5798976
+      ],
+      "head_source": "landmark:71",
+      "tail_source": "landmark:67",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_04.L",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        0.014694855,
+        -0.09507722,
+        1.5798976
+      ],
+      "tail": [
+        0.00024723547,
+        -0.095379576,
+        1.5772833
+      ],
+      "head_source": "landmark:67",
+      "tail_source": "landmark:65",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_01.R",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.06364174,
+        -0.06923517,
+        1.5241268
+      ],
+      "tail": [
+        -0.04726507,
+        -0.09136173,
+        1.5674403
+      ],
+      "head_source": "landmark:60",
+      "tail_source": "landmark:68",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_02.R",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.04726507,
+        -0.09136173,
+        1.5674403
+      ],
+      "tail": [
+        -0.035602804,
+        -0.09612298,
+        1.5831251
+      ],
+      "head_source": "landmark:68",
+      "tail_source": "landmark:70",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_03.R",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.035602804,
+        -0.09612298,
+        1.5831251
+      ],
+      "tail": [
+        -0.014123271,
+        -0.09507524,
+        1.5799693
+      ],
+      "head_source": "landmark:70",
+      "tail_source": "landmark:66",
+      "removed": false
+    },
+    {
+      "name": "DEF_forhead_04.R",
+      "parent": "DEF-face",
+      "deform": true,
+      "head": [
+        -0.014123271,
+        -0.09507524,
+        1.5799693
+      ],
+      "tail": [
+        0.00024723547,
+        -0.095379576,
+        1.5772833
+      ],
+      "head_source": "landmark:66",
+      "tail_source": "landmark:65",
+      "removed": false
+    },
+    {
+      "name": "teeth.T",
+      "parent": "DEF-face",
+      "deform": false,
+      "head": [
+        0.000004224479,
+        -0.045773122,
+        1.4591287
+      ],
+      "tail": [
+        0.000004224479,
+        -0.0760801,
+        1.4591287
+      ],
+      "head_source": "locator:106 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    },
+    {
+      "name": "DEF-teeth.T",
+      "parent": "teeth.T",
+      "deform": true,
+      "head": [
+        0.000004224479,
+        -0.045773122,
+        1.4591287
+      ],
+      "tail": [
+        0.000004224479,
+        -0.0760801,
+        1.4591287
+      ],
+      "head_source": "locator:106 (translate)",
+      "tail_source": "rest+similarity",
+      "removed": false
+    }
+  ],
+  "similarity": {
+    "scale": 0.75012463,
+    "in_plane_rotation_deg": -0.25637856,
+    "translation": [
+      -0.00004021838,
+      -0.08599921,
+      1.4190613
+    ],
+    "rms": 0.009758994,
+    "pairs": 76
+  },
+  "warnings": [
+    "地标 19 不可用（深度 y=-0.0580 超出面部包络（上限 -0.0611））",
+    "地标 20 不可用（深度 y=-0.0583 超出面部包络（上限 -0.0611））",
+    "地标 24 不可用（深度 y=-0.0598 超出面部包络（上限 -0.0611））",
+    "地标 25 不可用（深度 y=-0.0565 超出面部包络（上限 -0.0611））",
+    "地标 19 无对侧可用点，相关骨退回参考位置",
+    "地标 20 无对侧可用点，相关骨退回参考位置",
+    "地标 24 无对侧可用点，相关骨退回参考位置",
+    "地标 25 无对侧可用点，相关骨退回参考位置",
+    "地标 19 目标点缺失，相关骨保持参考位置",
+    "地标 20 目标点缺失，相关骨保持参考位置",
+    "地标 24 目标点缺失，相关骨保持参考位置",
+    "地标 25 目标点缺失，相关骨保持参考位置",
+    "没有舌头顶点，FaceIt 行为是删除舌骨；已标记 removed"
+  ],
+  "rejected_landmarks": [
+    [
+      19,
+      "深度 y=-0.0580 超出面部包络（上限 -0.0611）"
+    ],
+    [
+      20,
+      "深度 y=-0.0583 超出面部包络（上限 -0.0611）"
+    ],
+    [
+      24,
+      "深度 y=-0.0598 超出面部包络（上限 -0.0611）"
+    ],
+    [
+      25,
+      "深度 y=-0.0565 超出面部包络（上限 -0.0611）"
+    ]
+  ],
+  "fit_residuals": [
+    [
+      "DEF-temple.R",
+      0.04616079
+    ],
+    [
+      "DEF_forhead_01.R",
+      0.04616079
+    ],
+    [
+      "DEF-temple.L",
+      0.042575777
+    ],
+    [
+      "DEF_forhead_01.L",
+      0.042575777
+    ],
+    [
+      "DEF-cheek.T.R",
+      0.033789624
+    ],
+    [
+      "DEF-brow.T.R",
+      0.033789624
+    ],
+    [
+      "DEF-cheek.T.L",
+      0.030895423
+    ],
+    [
+      "DEF-brow.T.L",
+      0.030895423
+    ],
+    [
+      "DEF-forehead.R.002",
+      0.030039055
+    ],
+    [
+      "DEF_forhead_02.R",
+      0.030039055
+    ],
+    [
+      "DEF-forehead.L.002",
+      0.028434845
+    ],
+    [
+      "DEF_forhead_02.L",
+      0.028434845
+    ],
+    [
+      "DEF-cheek.T.L.001",
+      0.019633494
+    ],
+    [
+      "DEF-forehead.L.001",
+      0.019484356
+    ],
+    [
+      "DEF_forhead_03.L",
+      0.019484356
+    ],
+    [
+      "DEF-forehead.R.001",
+      0.019313334
+    ],
+    [
+      "DEF_forhead_03.R",
+      0.019313334
+    ],
+    [
+      "DEF-cheek.T.R.001",
+      0.018357445
+    ],
+    [
+      "DEF-brow.B.R",
+      0.017276434
+    ],
+    [
+      "DEF-brow.B.L",
+      0.015125982
+    ],
+    [
+      "DEF-brow.T.R.001",
+      0.013951498
+    ],
+    [
+      "DEF-cheek.B.L.001",
+      0.013279912
+    ],
+    [
+      "DEF-cheek.B.R.001",
+      0.012512894
+    ],
+    [
+      "DEF-brow.B.L.003",
+      0.012217991
+    ],
+    [
+      "DEF-lip.B.L.001",
+      0.01195365
+    ],
+    [
+      "DEF-brow.B.R.003",
+      0.0117935045
+    ],
+    [
+      "DEF-forehead.R",
+      0.011705426
+    ],
+    [
+      "DEF_forhead_04.R",
+      0.011705426
+    ],
+    [
+      "DEF-forehead.L",
+      0.0115355505
+    ],
+    [
+      "DEF_forhead_04.L",
+      0.0115355505
+    ],
+    [
+      "DEF-brow.T.L.001",
+      0.010938262
+    ],
+    [
+      "DEF-brow.B.R.001",
+      0.010596575
+    ],
+    [
+      "DEF-brow.B.L.002",
+      0.0102953855
+    ],
+    [
+      "DEF-brow.B.L.001",
+      0.010104559
+    ],
+    [
+      "DEF-brow.B.R.002",
+      0.010081222
+    ],
+    [
+      "DEF-chin",
+      0.010032983
+    ],
+    [
+      "DEF-lip.B.R.001",
+      0.009919589
+    ],
+    [
+      "DEF-nose.L.001",
+      0.009588075
+    ],
+    [
+      "DEF-nose.L",
+      0.009243203
+    ],
+    [
+      "DEF-nose.R",
+      0.008689139
+    ],
+    [
+      "DEF-nose.R.001",
+      0.008418444
+    ],
+    [
+      "DEF-lip.B.L",
+      0.0075404365
+    ],
+    [
+      "DEF-lip.B.R",
+      0.0075404365
+    ],
+    [
+      "DEF-chin.001",
+      0.0073874025
+    ],
+    [
+      "DEF-lid.T.R",
+      0.007069839
+    ],
+    [
+      "DEF-nose.002",
+      0.006848304
+    ],
+    [
+      "DEF-nose",
+      0.006465648
+    ],
+    [
+      "DEF-lid.T.L",
+      0.006046278
+    ],
+    [
+      "DEF-nose.004",
+      0.005892761
+    ],
+    [
+      "DEF-cheek.B.R",
+      0.005792306
+    ],
+    [
+      "DEF-lid.B.L.001",
+      0.00553273
+    ],
+    [
+      "DEF-lid.B.R.003",
+      0.005357506
+    ],
+    [
+      "DEF-lid.B.R.001",
+      0.0052384078
+    ],
+    [
+      "DEF-lid.B.L.003",
+      0.005143216
+    ],
+    [
+      "DEF-cheek.B.L",
+      0.005066725
+    ],
+    [
+      "DEF-lid.B.R",
+      0.004974235
+    ],
+    [
+      "DEF-brow.T.L.003",
+      0.0043685753
+    ],
+    [
+      "DEF-lip.T.L.001",
+      0.0043413807
+    ],
+    [
+      "DEF-lid.B.R.002",
+      0.0040612565
+    ],
+    [
+      "DEF-chin.R",
+      0.0039956844
+    ],
+    [
+      "DEF-lid.B.L",
+      0.0039566318
+    ],
+    [
+      "DEF-lid.B.L.002",
+      0.0037146332
+    ],
+    [
+      "DEF-chin.L",
+      0.0036063115
+    ],
+    [
+      "DEF-brow.T.R.003",
+      0.0034731694
+    ],
+    [
+      "DEF-lip.T.R.001",
+      0.0030991016
+    ],
+    [
+      "DEF-brow.T.R.002",
+      0.0030390343
+    ],
+    [
+      "DEF-lid.T.L.002",
+      0.0030131852
+    ],
+    [
+      "DEF-lid.T.L.003",
+      0.002962549
+    ],
+    [
+      "DEF-lid.T.L.001",
+      0.0024386726
+    ],
+    [
+      "DEF-lid.T.R.001",
+      0.0023557094
+    ],
+    [
+      "DEF-jaw",
+      0.0023031696
+    ],
+    [
+      "DEF-lid.T.R.003",
+      0.0021767784
+    ],
+    [
+      "DEF-lip.T.L",
+      0.0021751057
+    ],
+    [
+      "DEF-lip.T.R",
+      0.0021751057
+    ],
+    [
+      "DEF-lid.T.R.002",
+      0.0020954998
+    ],
+    [
+      "DEF-brow.T.L.002",
+      0.0020750444
+    ]
+  ]
+}

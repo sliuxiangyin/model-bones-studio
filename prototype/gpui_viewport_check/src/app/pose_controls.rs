@@ -162,7 +162,11 @@ fn world_per_px(center: Vec3, radius: f32, camera: crate::render::CameraState, a
         + up * (camera.pan_y * distance * 0.828_427_1);
     let eye = target + direction * distance;
     let point_scene = Vec3::new(point_sha.x, point_sha.z, -point_sha.y);
-    let depth = (point_scene - eye).dot(-direction).max(0.05);
+    let depth = if camera.orthographic {
+        distance
+    } else {
+        (point_scene - eye).dot(-direction).max(0.05)
+    };
     let per_px_y = depth / ((HEIGHT as f32 * 0.5) * COT_HALF_FOV);
     let per_px_x = per_px_y * aspect;
     (per_px_x, per_px_y)
@@ -311,28 +315,6 @@ impl StudioPrototype {
         self.pose_msg = Some((message.into(), Instant::now()));
     }
 
-    pub(crate) fn enter_app_mode(&mut self, mode: AppMode) {
-        if self.app_mode == mode {
-            self.mode_menu_open = false;
-            self.light_menu_open = false;
-            return;
-        }
-        if self.annotation_adjust_active && !self.request_annotation_close() {
-            self.mode_menu_open = false;
-            self.light_menu_open = false;
-            return;
-        }
-        self.cancel_pose_modal();
-        self.app_mode = mode;
-        self.pose_selected = None;
-        self.pose_hover = None;
-        self.pose_modal = None;
-        self.pose_msg = None;
-        self.mode_menu_open = false;
-        self.light_menu_open = false;
-        self.set_selected(None);
-    }
-
     pub(crate) fn select_pose_controller(&mut self, id: Option<&'static str>) {
         if self.pose_selected == id {
             return;
@@ -385,6 +367,7 @@ impl StudioPrototype {
                 }
             };
             if let Ok(mut camera) = self.camera.lock() {
+                camera.orthographic = false;
                 camera.yaw = yaw;
                 camera.pitch = pitch;
                 camera.zoom = zoom;
@@ -858,6 +841,7 @@ impl StudioPrototype {
         alt: bool,
     ) -> bool {
         let key = normalize_pose_key(raw_key);
+        if self.app_mode == AppMode::Annotate { return false; }
         if self.app_mode != AppMode::Pose {
             // Edit mode keeps the legacy reset shortcut.
             if !is_held && key == "r" && !control && !alt {

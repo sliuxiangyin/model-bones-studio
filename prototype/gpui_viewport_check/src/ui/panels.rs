@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, button::Button};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::{MouseDownEvent, *};
 
 use crate::{
@@ -38,29 +38,17 @@ pub(crate) fn top_bar() -> AnyElement {
         .into_any_element()
 }
 
-fn tb_label(label: &'static str) -> AnyElement {
-    div()
-        .text_size(px(11.))
-        .line_height(relative(1.4))
-        .text_color(palette::muted())
-        .child(label)
-        .into_any_element()
-}
-
-/// Light-menu size in logical pixels, shared with the native viewport cutout
-/// so the dropdown paints above the child surface. Its screen position is
-/// derived from the viewport panel rect at render time (see `light_menu_rect`).
+/// Light-menu width in logical pixels: the dropdown is at least this wide so
+/// the three preset labels line up. Its height follows the rows.
 pub(crate) const LIGHT_MENU_W: f32 = 168.0;
-pub(crate) const LIGHT_MENU_H: f32 = 132.0;
 
-/// Window-space position of the light dropdown, anchored just below the
-/// topbar at the right edge of the viewport panel. `image_rect` is
-/// `(panel_x, panel_y, panel_w, panel_h)` in window logical pixels.
-pub(crate) fn light_menu_rect(image_rect: Option<(f32, f32, f32, f32)>) -> (f32, f32) {
-    match image_rect {
-        Some((x, y, w, _h)) if w > 0.0 => (x + w - LIGHT_MENU_W - 8.0, y - 3.0),
-        // No layout yet: park off-screen so nothing flashes in the wrong spot.
-        _ => (-1000.0, -1000.0),
+/// Caption shown next to the sun icon for the current lighting preset.
+fn shading_label(mode: ShadingMode) -> &'static str {
+    match mode {
+        ShadingMode::Standard => "标准光照",
+        ShadingMode::MaterialPreview => "材质预览",
+        ShadingMode::Flat => "平光",
+        ShadingMode::Solid => "实体",
     }
 }
 
@@ -94,6 +82,7 @@ fn mode_menu_item(
                 .bg(if active { palette::accent() } else { palette::muted() }),
         )
         .child(label)
+        .children(active.then(||div().text_xs().text_color(palette::muted()).child("Tab")))
         .on_click(on_click)
         .into_any_element()
 }
@@ -112,17 +101,15 @@ pub(crate) fn topbar(
     menu_open: bool,
     shading_mode: ShadingMode,
     light_menu_open: bool,
-    image_rect: Option<(f32, f32, f32, f32)>,
+    menu_rect: Arc<Mutex<Option<(f32, f32, f32, f32)>>>,
     model_name: &str,
+    mode_rect: Arc<Mutex<Option<(f32, f32, f32, f32)>>>,
 ) -> AnyElement {
     let weak = cx.entity().downgrade();
 
     // Mode select: blue-tinted accent trigger with a compact dropdown menu
     // matching the design's `.mode-menu` slot (card surface, dot indicator).
-    let mode_label = match app_mode {
-        AppMode::Edit => "编辑模式",
-        AppMode::Pose => "姿态模式",
-    };
+    let mode_label = app_mode.label();
     let mode_trigger = div()
         .id("app-mode-select")
         .flex()
@@ -147,64 +134,42 @@ pub(crate) fn topbar(
         )
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
+            this.light_menu_open = false;
             this.mode_menu_open = !this.mode_menu_open;
             cx.notify();
         }));
-    let edit_weak = weak.clone();
-    let pose_weak = weak;
-    // The menu sits at the trigger's left edge (topbar 12px + labels/select
-    // widths + gaps + 26px trigger + 4px gap), in window logical pixels. It
-    // is drawn by GPUI's deferred layer; the native viewport cuts a matching
-    // top-left hole so the menu stays above the child surface.
-    let mode_menu = menu_open.then(|| {
-        deferred(
-            anchored()
-                .position(point(px(222.), px(73.)))
-                .child(
-                    div()
-                        .occlude()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .min_w(px(132.))
-                        .p(px(4.))
-                        .rounded(px(8.))
-                        .bg(palette::card())
-                        .border_1()
-                        .border_color(palette::border())
-                        .shadow(vec![BoxShadow::new(px(0.), px(8.), palette::shadow()).blur_radius(px(24.))])
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(mode_menu_item(
-                            "app-mode-edit",
-                            "编辑模式",
-                            app_mode == AppMode::Edit,
-                            move |_, _window, cx| {
-                                let _ = edit_weak.update(cx, |this, cx| {
-                                    this.enter_app_mode(AppMode::Edit);
-                                    cx.notify();
-                                });
-                            },
-                        ))
-                        .child(mode_menu_item(
-                            "app-mode-pose",
-                            "姿态模式",
-                            app_mode == AppMode::Pose,
-                            move |_, _window, cx| {
-                                let _ = pose_weak.update(cx, |this, cx| {
-                                    this.enter_app_mode(AppMode::Pose);
-                                    cx.notify();
-                                });
-                            },
-                        )),
-                ),
-        )
-    });
+    let popup = base::Popup::new("app-mode-popup", mode_trigger.into_any_element())
+        .anchor(Anchor::TopLeft)
+        .offset(px(4.))
+        .on_position(move |position, _| {
+            let b = position.bounds;
+            if let Ok(mut rect) = mode_rect.lock() {
+                *rect = Some((b.origin.x.into(), b.origin.y.into(), b.size.width.into(), b.size.height.into()));
+            }
+        });
+    let mode_trigger = if menu_open {
+        let items = AppMode::ALL.map(|mode| {
+            let owner = weak.clone();
+            mode_menu_item(mode.label(), mode.label(), app_mode == mode, move |_, window, cx| {
+                let _ = owner.update(cx, |this, cx| {
+                    this.enter_app_mode(mode);
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                });
+            })
+        });
+        popup.content(div().occlude().flex().flex_col().gap_1().min_w(px(136.)).p_1()
+            .rounded_lg().bg(palette::card()).border_1().border_color(palette::border())
+            .shadow(vec![BoxShadow::new(px(0.), px(8.), palette::shadow()).blur_radius(px(24.))])
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(items)).into_any_element()
+    } else { popup.into_any_element() };
 
-    let (light_trigger, light_menu) = light_menu_control(
+    let light_control = light_menu_control(
         cx,
         shading_mode,
         light_menu_open,
-        image_rect,
+        menu_rect,
     );
 
     let pipeline = if native_active {
@@ -230,7 +195,6 @@ pub(crate) fn topbar(
                 .items_center()
                 .gap_2()
                 .flex_shrink_0()
-                .child(tb_label("场景"))
                 .child(
                     div()
                         .id("scene-model-select")
@@ -257,9 +221,7 @@ pub(crate) fn topbar(
                                 .with_size(px(10.))
                                 .text_color(palette::muted()),
                         )
-                        // Opens the in-app GLB picker; the picked file is
-                        // loaded into the running viewport. Clicking the chip
-                        // again closes the picker.
+                        // The chip also dismisses the fallback picker.
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -271,7 +233,6 @@ pub(crate) fn topbar(
                             }),
                         ),
                 )
-                .child(tb_label("模式"))
                 .child(mode_trigger),
         )
         .child(
@@ -280,8 +241,9 @@ pub(crate) fn topbar(
                 .items_center()
                 .gap(px(10.))
                 .flex_shrink_0()
+                .child(div().h(px(20.)).w(px(1.)).bg(palette::border()))
                 .child(fixed_toggle(cx, fixed_views))
-                .child(light_trigger)
+                .child(light_control)
                 .child(
                     div()
                         .text_size(px(11.))
@@ -291,95 +253,128 @@ pub(crate) fn topbar(
                         .child(pipeline),
                 ),
         )
-        .children(mode_menu)
-        .child(light_menu)
         .into_any_element()
 }
 
-/// Light-preset dropdown: an icon-only trigger plus its three-option menu.
-/// Returns the trigger (for the topbar cluster) and the deferred menu layer
-/// (so it paints above the native child surface).
+/// Light-preset dropdown: a labelled trigger plus its three-option menu.
+///
+/// The trigger keeps its place in the topbar row and the menu hangs directly
+/// below it. `base::Popup` measures the trigger and reports the menu's
+/// window-space rect every frame; the native child viewport releases that
+/// rectangle so the menu paints above the wgpu surface.
 fn light_menu_control(
     cx: &mut Context<StudioPrototype>,
     shading_mode: ShadingMode,
     open: bool,
-    image_rect: Option<(f32, f32, f32, f32)>,
-) -> (AnyElement, AnyElement) {
+    menu_rect: Arc<Mutex<Option<(f32, f32, f32, f32)>>>,
+) -> AnyElement {
     let weak = cx.entity().downgrade();
     let trigger = div()
         .id("shading-mode-select")
         .flex()
         .items_center()
-        .justify_center()
+        .gap(px(6.))
         .h(px(26.))
-        .w(px(28.))
+        .px(px(8.))
         .rounded(px(6.))
         .border_1()
         .border_color(if open { palette::accent() } else { palette::border() })
         .bg(if open { palette::accent().alpha(0.12) } else { palette::control() })
+        .text_size(px(12.))
+        .line_height(relative(1.4))
         .text_color(palette::fg())
+        .whitespace_nowrap()
         .cursor_pointer()
         .child(
             Icon::new(gpui_kit::assets::IconName::Sun)
                 .with_size(px(14.))
                 .text_color(palette::fg()),
         )
+        .child(shading_label(shading_mode))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
+            this.mode_menu_open = false;
             this.light_menu_open = !this.light_menu_open;
             cx.notify();
         }))
         .into_any_element();
 
-    let menu = open.then(|| {
-        let w1 = weak.clone();
-        let w2 = weak.clone();
-        let w3 = weak;
-        let (menu_x, menu_y) = light_menu_rect(image_rect);
-        deferred(
-            anchored()
-                .position(point(px(menu_x), px(menu_y)))
-                .child(
-                    div()
-                        .occlude()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .min_w(px(LIGHT_MENU_W))
-                        .p(px(4.))
-                        .rounded(px(8.))
-                        .bg(palette::card())
-                        .border_1()
-                        .border_color(palette::border())
-                        .shadow(vec![BoxShadow::new(px(0.), px(8.), palette::shadow()).blur_radius(px(24.))])
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(light_menu_item(
-                            w1,
-                            "shade-standard",
-                            "标准光照",
-                            shading_mode == ShadingMode::Standard,
-                            ShadingMode::Standard,
-                        ))
-                        .child(light_menu_item(
-                            w2,
-                            "shade-material-preview",
-                            "材质预览",
-                            shading_mode == ShadingMode::MaterialPreview,
-                            ShadingMode::MaterialPreview,
-                        ))
-                        .child(light_menu_item(
-                            w3,
-                            "shade-flat",
-                            "平光 / 无光照",
-                            shading_mode == ShadingMode::Flat,
-                            ShadingMode::Flat,
-                        )),
-                ),
+    let popup = base::Popup::new("shading-mode-popup", trigger)
+        .anchor(Anchor::TopLeft)
+        .offset(px(4.))
+        .on_position({
+            let menu_rect = menu_rect.clone();
+            move |position, _trigger| {
+                let bounds = position.bounds;
+                if let Ok(mut guard) = menu_rect.lock() {
+                    *guard = Some((
+                        bounds.origin.x.into(),
+                        bounds.origin.y.into(),
+                        bounds.size.width.into(),
+                        bounds.size.height.into(),
+                    ));
+                }
+            }
+        });
+
+    if !open {
+        // Closed: no content, and the stale rect must not keep a hole open in
+        // the native viewport.
+        if let Ok(mut guard) = menu_rect.lock() {
+            *guard = None;
+        }
+        return popup.into_any_element();
+    }
+
+    let w1 = weak.clone();
+    let w2 = weak.clone();
+    let w3 = weak.clone();
+    let w4 = weak;
+    popup
+        .content(
+            div()
+                .occlude()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .min_w(px(LIGHT_MENU_W))
+                .p(px(4.))
+                .rounded(px(8.))
+                .bg(palette::card())
+                .border_1()
+                .border_color(palette::border())
+                .shadow(vec![BoxShadow::new(px(0.), px(8.), palette::shadow()).blur_radius(px(24.))])
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(light_menu_item(
+                    w1,
+                    "shade-standard",
+                    "标准光照",
+                    shading_mode == ShadingMode::Standard,
+                    ShadingMode::Standard,
+                ))
+                .child(light_menu_item(
+                    w2,
+                    "shade-material-preview",
+                    "材质预览",
+                    shading_mode == ShadingMode::MaterialPreview,
+                    ShadingMode::MaterialPreview,
+                ))
+                .child(light_menu_item(
+                    w3,
+                    "shade-flat",
+                    "平光 / 无光照",
+                    shading_mode == ShadingMode::Flat,
+                    ShadingMode::Flat,
+                ))
+                .child(light_menu_item(
+                    w4,
+                    "shade-solid",
+                    "实体",
+                    shading_mode == ShadingMode::Solid,
+                    ShadingMode::Solid,
+                )),
         )
         .into_any_element()
-    }).unwrap_or_else(|| div().into_any_element());
-
-    (trigger, menu)
 }
 
 /// One shading-mode row in the light dropdown.
@@ -460,120 +455,9 @@ fn fixed_toggle(cx: &mut Context<StudioPrototype>, fixed_views: bool) -> AnyElem
         .into_any_element()
 }
 
-fn scene_chevron(open: bool) -> AnyElement {
-    Icon::new(if open {
-        gpui_kit::assets::IconName::ChevronDown
-    } else {
-        gpui_kit::assets::IconName::ChevronRight
-    })
-    .with_size(px(10.))
-    .text_color(palette::muted())
-    .into_any_element()
-}
-
-fn scene_chevron_blank() -> AnyElement {
-    div().w(px(10.)).h(px(10.)).flex_shrink_0().into_any_element()
-}
-
-fn scene_row() -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(24.))
-        .flex_shrink_0()
-        .px(px(6.))
-        .rounded(px(5.))
-        .text_size(px(12.))
-        .line_height(relative(1.5))
-        .hover(|style| style.bg(palette::hover()))
-}
-
-fn scene_glyph(icon: gpui_kit::assets::IconName) -> AnyElement {
-    Icon::new(icon)
-        .with_size(px(12.))
-        .text_color(palette::muted())
-        .into_any_element()
-}
-
-/// Both trees use the GLB node names consumed by the renderer.
-pub(crate) fn scene_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototype>) -> AnyElement {
-    use gpui_kit::component::scroll::ScrollableElement;
-    let objects = this.scene_objects();
-    let hidden = this.hidden_parts.lock().map(|s| s.clone()).unwrap_or_default();
-    let owner = this.shapes_owner();
-    let count = this.morph_names.lock().map(|s| s.len()).unwrap_or(0);
-    let root = scene_row()
-        .child(scene_chevron(true))
-        .child(scene_glyph(gpui_kit::assets::IconName::File))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette::fg())
-                .child(this.model_name.clone()),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(10.))
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_color(palette::muted())
-                .child(objects.len().to_string()),
-        )
-        .into_any_element();
-
-    div()
-        .size_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .p_3()
-        .bg(palette::panel())
-        .child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(palette::fg())
-                .child("场景"),
-        )
-        // Explicit entry point for the in-app GLB picker. The topbar chip
-        // opens the same panel; this one is plain GPUI, so it always works
-        // even while the native viewport owns the pointer.
-        .child(
-            Button::new("open-other-model")
-                .small()
-                .label("打开其它 GLB…")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_model_picker(window, cx);
-                })),
-        )
-        .child(div().text_size(px(11.)).text_color(palette::muted()).child("右键眼睛独显，再次右键恢复"))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .min_h_0().overflow_y_scrollbar()
-                .child(root)
-                .children(objects.into_iter().map(|(id,name)| {
-                    let off = hidden.contains(&name);
-                    scene_row().child(scene_chevron_blank())
-                        .child(scene_glyph(gpui_kit::assets::IconName::Component))
-                        .child(div().flex_1().min_w_0().truncate()
-                            .text_color(if off { palette::muted() } else { palette::fg() }).child(name.clone()))
-                        .children((owner == Some(id)).then(|| div().text_size(px(10.)).child(format!("{count} 形"))))
-                        .child(crate::ui::widgets::object_eye("scene", &name, off, cx))
-                })),
-        ).into_any_element()
-}
-
-/// Pose-mode left panel: view preset, skeleton-overlay toggle, controller
+/// Pose drawer content: view preset, skeleton-overlay toggle, controller
 /// list (click selects, value column mirrors the pose state) and the probe
-/// buttons kept from the previous panel.
+/// buttons kept from the previous panel. Hosted by `ui::pose_window`.
 pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototype>) -> AnyElement {
     use crate::pose::{ControllerSide, controllers_in_group};
 
@@ -759,13 +643,12 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
     };
 
     div()
-        .size_full()
+        .w_full()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(6.))
         .p(px(10.))
-        .bg(palette::panel())
         .child(section_heading("视图"))
         .child(
             div()
@@ -922,6 +805,7 @@ pub(crate) fn viewport_panel(
                 // cursor-following name chip.
                 .children(crate::ui::gizmo::view_gizmo_overlay(app))
                 .children(super::annotation_window::drawer(app, cx))
+                .children(super::pose_window::drawer(app, cx))
                 // The model picker is drawn inside the viewport, so the
                 // native child window releases the same rectangle.
                 .children(super::model_picker::picker(app, cx))
@@ -950,14 +834,21 @@ pub(crate) fn status_bar(app: &StudioPrototype, render_status: String, status: S
         .child(div().flex_1().min_w_0().truncate().child(status))
         // The open/load round reports here: the file name while the render
         // thread works, then the result of the load.
-        .children((!app.model_note.is_empty()).then(|| {
+        .children(app.stream_note().or_else(|| (!app.model_note.is_empty()).then(||app.model_note.clone())).map(|note| {
             div()
                 .flex_shrink_0()
                 .text_color(palette::accent())
-                .child(app.model_note.clone())
+                .child(note)
         }))
         .children(label.map(|text| {
             div().flex_shrink_0().text_color(palette::fg()).child(text)
+        }))
+        // Auto-detection progress sits at the right end of the status bar.
+        .children(app.auto_detect_progress.as_ref().map(|text| {
+            div()
+                .flex_shrink_0()
+                .text_color(palette::accent())
+                .child(text.clone())
         }))
         .into_any_element()
 }

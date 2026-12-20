@@ -30,6 +30,21 @@ pub struct StudioSculpt {
     rebuild: bool,
 }
 impl StudioSculpt {
+    // Sculpt uploads whole vertices. Preserve a newly recalculated binding
+    // when editing resumes after a body annotation change.
+    pub(super) fn refresh_binding(&mut self, vertices: &[Vertex]) {
+        let refresh = |start: usize, rest: &mut [Vertex]| {
+            for (v, source) in rest.iter_mut().zip(&vertices[start..]) {
+                v.joints = source.joints;
+                v.weights = source.weights;
+            }
+        };
+        refresh(self.base, &mut self.rest);
+        for part in &mut self.lashes {
+            refresh(part.start, &mut part.rest);
+        }
+    }
+
     pub fn load(l: &LoadedCharacter, path: &Path) -> Result<Option<Self>> {
         let Some((base, map)) = crate::loader::head_shell_morph_map(l) else {
             return Ok(None);

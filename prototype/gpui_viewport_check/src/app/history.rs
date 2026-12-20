@@ -1,12 +1,14 @@
 //! Local edit histories. Disk writes and camera navigation are not edits.
-use super::StudioPrototype;
+use super::{StudioPrototype, hand_editor::Notes};
+use crate::annotation::AnnotationPoint;
+use crate::faceit_landmarks::FaceItLandmarks;
 use crate::{
     pose::{ControllerValues, PoseState},
     render::backend::sculpt::BlinkSnapshot,
 };
-use glam::Vec3;
 use gpui_kit::{Context, Window};
-use std::collections::VecDeque;
+use model_core::face::parts::PartKind;
+use std::collections::{HashMap, VecDeque};
 
 struct Timeline<T> {
     states: VecDeque<T>,
@@ -56,10 +58,30 @@ struct Scene {
     weights: Vec<f32>,
 }
 
+// Only editable data belongs here. Visibility, selection and diagnosis are view state.
+#[derive(Default, PartialEq)]
+#[cfg_attr(test, derive(Clone))]
+struct Annotations {
+    points: Vec<AnnotationPoint>,
+    body_detected: bool,
+    face_draft: Option<FaceItLandmarks>,
+    hand_notes: Notes,
+    detection_labels: [String; 4],
+    part_pending: HashMap<(String, usize), PartKind>,
+}
+
+// A protected partial hand can skip the automatic merge, leaving its progress label behind.
+fn stable_labels(labels: &[String; 4]) -> [&str; 4] {
+    labels.each_ref().map(|s| match s.as_str() {
+        "识别中…" => "",
+        label => label,
+    })
+}
+
 #[derive(Default)]
 pub(super) struct EditHistory {
     scene: Timeline<Scene>,
-    annotations: Timeline<Vec<(Vec3, bool)>>,
+    annotations: Timeline<Annotations>,
     blink: Timeline<BlinkSnapshot>,
     update_sliders: bool,
 }
@@ -72,22 +94,66 @@ impl EditHistory {
 
 impl StudioPrototype {
     pub(super) fn record_annotations(&mut self) {
-        if self.annotation_drag.is_some() {
+        // poll_auto_detect temporarily takes the receiver while merging previews.
+        if self.annotation_drag.is_some()
+            || self.annotation_busy()
+            || self.auto_detect_progress.is_some()
+        {
             return;
         }
-        if let Ok(state) = self.annotation_overlay.lock()
-            && state.loaded
-        {
-            let points = state.points.iter().map(|p| (p.position, p.edited));
-            if self
-                .history
-                .annotations
-                .current()
-                .is_none_or(|prev| points.clone().ne(prev.iter().copied()))
-            {
-                self.history.annotations.record(points.collect());
-            }
+        let Ok(state) = self.annotation_overlay.lock() else {
+            return;
+        };
+        if !state.loaded {
+            return;
         }
+        let labels = stable_labels(&self.detection_labels);
+        let history = &mut self.history.annotations;
+        // The render loop calls this too: compare by reference before allocating.
+        if let Some(prev) = history.current()
+            && prev.body_detected == self.body_detected
+            && prev.detection_labels == labels
+            && prev.hand_notes == self.hand_notes
+            && prev.part_pending == self.part_pending
+            && prev.points == state.points
+            && prev.face_draft == self.face_draft
+        {
+            return;
+        }
+        history.record(Annotations {
+            points: state.points.clone(),
+            body_detected: self.body_detected,
+            face_draft: self.face_draft.clone(),
+            hand_notes: self.hand_notes.clone(),
+            detection_labels: labels.map(str::to_owned),
+            part_pending: self.part_pending.clone(),
+        });
+    }
+
+    fn step_annotations(&mut self, redo: bool) {
+        self.record_annotations();
+        let Ok(mut state) = self.annotation_overlay.lock() else {
+            return;
+        };
+        if !state.loaded {
+            return;
+        }
+        let Some(draft) = self.history.annotations.step(redo) else {
+            return;
+        };
+        state.points.clone_from(&draft.points);
+        state.selected = None;
+        state.hover = None;
+        state.touch();
+        drop(state);
+        self.body_detected = draft.body_detected;
+        self.face_draft.clone_from(&draft.face_draft);
+        self.hand_notes.clone_from(&draft.hand_notes);
+        self.detection_labels.clone_from(&draft.detection_labels);
+        self.part_pending.clone_from(&draft.part_pending);
+        self.part_menu_open = None;
+        self.refresh_diagnostics();
+        self.annotation_note = if redo { "已重做" } else { "已撤销" }.into();
     }
 
     fn record_scene(&mut self) {
@@ -151,8 +217,7 @@ impl StudioPrototype {
         if !control || alt || !key.eq_ignore_ascii_case("z") {
             return false;
         }
-        if held || self.annotation_busy() || self.bake_rx.is_some() || self.annotation_confirm_close
-        {
+        if held || self.annotation_busy() || self.bake_rx.is_some() {
             return true;
         }
         if self.sculpt_camera.is_some() {
@@ -166,20 +231,17 @@ impl StudioPrototype {
                 }
             }
         } else if self.annotation_adjust_active {
+            if self.hand_editor_active() {
+                if !shift {
+                    self.hand_editor.undo();
+                }
+                return true;
+            }
             if self.annotation_drag.is_some() {
                 self.cancel_annotation_drag();
                 return true;
             }
-            self.record_annotations();
-            if let Ok(mut state) = self.annotation_overlay.lock()
-                && let Some(points) = self.history.annotations.step(shift)
-            {
-                for (p, &values) in state.points.iter_mut().zip(points) {
-                    (p.position, p.edited) = values;
-                }
-                state.touch();
-                self.annotation_note = if shift { "已重做" } else { "已撤销" }.into();
-            }
+            self.step_annotations(shift);
         } else if self.pose_modal.is_some() {
             self.cancel_pose_modal();
         } else if self.drag_origin.is_none() {
@@ -216,6 +278,64 @@ mod tests {
         assert_eq!(h.step(false), Some(&0));
         assert_eq!(h.step(false), None);
     }
+    #[test]
+    fn partial_then_accepted_hand_are_two_steps_even_without_a_render() {
+        let mut h = Timeline::default();
+        let mut draft = Annotations::default();
+        h.record(draft.clone());
+        draft.hand_notes.sides[0].push([1., 2., 3.]);
+        draft.hand_notes.dirty = true;
+        h.record(draft.clone());
+        draft.hand_notes.sides[0].clear();
+        draft.detection_labels[2] = "待保存".into();
+        h.record(draft.clone());
+        let partial = h.step(false).unwrap();
+        assert_eq!(partial.hand_notes.sides[0], [[1., 2., 3.]]);
+        assert!(partial.hand_notes.dirty);
+        assert!(!h.step(false).unwrap().hand_notes.dirty);
+        assert_eq!(h.step(true).unwrap().hand_notes.sides[0].len(), 1);
+        assert!(h.step(true) == Some(&draft));
+    }
+
+    #[test]
+    fn metadata_and_confirmation_are_independent_edits() {
+        let face = crate::faceit_landmarks::map(&[]);
+        let mut draft = Annotations {
+            points: crate::annotation::face_annotation_points(&face),
+            ..Default::default()
+        };
+        let mut h = Timeline::default();
+        h.record(draft.clone());
+        draft.points[0].confirmed = !draft.points[0].confirmed;
+        h.record(draft.clone());
+        draft.body_detected = true;
+        h.record(draft.clone());
+        draft.face_draft = Some(face);
+        h.record(draft.clone());
+        draft
+            .part_pending
+            .insert(("mesh".into(), 0), PartKind::Body);
+        h.record(draft.clone());
+        draft.hand_notes.dirty = true;
+        h.record(draft.clone());
+        draft.detection_labels[0] = "待保存".into();
+        h.record(draft.clone());
+        assert!(h.step(false).unwrap().detection_labels[0].is_empty());
+        assert!(!h.step(false).unwrap().hand_notes.dirty);
+        assert!(h.step(false).unwrap().part_pending.is_empty());
+        assert!(h.step(false).unwrap().face_draft.is_none());
+        assert!(!h.step(false).unwrap().body_detected);
+        assert_ne!(
+            h.step(false).unwrap().points[0].confirmed,
+            draft.points[0].confirmed
+        );
+        draft.detection_labels[2] = "识别中…".into();
+        assert_eq!(
+            stable_labels(&draft.detection_labels),
+            ["待保存", "", "", ""]
+        );
+    }
+
     #[test]
     fn retains_one_hundred_steps() {
         let mut h = Timeline::default();

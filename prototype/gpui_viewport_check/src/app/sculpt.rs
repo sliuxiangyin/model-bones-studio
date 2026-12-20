@@ -1,11 +1,17 @@
 use super::*;
 impl StudioPrototype {
     pub(crate) fn begin_bake(&mut self, keep: bool) {
-        if self.bake_rx.is_some() || self.sculpt_camera.is_some() || !self.bake_confirm {
+        if self.model_open_rx.is_some() || self.bake_rx.is_some() || self.sculpt_camera.is_some() || !self.bake_confirm {
             return;
         }
         let Some(live) = self.shared_rig.get().and_then(|r| r.sculpt.clone()) else {
             self.bake_note = "未识别可生成形态键的头壳".into();
+            self.bake_confirm = false;
+            return;
+        };
+        // 生成的是视口里这个模型的形态键，不是命令行选中的默认模型。
+        let Some(model_path) = self.current_model() else {
+            self.bake_note = "无法确定当前模型".into();
             self.bake_confirm = false;
             return;
         };
@@ -14,10 +20,8 @@ impl StudioPrototype {
         self.bake_confirm = false;
         self.bake_note = "准备生成…".into();
         std::thread::spawn(move || {
-            let result = crate::runtime::model_path().and_then(|path| {
-                crate::cli::generate::run(&path, keep, Some(live), |msg| {
-                    let _ = tx.send((false, msg));
-                })
+            let result = crate::cli::generate::run(&model_path, keep, Some(live), |msg| {
+                let _ = tx.send((false, msg));
             });
             let msg = match result {
                 Ok(msg) => msg,
@@ -47,7 +51,7 @@ impl StudioPrototype {
         }
     }
     pub(crate) fn start_sculpt(&mut self, index: usize) {
-        if self.annotation_adjust_active || self.sculpt_camera.is_some() || self.bake_rx.is_some() || self.bake_confirm {
+        if self.annotation_session_open() || self.sculpt_camera.is_some() || self.bake_rx.is_some() || self.bake_confirm {
             return;
         }
         let Some(rig) = self.shared_rig.get() else {

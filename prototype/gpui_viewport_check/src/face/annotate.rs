@@ -159,11 +159,18 @@ fn sha_center(min: Vec3, max: Vec3) -> Vec3 {
 /// The eyeball meshes are the near-cubic bounding boxes among the "眼" parts:
 /// a sphere is the only facial part that is that compact. The name is only a
 /// prior; the shape test is the judgement.
+///
+/// Exported models often ship both eyes as one mesh ("HG_Eyes"), whose box is
+/// a flat slab rather than a cube -- the shape test rejects it and the caller
+/// falls back to the landmark ring. That is the right outcome: a slab box
+/// centred between the eyes is not an eyeball pivot.
 fn eyeball_pivots(frame: &FaceFrame) -> (Option<Vec3>, Option<Vec3>) {
     let mut left = None;
     let mut right = None;
     for (node, _, _, min, max) in &frame.part_bounds {
-        if !node.contains("眼") {
+        let is_eye = crate::face_shot::node_matches(node, "眼")
+            || crate::face_shot::node_matches(node, "eye");
+        if !is_eye {
             continue;
         }
         let extent = *max - *min;
@@ -182,6 +189,135 @@ fn eyeball_pivots(frame: &FaceFrame) -> (Option<Vec3>, Option<Vec3>) {
     (left, right)
 }
 
+/// SHA (Z-up) -> GLB scene space (Y-up).
+///
+/// `glb_point_to_sha` is `(x, -z, y)`, so the inverse is `(x, z, -y)`.
+fn sha_to_glb(point: Vec3) -> Vec3 {
+    Vec3::new(point.x, point.z, -point.y)
+}
+
+/// Frame the head instead of the whole model.
+///
+/// A face snapshot has to be face-sized. The SHA asset set ships the head as
+/// its own shell, so framing by part bounds is enough there. An exported
+/// model often merges head and body into one mesh (role-1's `HG_Body`), and
+/// framing by that mesh's bounds puts the whole body in the picture: the face
+/// shrinks to a few dozen pixels and MediaPipe reports "no face".
+///
+/// So the head is located in this order:
+///   1. the `head` / `neck` landmarks of the body annotation -- these come
+///      from MediaPipe and are the most accurate;
+///   2. the face parts' bounds plus the top of the body mesh -- geometric, but
+///      self-scaling, no hard-coded body proportions;
+///   3. nothing at all -> the caller falls back to framing by part bounds.
+fn head_framing(
+    loaded: &crate::loader::LoadedCharacter,
+    sources: &std::collections::HashMap<String, String>,
+    with_hair: bool,
+) -> Option<(Vec3, f32)> {
+    // 1. Body annotation landmarks -- but only the measured ones. A head
+    //    landmark that came from the T-pose proportions is exactly what this
+    //    pipeline is meant to replace; framing the shot by it points the
+    //    camera at the wrong place and the face is never found.
+    let measured = |id: &str| {
+        sources
+            .get(id)
+            .map(|source| source != "geometry_t_pose")
+            .unwrap_or(false)
+    };
+    let head = measured("head")
+        .then(|| {
+            loaded
+                .landmarks
+                .iter()
+                .find(|item| item.id == "head")
+                .map(|item| sha_to_glb(item.position))
+        })
+        .flatten();
+    let neck = measured("neck")
+        .then(|| {
+            loaded
+                .landmarks
+                .iter()
+                .find(|item| item.id == "neck")
+                .map(|item| sha_to_glb(item.position))
+        })
+        .flatten();
+    if let (Some(head), Some(neck)) = (head, neck) {
+        let span = (head - neck).length();
+        // Head to neck is a hand's width on a human; anything outside this
+        // range means the annotation cannot be used for framing.
+        if (0.02..0.5).contains(&span) {
+            // The head landmark sits on the face's mid-line, a little below
+            // the eye line, so the centre is lifted a quarter of the span.
+            let center = head + Vec3::Y * (span * 0.25);
+            return Some((
+                center,
+                crate::face_shot::radius_for_half_height(span * 1.4),
+            ));
+        }
+    }
+
+    // 2. Face parts' bounds plus the top of the body mesh.
+    let selected = crate::face_shot::select_face_parts(&loaded.parts, with_hair);
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for part in &loaded.parts {
+        let chosen = selected
+            .iter()
+            .any(|(node, primitive)| node == &part.node && *primitive == part.primitive);
+        if !chosen || part.is_body {
+            continue;
+        }
+        min = min.min(part.min);
+        max = max.max(part.max);
+    }
+    if min.is_finite() && max.is_finite() {
+        let face_center = (min + max) * 0.5;
+        let skull_top = loaded
+            .parts
+            .iter()
+            .filter(|part| part.is_body)
+            .map(|part| part.max.y)
+            .fold(f32::NEG_INFINITY, f32::max);
+        if skull_top.is_finite() {
+            // The face mesh carries no forehead or chin, so the span up to
+            // the crown decides how much room the frame needs.
+            let span = (skull_top - face_center.y).max(0.02);
+            return Some((
+                face_center,
+                crate::face_shot::radius_for_half_height(span * 1.35),
+            ));
+        }
+    }
+
+    // 3. Last resort: the model has no separate face parts at all. Frame the
+    //    top of the body mesh -- a head and neck take about an eighth of a
+    //    standing body. This only decides where the camera looks; no
+    //    skeleton coordinate is taken from it.
+    let body_bounds = loaded
+        .parts
+        .iter()
+        .filter(|part| part.is_body)
+        .fold(None, |acc: Option<(Vec3, Vec3)>, part| {
+            Some(match acc {
+                None => (part.min, part.max),
+                Some((min, max)) => (min.min(part.min), max.max(part.max)),
+            })
+        });
+    let Some((min, max)) = body_bounds else {
+        return None;
+    };
+    let height = (max.y - min.y).max(1e-3);
+    let half_height = height * 0.065;
+    let center = Vec3::new(
+        (min.x + max.x) * 0.5,
+        max.y - half_height,
+        (min.z + max.z) * 0.5,
+    );
+    Some((center, crate::face_shot::radius_for_half_height(half_height)))
+}
+
 /// Annotate one character: render the face, run the landmark model, and
 /// project the result back into the character's own space.
 pub fn annotate_face(character: &Path, model: &Path) -> Result<FaceAnchors> {
@@ -195,6 +331,12 @@ pub fn annotate_face(character: &Path, model: &Path) -> Result<FaceAnchors> {
 /// landmarks (MediaPipe 9/10/151) back-project onto hair instead of skin.
 /// Callers that need skin depth (the FaceIt landmark map) pass `false`.
 pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) -> Result<FaceAnchors> {
+    // Frame the head when the model gives us a way to find it; otherwise
+    // fall back to the part bounds.
+    let sources = crate::loader::body_landmark_sources(character);
+    let framing = crate::loader::load_glb(character)
+        .ok()
+        .and_then(|loaded| head_framing(&loaded, &sources, with_hair));
     let options = FaceShotOptions {
         width: 1024,
         height: 1024,
@@ -203,6 +345,8 @@ pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) 
         // 1.15 只按包围盒算，透视会把突前的下巴放大，实测下巴被切出画面，
         // MediaPipe 的下颌点（148/152/175/176/377/400）全落在画面外或背景上。
         margin: 1.45,
+        frame_center: framing.map(|(center, _)| center),
+        frame_radius: framing.map(|(_, radius)| radius),
         ..FaceShotOptions::default()
     };
     let frame = render_face_frame(character, &options, None)?;
@@ -223,18 +367,32 @@ pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) 
     };
 
     let (pivot_left, pivot_right) = eyeball_pivots(&frame);
+    let ring_left = group(&frame, landmarks, &MP_RING_LEFT_EYE);
+    let ring_right = group(&frame, landmarks, &MP_RING_RIGHT_EYE);
+    let iris_left = centroid(&frame, landmarks, &MP_IRIS_LEFT_EYE);
+    let iris_right = centroid(&frame, landmarks, &MP_IRIS_RIGHT_EYE);
+    // Eyeball pivot, best source first: the drawn eyeball mesh (geometry),
+    // then the eyelid ring's centre (a mesh that carries both eyes in one
+    // part has no usable box), then the iris point.
+    let pivot_of = |geometry: Option<Vec3>, ring: &[Vec3], iris: Option<Vec3>| {
+        geometry
+            .or_else(|| {
+                (!ring.is_empty()).then(|| ring.iter().fold(Vec3::ZERO, |sum, p| sum + *p) / ring.len() as f32)
+            })
+            .or(iris)
+    };
     Ok(FaceAnchors {
         left: FaceSide {
-            eye_pivot: pivot_left,
-            eye_ring: group(&frame, landmarks, &MP_RING_LEFT_EYE),
+            eye_pivot: pivot_of(pivot_left, &ring_left, iris_left),
+            eye_ring: ring_left,
             brow: group(&frame, landmarks, &MP_BROW_LEFT_EYE),
-            iris_model: centroid(&frame, landmarks, &MP_IRIS_LEFT_EYE),
+            iris_model: iris_left,
         },
         right: FaceSide {
-            eye_pivot: pivot_right,
-            eye_ring: group(&frame, landmarks, &MP_RING_RIGHT_EYE),
+            eye_pivot: pivot_of(pivot_right, &ring_right, iris_right),
+            eye_ring: ring_right,
             brow: group(&frame, landmarks, &MP_BROW_RIGHT_EYE),
-            iris_model: centroid(&frame, landmarks, &MP_IRIS_RIGHT_EYE),
+            iris_model: iris_right,
         },
         lips: group(&frame, landmarks, &MP_LIPS),
         nose: landmarks.get(MP_NOSE_TIP).and_then(|lm| backproject(&frame, lm)),

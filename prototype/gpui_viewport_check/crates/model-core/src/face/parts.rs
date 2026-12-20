@@ -12,17 +12,24 @@
 //! 部件自身不会变形、且与父级之间是硬边——所以真正需要柔性的眼睑要走
 //! SHA 1.1 的上睑骨 + 权重带，不属于这一层。
 
+mod bindings;
+pub(crate) use bindings::{apply_body_selection, bind_shared_eyes, refine_bindings};
+use bindings::resolve_teeth;
+
 use glam::Vec3;
 
 use crate::loader::BODY_NODE_NAME;
 use crate::skeleton::DraftSkeleton;
 
 /// 部件类别。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PartKind {
     /// 主体壳体，交给通用求解器做柔性蒙皮。
     Body,
     Eyeball,
+    /// 人工单侧分配；合网格也只使用该侧分区。
+    EyeLeft,
+    EyeRight,
     TeethUpper,
     TeethLower,
     Tongue,
@@ -42,6 +49,8 @@ impl PartKind {
         match self {
             PartKind::Body => "body",
             PartKind::Eyeball => "eyeball",
+            PartKind::EyeLeft => "eye-left",
+            PartKind::EyeRight => "eye-right",
             PartKind::TeethUpper => "teeth-upper",
             PartKind::TeethLower => "teeth-lower",
             PartKind::Tongue => "tongue",
@@ -53,6 +62,27 @@ impl PartKind {
             PartKind::Teeth => "teeth",
             PartKind::Unknown => "unknown",
         }
+    }
+
+    /// `label()` 的逆映射；未知标签返回 `None`（sidecar 里的类别写错了）。
+    pub fn from_label(label: &str) -> Option<Self> {
+        Some(match label {
+            "body" => PartKind::Body,
+            "eyeball" => PartKind::Eyeball,
+            "eye-left" => PartKind::EyeLeft,
+            "eye-right" => PartKind::EyeRight,
+            "teeth-upper" => PartKind::TeethUpper,
+            "teeth-lower" => PartKind::TeethLower,
+            "tongue" => PartKind::Tongue,
+            "brow" => PartKind::Brow,
+            "lash" => PartKind::Lash,
+            "hair" => PartKind::Hair,
+            "cloth" => PartKind::Cloth,
+            "shoe" => PartKind::Shoe,
+            "teeth" => PartKind::Teeth,
+            "unknown" => PartKind::Unknown,
+            _ => return None,
+        })
     }
 }
 
@@ -103,9 +133,27 @@ pub struct PartClassification {
     /// 置信度不足时为 false，必须让用户确认类别后才能进入最终绑定。
     pub confirmed: bool,
     pub note: String,
+    /// 人工确认过。写进 `<stem>.part-classification.json`，重开时覆盖自动分类；
+    /// 自动分类永远不会把它置真。
+    pub manual: bool,
+}
+
+/// 规范化节点名：只保留 ASCII 字母数字并转小写。
+///
+/// "HG_TeethUpper" 与 "teeth upper" 归一到同一个形状，中文名会被整个滤掉
+/// （所以这个结果只用于英文关键词）。
+fn flatten_name(node: &str) -> String {
+    node.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 /// 名称先验。名称本身不能作为判据，只用来提高或降低置信度。
+///
+/// SHA 资产集用中文命名（"上牙齿"、"舌"），导出的模型通常用英文
+/// （"HG_Eyes"、"HG_TeethUpper"）。两种拼写都要认：英文命名的导出模型若一律
+/// 判成"未知"，面部骨网就拿不到牙齿与眼球的定位器，重锚定时会缺变形骨。
 pub fn name_prior(node: &str) -> Option<PartKind> {
     if node == BODY_NODE_NAME {
         return Some(PartKind::Body);
@@ -140,6 +188,39 @@ pub fn name_prior(node: &str) -> Option<PartKind> {
     if node.contains("鞋") {
         return Some(PartKind::Shoe);
     }
+    // 英文命名：顺序要紧，"eyebrow" 含 "eye"、"teethupper" 含 "teeth"，
+    // 所以更具体的先判。
+    let flat = flatten_name(node);
+    if flat.contains("brow") {
+        return Some(PartKind::Brow);
+    }
+    if flat.contains("lash") {
+        return Some(PartKind::Lash);
+    }
+    if flat.contains("eyeball") || flat.contains("eye") {
+        return Some(PartKind::Eyeball);
+    }
+    if flat.contains("teethupper") || flat.contains("upperteeth") {
+        return Some(PartKind::TeethUpper);
+    }
+    if flat.contains("teethlower") || flat.contains("lowerteeth") {
+        return Some(PartKind::TeethLower);
+    }
+    if flat.contains("teeth") || flat.contains("tooth") {
+        return Some(PartKind::Teeth);
+    }
+    if flat.contains("tongue") {
+        return Some(PartKind::Tongue);
+    }
+    if flat.contains("hair") {
+        return Some(PartKind::Hair);
+    }
+    if flat.contains("cloth") {
+        return Some(PartKind::Cloth);
+    }
+    if flat.contains("shoe") {
+        return Some(PartKind::Shoe);
+    }
     None
 }
 
@@ -150,6 +231,8 @@ pub fn name_prior(node: &str) -> Option<PartKind> {
 pub fn target_bone(kind: PartKind, side: bool, skeleton: &DraftSkeleton) -> Option<String> {
     let name = match kind {
         PartKind::Body => return None,
+        PartKind::EyeLeft => "eye_l",
+        PartKind::EyeRight => "eye_r",
         PartKind::Eyeball => {
             if side {
                 "eye_l"
@@ -220,30 +303,6 @@ fn geometry_kind(part: &PartGeometry, head: &PartGeometry) -> Option<PartKind> {
     None
 }
 
-/// 把几何给出的「牙」按高度解析成上牙 / 下牙。
-fn resolve_teeth(kinds: &mut [Option<PartKind>], parts: &[PartGeometry]) {
-    let mut highest: Option<usize> = None;
-    for (index, kind) in kinds.iter().enumerate() {
-        if *kind != Some(PartKind::Teeth) {
-            continue;
-        }
-        match highest {
-            Some(current) if parts[current].center().z >= parts[index].center().z => {}
-            _ => highest = Some(index),
-        }
-    }
-    let Some(highest) = highest else { return };
-    for (index, kind) in kinds.iter_mut().enumerate() {
-        if *kind == Some(PartKind::Teeth) {
-            *kind = Some(if index == highest {
-                PartKind::TeethUpper
-            } else {
-                PartKind::TeethLower
-            });
-        }
-    }
-}
-
 /// 判定每个部件的类别（**不需要骨架**）。
 ///
 /// 拆成两步是为了解掉循环依赖：面部骨（`brow_l/r`）的位置要靠部件几何
@@ -271,6 +330,7 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
                 confidence: 0.20,
                 confirmed: false,
                 note: "未找到主体壳体，无法建立头高尺度，保持既有绑定".to_string(),
+                manual: false,
             })
             .collect();
     };
@@ -298,7 +358,13 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
                 true,
                 "主体壳体，交给通用求解器".to_string(),
             ),
-            (Some(prior), Some(geo)) if prior == geo => (
+            (Some(PartKind::Teeth), Some(geo @ (PartKind::TeethUpper | PartKind::TeethLower))) => (
+                geo,
+                0.9,
+                true,
+                "牙齿按两排高度分侧".to_string(),
+            ),
+            (Some(prior), Some(geo)) if prior == geo && geo != PartKind::Teeth => (
                 prior,
                 0.95,
                 true,
@@ -350,6 +416,7 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
             confidence,
             confirmed,
             note,
+            manual: false,
         });
     }
     out
@@ -361,7 +428,14 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
 /// 退而求其次挂 `head`。
 pub fn assign_bones(classifications: &mut [PartClassification], parts: &[PartGeometry], skeleton: &DraftSkeleton) {
     for (entry, part) in classifications.iter_mut().zip(parts.iter()) {
-        let side = part.center().x > 0.0;
+        let center = part.center();
+        // 一个部件横跨两只眼时（导出模型常见的 "HG_Eyes"），把它刚性挂到
+        // 任何一只眼都会让另一只跟着转；这种部件保持既有绑定。
+        if entry.kind.is_eye() && part.shared_eyes() {
+            entry.bone = None;
+            continue;
+        }
+        let side = center.x > 0.0;
         entry.bone = target_bone(entry.kind, side, skeleton);
     }
 }
@@ -486,38 +560,4 @@ pub fn format_pending(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn part(node: &str, confirmed: bool) -> PartClassification {
-        PartClassification {
-            node: node.to_string(),
-            primitive: 0,
-            kind: PartKind::Cloth,
-            bone: None,
-            confidence: 0.6,
-            confirmed,
-            note: String::new(),
-        }
-    }
-
-    #[test]
-    fn pending_parts_split_by_acceptance() {
-        let parts = vec![
-            part("衣服-主", false),
-            part("新出现的部件", false),
-            part("左-眼球", true),
-        ];
-        let report = check_pending(&parts);
-        assert_eq!(report.accepted, vec!["衣服-主#0".to_string()]);
-        assert_eq!(report.blocking, vec!["新出现的部件#0".to_string()]);
-        assert!(!report.passed());
-    }
-
-    #[test]
-    fn fully_confirmed_classification_passes() {
-        let report = check_pending(&[part("左-眼球", true)]);
-        assert!(report.passed());
-        assert_eq!(report.total(), 0);
-    }
-}
+mod tests;

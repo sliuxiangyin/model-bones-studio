@@ -27,12 +27,38 @@ use crate::render::camera::CameraState;
 /// Keywords that mark a node as a facial part.
 ///
 /// The SHA asset set names its facial parts in Chinese ("左眼", "上牙齿",
-/// "舌头", ...); matching on the keyword keeps the selection working when a
-/// new asset renames a node, without hard-coding a frozen name list.
-const FACE_KEYWORDS: [&str; 9] = ["眼", "眉", "睫", "牙", "舌", "嘴", "唇", "鼻", "耳"];
+/// "舌头", ...); exported models usually use English ("HG_Eyes",
+/// "HG_TeethUpper"). Both spellings are accepted, so a renamed node does not
+/// silently lose its face parts -- an exported body with no matching face
+/// node would otherwise render a head with no eyes and no teeth.
+pub(crate) const FACE_KEYWORDS: [&str; 19] = [
+    "眼", "眉", "睫", "牙", "舌", "嘴", "唇", "鼻", "耳",
+    "eye", "brow", "lash", "tooth", "teeth", "tongue", "mouth", "lip", "nose", "ear",
+];
 
-/// Keyword that marks the hair meshes.
-const HAIR_KEYWORD: &str = "发";
+/// Keywords that mark the hair meshes.
+pub(crate) const HAIR_KEYWORDS: [&str; 2] = ["发", "hair"];
+
+/// Match a node name against one keyword. ASCII keywords fold case; Chinese
+/// needs no folding.
+pub(crate) fn node_matches(node: &str, keyword: &str) -> bool {
+    if keyword.is_ascii() {
+        node.to_ascii_lowercase().contains(keyword)
+    } else {
+        node.contains(keyword)
+    }
+}
+
+/// Convert a wanted vertical half-height (metres) into the `frame_radius`
+/// the renderer expects.
+///
+/// The renderer puts the camera at `radius * 3.2` and uses a 45 degree
+/// vertical field of view, so the visible half-height is
+/// `radius * 3.2 * tan(FOV / 2)`. Callers think in half-heights; this is the
+/// one place that knows the camera convention.
+pub(crate) fn radius_for_half_height(half_height: f32) -> f32 {
+    half_height / (3.2 * (FOV_Y.to_radians() * 0.5).tan())
+}
 
 /// Vertical field of view of the viewport camera, in radians.
 const FOV_Y: f32 = 45.0;
@@ -140,7 +166,7 @@ fn head_shell(parts: &[MeshPart]) -> Option<&MeshPart> {
 }
 
 /// Default selection: head shell plus every facial part, hair excluded.
-fn select_face_parts(parts: &[MeshPart], with_hair: bool) -> Vec<(String, usize)> {
+pub(crate) fn select_face_parts(parts: &[MeshPart], with_hair: bool) -> Vec<(String, usize)> {
     let mut selected: Vec<(String, usize)> = Vec::new();
     if let Some(shell) = head_shell(parts) {
         selected.push((shell.node.clone(), shell.primitive));
@@ -149,8 +175,13 @@ fn select_face_parts(parts: &[MeshPart], with_hair: bool) -> Vec<(String, usize)
         if part.is_body {
             continue;
         }
-        let is_face = FACE_KEYWORDS.iter().any(|keyword| part.node.contains(keyword));
-        let is_hair = with_hair && part.node.contains(HAIR_KEYWORD);
+        let is_face = FACE_KEYWORDS
+            .iter()
+            .any(|keyword| node_matches(&part.node, keyword));
+        let is_hair = with_hair
+            && HAIR_KEYWORDS
+                .iter()
+                .any(|keyword| node_matches(&part.node, keyword));
         if is_face || is_hair {
             selected.push((part.node.clone(), part.primitive));
         }
@@ -192,13 +223,25 @@ pub fn render_face_frame(
     options: &FaceShotOptions,
     pose: Option<&PoseState>,
 ) -> Result<FaceFrame> {
-    let mut renderer = pollster::block_on(GpuRenderer::new_with_size(
-        model_path,
-        options.width,
-        options.height,
-    ))
-    .context("failed to create the WGPU renderer for the face snapshot")?;
+    let mut renderer = make_renderer(model_path, options.width, options.height)?;
+    render_face_frame_with(&mut renderer, model_path, options, pose)
+}
 
+/// 建一个离屏出图用的渲染器。
+///
+/// 多个视角共用同一个渲染器：贴图解码与管线创建只付一次，切换视角只重画。
+pub fn make_renderer(model_path: &Path, width: u32, height: u32) -> Result<GpuRenderer> {
+    pollster::block_on(GpuRenderer::new_with_size(model_path, width, height))
+        .context("failed to create the WGPU renderer for the face snapshot")
+}
+
+/// 用已有渲染器渲染一帧，逻辑与 `render_face_frame` 相同。
+pub fn render_face_frame_with(
+    renderer: &mut GpuRenderer,
+    model_path: &Path,
+    options: &FaceShotOptions,
+    pose: Option<&PoseState>,
+) -> Result<FaceFrame> {
     if options.verbose {
         println!("parts in {}:", model_path.display());
         for part in renderer.parts() {
@@ -260,6 +303,7 @@ pub fn render_face_frame(
     };
 
     let camera = CameraState {
+        orthographic: false,
         yaw: options.yaw,
         pitch: options.pitch,
         zoom: 1.0,
@@ -350,6 +394,7 @@ pub fn run_with_morph(
     let radius = distance / 3.2;
 
     let camera = CameraState {
+        orthographic: false,
         yaw: options.yaw,
         pitch: options.pitch,
         zoom: 1.0,

@@ -45,6 +45,7 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
     let mut gpu = pollster::block_on(GpuRenderer::new_with_size(&model, 768, 768))?;
     println!("{} / {}", gpu.adapter_name, dir.display());
     let camera = CameraState {
+        orthographic: false,
         yaw: 0.,
         pitch: 0.12,
         zoom: 1.12,
@@ -77,6 +78,14 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
     gpu.set_annotation_overlay(state.clone());
     let marked = frame(&mut gpu, "adjust")?;
     assert!(marked != original);
+    // Locator flash: a white ring around one marker, gone again once it ends.
+    state.flash = Some(crate::render::AnnotationFlash::new("body:pelvis", 1.0));
+    gpu.set_annotation_overlay(state.clone());
+    let flashed = frame(&mut gpu, "flash")?;
+    assert!(flashed != marked);
+    state.flash = None;
+    gpu.set_annotation_overlay(state.clone());
+    assert!(frame(&mut gpu, "flash-ended")? == marked);
     let mut no_fingers = state.clone();
     no_fingers.points.retain(|p| !is_finger_marker(&p.name));
     assert_eq!(no_fingers.points.len(), 98);
@@ -90,12 +99,19 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
     let finger = state.find_mut("body:index_2_r").unwrap();
     finger.position.z += 0.002;
     finger.edited = true;
+    finger.confirmed = true;
     let moved_joint = finger.position;
+    // A confirmed but unedited root must survive the automatic hand refit.
+    let root = state.find_mut("body:pinky_1_r").unwrap();
+    root.confirmed = true;
+    root.edited = false;
+    let root_position = root.position;
     gpu.set_annotation_overlay(state.clone());
     assert!(frame(&mut gpu, "finger-only")? != marked);
     let face = state.find_mut("face:29").unwrap();
     face.position.z += 0.001;
     face.edited = true;
+    face.confirmed = true;
     gpu.set_annotation_overlay(state.clone());
     assert!(frame(&mut gpu, "moved")? != marked);
     gpu.set_annotation_overlay(Default::default());
@@ -114,6 +130,7 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
                 &signature,
                 true,
                 true,
+                Default::default(),
                 None,
                 &tx,
                 |msg| println!("{msg}"),
@@ -132,6 +149,24 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
         Ok(())
     })?;
     let reloaded = loader::load_glb(&model)?;
+    assert!(
+        reloaded.landmarks.iter().any(|p| p.id == "pinky_1_r"
+            && p.confirmed
+            && !p.edited
+            && p.position == root_position)
+    );
+    assert!(
+        reloaded
+            .landmarks
+            .iter()
+            .any(|p| p.id == "index_2_r" && p.edited && p.confirmed)
+    );
+    assert!(
+        crate::faceit_landmarks::load_document(&model)?
+            .unwrap()
+            .landmarks[29]
+            .confirmed
+    );
     assert_eq!(
         reloaded.hands.unwrap().right.unwrap().points[6],
         moved_joint
@@ -148,5 +183,164 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
             .landmarks[29]
             .edited
     );
+    Ok(())
+}
+
+/// Work on a fresh copy: automatic recognition must not need existing hand files.
+#[test]
+#[ignore = "needs bundled GLB, GPU and MediaPipe"]
+fn first_hand_binding() -> anyhow::Result<()> {
+    use crate::config::BoneName;
+    let source = runtime::model_path()?;
+    let dir = std::env::current_dir()?.join("target").join(format!(
+        "hand-first-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir)?;
+    for name in ["nren-12_preview.glb", "role-1_export.glb"] {
+        let source = source.with_file_name(name);
+        let model = dir.join(name);
+        fs::copy(&source, &model)?;
+        let (_, anchors) =
+            crate::pose_detect::auto::run_with_hands(&model, |s| println!("{name}: {s}"))?;
+        let mut gpu = pollster::block_on(GpuRenderer::new_with_size(&model, 384, 384))?;
+        let loaded = loader::load_glb(&model)?;
+        let sig = crate::hand_bones::vertex_signature(&loaded.body_mesh.positions);
+        let mut set = crate::hand_bones::HandJointSet::default();
+        let [left, right] = crate::hand::capture::automatic(&model, [true, true], Some(anchors));
+        for (side, result) in [(true, left), (false, right)] {
+            match result {
+                Ok(points) => {
+                    let hand = crate::hand_bones::HandPoints { points };
+                    if side {
+                        set.left = Some(hand);
+                    } else {
+                        set.right = Some(hand);
+                    }
+                }
+                Err(e) => println!("{name}: left={side}, rejected: {e:#}"),
+            }
+        }
+        if name.starts_with("nren") {
+            assert_eq!(set.side_count(), 2);
+        }
+        if name.starts_with("role") {
+            assert!(set.side_count() >= 1);
+        }
+        if set.is_empty() {
+            continue;
+        }
+        crate::hand_bones::save_sidecar(&model, sig, &set, vec![])?;
+        gpu.reload_body(&model)?;
+        let loaded = loader::load_glb(&model)?;
+        let fingers = loaded
+            .skeleton
+            .bones
+            .iter()
+            .filter(|b| BoneName::parse(&b.name).is_some_and(|n| n.is_finger()))
+            .count();
+        let active: std::collections::HashSet<_> = loaded
+            .weights
+            .per_vertex
+            .iter()
+            .flatten()
+            .filter(|w| w.weight > 0.0001)
+            .map(|w| &loaded.weights.palette[w.bone as usize])
+            .filter(|b| BoneName::parse(b).is_some_and(|n| n.is_finger()))
+            .collect();
+        println!(
+            "{name}: hands={}, finger bones={fingers}, weighted={}",
+            set.side_count(),
+            active.len()
+        );
+        assert_eq!(fingers, set.side_count() * 15);
+        if name.starts_with("nren") {
+            assert_eq!(active.len(), 30);
+        }
+        let bind = crate::pose::RigBind::build(&loaded.skeleton);
+        let palette = crate::pose::palette_to_bone_indices(&bind, &loaded.weights);
+        let skin = |pose: &crate::pose::PoseState| {
+            crate::pose::cpu_skin(
+                &loaded.body_mesh,
+                &loaded.weights,
+                &crate::pose::compute_joint_matrices(&bind, pose),
+                &palette,
+            )
+        };
+        let pose = crate::pose::PoseState::rest(bind.bone_count());
+        let rest = skin(&pose);
+        for left in [true, false] {
+            if set.get(left).is_none() {
+                continue;
+            }
+            let fist = crate::pose::finger_pose(&bind, crate::pose::FingerPoseKind::Fist, left);
+            let bent = skin(&fist);
+            let moved = rest
+                .iter()
+                .zip(&bent)
+                .filter(|(a, b)| a.distance(**b) > 1e-4)
+                .count();
+            println!("{name}: left={left} fist moved {moved} vertices");
+            assert!(moved > 0 && bent.iter().all(|v| v.is_finite()));
+        }
+        let _ = gpu.render_interactive(
+            CameraState {
+                orthographic: false,
+                yaw: 0.,
+                pitch: 0.,
+                zoom: 1.,
+                pan_x: 0.,
+                pan_y: 0.,
+            },
+            &pose,
+            None,
+            None,
+            None,
+            None,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires role-1_export.glb and its body annotations"]
+fn role_teeth_are_bound_without_manual_confirmation() -> anyhow::Result<()> {
+    use model_core::face::parts::PartKind;
+    let model = runtime::resource("assets/characters/role-1_export.glb")?;
+    let loaded = loader::load_glb(&model)?;
+    for (kind, bone) in [
+        (PartKind::TeethUpper, "head"),
+        (PartKind::TeethLower, "jaw"),
+    ] {
+        let c = loaded
+            .classifications
+            .iter()
+            .find(|c| c.kind == kind)
+            .unwrap();
+        let part = loaded
+            .parts
+            .iter()
+            .find(|p| p.node == c.node && p.primitive == c.primitive)
+            .unwrap();
+        println!(
+            "{} confirmed={} manual={} note={} bounds={:?}..{:?}",
+            c.node, c.confirmed, c.manual, c.note, part.min, part.max
+        );
+        assert!(c.confirmed && !c.manual);
+        assert_eq!(c.bone.as_deref(), Some(bone));
+        let joint = loaded
+            .skeleton
+            .bones
+            .iter()
+            .position(|b| b.name == bone)
+            .unwrap() as u32;
+        assert!(
+            loaded.vertices[part.vertex_start..part.vertex_start + part.vertex_count]
+                .iter()
+                .all(|v| v.joints[0] == joint && v.weights[0] == 1.)
+        );
+    }
     Ok(())
 }

@@ -268,7 +268,7 @@ pub fn mirror_pairs() -> Vec<(usize, usize)> {
 // ---- 求值 ---------------------------------------------------------------------
 
 /// 一个地标求值后的结果。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MappedLandmark {
     pub index: u8,
     pub name: &'static str,
@@ -281,12 +281,13 @@ pub struct MappedLandmark {
     pub auto_position: Option<Vec3>,
     /// 用户手动调整并保存过该点。
     pub edited: bool,
+    pub confirmed: bool,
     /// 缺失原因（MediaPipe 该点无深度等）。
     pub note: Option<String>,
 }
 
 /// 整套地标 + 自检信息。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FaceItLandmarks {
     pub landmarks: Vec<MappedLandmark>,
     /// 运行时左右自检是否触发了整体对调。
@@ -486,6 +487,7 @@ pub fn map(mp: &[Option<Vec3>]) -> FaceItLandmarks {
             position: resolver.results[i],
             auto_position: auto[i],
             edited: false,
+            confirmed: false,
             note: resolver.notes[i].clone(),
         })
         .collect();
@@ -578,7 +580,7 @@ fn apply_lip_corner_convergence_to_landmarks(landmarks: &mut [MappedLandmark], c
         let Some(lower) = landmarks.get(LOWER_CENTER).and_then(|lm| lm.position) else { continue };
         let Some(pushed) = lip_corner_push(corner_point, lower, center_x) else { continue };
         let Some(entry) = landmarks.get_mut(side) else { continue };
-        if entry.edited {
+        if entry.edited || entry.confirmed {
             continue;
         }
         entry.position = Some(pushed);
@@ -690,6 +692,9 @@ struct SidecarFile {
     center_x: f32,
     iris_left: Option<[f32; 3]>,
     iris_right: Option<[f32; 3]>,
+    // New files already store the final surface projection, not the pre-convergence blend.
+    #[serde(default)]
+    final_positions: bool,
     landmarks: Vec<SidecarLandmark>,
 }
 
@@ -708,6 +713,8 @@ struct SidecarLandmark {
     /// 是否被手动微调并保存过。
     #[serde(default)]
     edited: bool,
+    #[serde(default)]
+    confirmed: bool,
 }
 
 /// `<glb 同目录>/<stem>_faceit_landmarks.json`。
@@ -719,6 +726,7 @@ pub fn sidecar_path(glb: &Path) -> PathBuf {
 pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
     let file = SidecarFile {
         version: SIDECAR_VERSION,
+        final_positions: true,
         source_glb: glb.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         source: "mediapipe-face-landmarker".to_string(),
         sides_flipped: set.sides_flipped,
@@ -741,6 +749,7 @@ pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
                     .filter(|p| p.is_finite())
                     .map(|p| p.to_array()),
                 edited: lm.edited,
+                confirmed: lm.confirmed,
             })
             .collect(),
     };
@@ -796,13 +805,15 @@ pub fn load_document(glb: &Path) -> Result<Option<FaceItLandmarks>> {
                 position,
                 auto_position,
                 edited: saved.is_some_and(|lm| lm.edited),
+                confirmed: saved.is_some_and(|lm| lm.confirmed),
                 note: None,
             }
         })
         .collect();
-    // 未人工改过的汇合点按唇角收口规则重算：旧 sidecar 存的是收口前的脸颊
-    // 混合点，收口规则幂等（只依赖嘴角与下唇中心），重算结果与新写入的一致。
-    apply_lip_corner_convergence_to_landmarks(&mut landmarks, file.center_x);
+    // 只迁移旧文件。校正后的口角已投影回皮肤，不能在重开时用收口公式覆盖。
+    if !file.final_positions {
+        apply_lip_corner_convergence_to_landmarks(&mut landmarks, file.center_x);
+    }
     let finite = |value: Option<[f32; 3]>| value.map(Vec3::from_array).filter(|p| p.is_finite());
     Ok(Some(FaceItLandmarks {
         landmarks,
@@ -1033,6 +1044,9 @@ mod tests {
         set.landmarks[0].position = Some(moved);
         set.landmarks[0].auto_position = Some(auto);
         set.landmarks[0].edited = true;
+        set.landmarks[0].confirmed = true;
+        let projected = Vec3::new(0.034, -0.012, 0.9);
+        set.landmarks[12].position = Some(projected);
 
         let dir = std::env::temp_dir().join(format!("model-core-faceit-annot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1040,22 +1054,26 @@ mod tests {
         let path = save(&glb, &set).expect("save sidecar");
         let loaded = load_document(&glb).expect("load document").expect("document");
         let lm = loaded.landmarks.iter().find(|lm| lm.index == 0).unwrap();
-        assert!(lm.edited);
+        assert!(lm.edited && lm.confirmed);
+        assert_eq!(loaded.landmarks[12].position, Some(projected));
         assert!((lm.position.unwrap() - moved).length() < 1e-5);
         assert!((lm.auto_position.unwrap() - auto).length() < 1e-5);
 
         // Legacy sidecar without auto_position/edited: auto falls back to position.
         let text = std::fs::read_to_string(&path).unwrap();
         let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        json.as_object_mut().unwrap().remove("final_positions");
         for landmark in json["landmarks"].as_array_mut().unwrap() {
             let object = landmark.as_object_mut().unwrap();
             object.remove("auto_position");
             object.remove("edited");
+            object.remove("confirmed");
         }
         std::fs::write(&path, serde_json::to_string(&json).unwrap()).unwrap();
         let legacy = load_document(&glb).unwrap().unwrap();
         let legacy_lm = legacy.landmarks.iter().find(|lm| lm.index == 0).unwrap();
-        assert!(!legacy_lm.edited);
+        assert!(!legacy_lm.edited && !legacy_lm.confirmed);
+        assert_ne!(legacy.landmarks[12].position, Some(projected));
         assert!((legacy_lm.position.unwrap() - moved).length() < 1e-5);
         assert!((legacy_lm.auto_position.unwrap() - moved).length() < 1e-5);
         let _ = std::fs::remove_dir_all(&dir);

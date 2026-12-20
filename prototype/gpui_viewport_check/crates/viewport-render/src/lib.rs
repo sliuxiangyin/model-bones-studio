@@ -14,14 +14,17 @@ pub mod service;
 
 pub use backend::{GpuContext, MAX_PICK_POINTS, PickAnswer, SurfaceHost};
 pub use camera::{
-    CameraState, ShadingMode, compute_view_projection, compute_view_projection_aspect,
+    CameraState, ShadingMode, compute_view, compute_view_projection, compute_view_projection_aspect,
     project_to_screen, project_to_screen_size,
 };
 pub use gizmo::{
     GIZMO_BOX_REF_PX, GIZMO_HIT_RADIUS_PX, gizmo_panel_center, gizmo_panel_rect, gizmo_panel_scale,
     view_gizmo_axes, view_gizmo_axis_hit_aspect, view_gizmo_hit, view_gizmo_hit_aspect,
 };
-pub use backend::AnnotationOverlayState;
+pub use backend::{
+    ANNOTATION_FLASH_DURATION, ANNOTATION_FLASH_PULSES, AnnotationFlash, AnnotationOverlayState,
+    annotation_flash_pulse,
+};
 pub use service::{FaceSnapMesh, FrameMessage, PickRequest, RenderCommand, SharedRig, SharedRigHandle, SurfaceBridge, spawn_renderer};
 
 // Domain aliases: moved to model-core, re-exported at this crate root so the

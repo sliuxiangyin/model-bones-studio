@@ -15,6 +15,49 @@ use model_core::annotation::{
 /// connection lines + hover/selection halos stays well below this).
 pub(crate) const ANNOTATION_INSTANCE_CAPACITY: usize = 4096;
 
+/// Total length of the click-to-locate flash.
+pub const ANNOTATION_FLASH_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
+/// How many times the locator ring breathes inside that duration.
+pub const ANNOTATION_FLASH_PULSES: u32 = 4;
+/// Outer radius of the locator ring at rest, in marker radii. It sits outside
+/// the selection halo (2.7x) so the marker and the ring stay readable together.
+const FLASH_RING_BASE: f32 = 3.4;
+/// Inner edge of the locator ring as a fraction of its outer radius.
+const FLASH_RING_INNER: f32 = 0.72;
+
+/// One marker's "locate me" flash: the key plus the current pulse.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnnotationFlash {
+    pub key: String,
+    /// Pulse in permille: 0 = ring at rest size, 1000 = twice the rest size.
+    pub pulse: u16,
+}
+
+impl AnnotationFlash {
+    pub fn new(key: impl Into<String>, pulse: f32) -> Self {
+        Self {
+            key: key.into(),
+            pulse: (pulse.clamp(0.0, 1.0) * 1000.0).round() as u16,
+        }
+    }
+
+    pub fn pulse(&self) -> f32 {
+        self.pulse as f32 / 1000.0
+    }
+}
+
+/// Pulse (0..=1) of the locator ring `elapsed` after it started; `None` once
+/// the flash is over. Every pulse starts and ends at 0 so the ring returns to
+/// its rest size between breaths.
+pub fn annotation_flash_pulse(elapsed: std::time::Duration) -> Option<f32> {
+    if elapsed >= ANNOTATION_FLASH_DURATION {
+        return None;
+    }
+    let period = ANNOTATION_FLASH_DURATION.as_secs_f32() / ANNOTATION_FLASH_PULSES as f32;
+    let phase = (elapsed.as_secs_f32() / period).fract();
+    Some(0.5 - 0.5 * (std::f32::consts::TAU * phase).cos())
+}
+
 /// Working copy of both annotation sets, shared between UI, render thread and
 /// the regeneration job.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,10 +65,18 @@ pub struct AnnotationOverlayState {
     /// True in Edit mode (and outside morph sculpting); false in Pose mode.
     pub visible: bool,
     pub show_body: bool,
+    pub show_fingers: bool,
+    pub weighted_fingers: [usize; 2],
     pub show_face: bool,
     /// Key (`body:<id>` / `face:<index>`) of the selected / hovered marker.
     pub selected: Option<String>,
+    pub warnings: Vec<(String, model_core::annotation::DiagnosticLevel)>,
     pub hover: Option<String>,
+    /// Marker currently flashing so the user can find it; `None` at rest.
+    /// Changing the pulse alone invalidates the renderer caches, so this field
+    /// must not be written together with `touch()`: a diagnosis started while
+    /// a flash is running compares revisions and would report a false change.
+    pub flash: Option<AnnotationFlash>,
     pub points: Vec<AnnotationPoint>,
     pub face_available: bool,
     pub face_status: String,
@@ -41,9 +92,13 @@ impl Default for AnnotationOverlayState {
         Self {
             visible: false,
             show_body: true,
+            show_fingers: true,
+            weighted_fingers: [0; 2],
             show_face: true,
             selected: None,
+            warnings: Vec::new(),
             hover: None,
+            flash: None,
             points: Vec::new(),
             face_available: false,
             face_status: "加载中…".to_string(),
@@ -103,6 +158,7 @@ impl AnnotationOverlayState {
             return false;
         }
         match point.set {
+            AnnotationSet::Body if model_core::annotation::is_finger_marker(&point.name) => self.show_fingers,
             AnnotationSet::Body => self.show_body && !self.replaced_hand_tip(&point.name),
             AnnotationSet::Face => self.show_face,
         }
@@ -169,6 +225,37 @@ fn push_dot(out: &mut Vec<OverlayInstance>, at: Projected, radius: f32, color: [
     });
 }
 
+/// Hollow ring: shape 2 in `meta.z`, inner edge in `meta.w`.
+fn push_ring(out: &mut Vec<OverlayInstance>, at: Projected, radius: f32, inner: f32, color: [f32; 4]) {
+    if out.len() >= ANNOTATION_INSTANCE_CAPACITY {
+        return;
+    }
+    out.push(OverlayInstance {
+        p0: at.ndc,
+        p1: at.ndc,
+        color,
+        occluded_color: dim(color),
+        meta: [at.depth, radius, 2.0, inner],
+    });
+}
+
+/// Bright white locator ring for a marker picked in the diagnosis list. It
+/// breathes between one and two times its rest size; the marker itself is
+/// drawn afterwards so it stays visible inside the ring.
+fn push_flash_ring(out: &mut Vec<OverlayInstance>, at: Projected, radius: f32, pulse: f32) {
+    let outer = radius * FLASH_RING_BASE * (1.0 + pulse);
+    let alpha = 0.35 + 0.65 * pulse;
+    push_ring(out, at, outer, FLASH_RING_INNER, [1.0, 1.0, 1.0, alpha]);
+}
+
+fn marker_radius(point: &AnnotationPoint) -> f32 {
+    match point.set {
+        AnnotationSet::Body if model_core::annotation::is_finger_marker(&point.name) => 3.8,
+        AnnotationSet::Body => 6.2,
+        AnnotationSet::Face => 4.3,
+    }
+}
+
 fn push_line(out: &mut Vec<OverlayInstance>, a: Projected, b: Projected, width: f32, color: [f32; 4]) {
     if out.len() >= ANNOTATION_INSTANCE_CAPACITY {
         return;
@@ -193,11 +280,7 @@ fn push_marker(
     let base = rgba(point.color(), 0.95);
     let halo = rgba(point.color(), 0.26);
     let white = [1.0, 1.0, 1.0, 0.92];
-    let (mut color, mut halo_color, mut radius) = (base, halo, match point.set {
-        AnnotationSet::Body if model_core::annotation::is_finger_marker(&point.name) => 3.8,
-        AnnotationSet::Body => 6.2,
-        AnnotationSet::Face => 4.3,
-    });
+    let (mut color, mut halo_color, mut radius) = (base, halo, marker_radius(point));
     if hovered && !selected {
         color = lighten(base, 0.25);
         halo_color = rgba(point.color(), 0.34);
@@ -215,18 +298,18 @@ fn push_marker(
             // markers keep a tinted core so edits are visible at a glance.
             push_dot(out, at, radius * 1.65, halo_color);
             push_dot(out, at, radius, color);
-            let core = if point.edited { white } else { lighten(base, 0.55) };
+            let core = if point.edited || point.confirmed { white } else { lighten(base, 0.55) };
             push_dot(out, at, radius * 0.34, core);
         }
         AnnotationSet::Face => {
-            if point.derived {
+            if point.derived && !point.confirmed {
                 // C-tier derived points get an amber warning halo for review.
                 push_dot(out, at, radius * 2.05, [1.0, 0.62, 0.25, 0.36]);
             } else {
                 push_dot(out, at, radius * 1.55, halo_color);
             }
             push_dot(out, at, radius, color);
-            if point.edited {
+            if point.edited || point.confirmed {
                 push_dot(out, at, radius * 0.42, white);
             }
         }
@@ -263,7 +346,7 @@ pub(crate) fn build_annotation_instances(
             }
         }
     }
-    if state.show_body {
+    if state.show_body || state.show_fingers {
         let line = [0.78, 0.82, 0.9, 0.5];
         let fingers = model_core::annotation::FINGER_CHAINS.iter()
             .flat_map(|chain| chain.windows(2).map(|pair| (pair[0], pair[1])));
@@ -292,6 +375,19 @@ pub(crate) fn build_annotation_instances(
         let Some(at) = projected[index] else { continue };
         let selected = state.selected.as_deref() == Some(point.key.as_str());
         let hovered = state.hover.as_deref() == Some(point.key.as_str());
+        // Locator ring first: it must sit under the marker, never over it.
+        if let Some(flash) = state.flash.as_ref().filter(|f| f.key == point.key) {
+            push_flash_ring(&mut out, at, marker_radius(point), flash.pulse());
+        }
+        if let Some((_,level)) = state.warnings.iter().find(|(k,_)| k == &point.key) {
+            use model_core::annotation::DiagnosticLevel::*;
+            let color = match level {
+                Error => [1.0, 0.04, 0.05, 0.75],
+                Suggestion => [1.0, 0.34, 0.02, 0.65],
+                Review => [1.0, 0.86, 0.08, 0.50],
+            };
+            push_dot(&mut out, at, if point.set == AnnotationSet::Face { 10.0 } else { 14.0 }, color);
+        }
         push_marker(&mut out, at, point, selected, hovered);
     }
     out.truncate(ANNOTATION_INSTANCE_CAPACITY);
@@ -304,10 +400,8 @@ impl GpuRenderer {
     /// re-uploads only the buffers that depend on the skeleton/weights; GPU
     /// devices, pipelines, surface and morph data stay untouched.
     pub fn reload_body(&mut self, model_path: &std::path::Path) -> anyhow::Result<String> {
-        let loaded = crate::loader::load_glb(model_path)?;
-        let old_names: Vec<&str> = self.skeleton.bones.iter().map(|b| b.name.as_str()).collect();
-        let new_names: Vec<&str> = loaded.skeleton.bones.iter().map(|b| b.name.as_str()).collect();
-        anyhow::ensure!(old_names == new_names, "重算后的骨骼清单与当前不一致");
+        let (loaded, _, _) = crate::loader::load_glb_with_images(model_path)?;
+        // New hand chains can add fifteen bones per side.
         anyhow::ensure!(
             loaded.vertices.len() * std::mem::size_of::<Vertex>() as usize
                 == self.vertex_buffer.size() as usize,
@@ -315,24 +409,27 @@ impl GpuRenderer {
         );
         anyhow::ensure!(loaded.indices == self.all_indices, "重算后的索引与当前网格不一致");
         let sources = resources::bone_overlay_sources(&loaded.skeleton, 3.0 * self.width as f32 / WIDTH as f32);
-        anyhow::ensure!(
-            sources.len() == self.overlay_instance_count as usize,
-            "骨架叠加层数量与当前不一致"
-        );
-        self.queue.write_buffer(&self._overlay_source_buffer, 0, bytemuck::cast_slice(&sources));
-        let vertex_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-preview-vertices"),
-            size: (loaded.vertices.len() * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.queue.write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&loaded.vertices));
-        self.vertex_buffer = vertex_buffer;
+        anyhow::ensure!(sources.len() <= MAX_OVERLAY_INSTANCES as usize, "骨架叠加层超过容量");
+        if let Some(sculpt) = &self.sculpt {
+            sculpt.lock().map_err(|_| anyhow::anyhow!("雕刻编辑状态不可用"))?
+                .refresh_binding(&loaded.vertices);
+        }
+        self.replace_overlay_sources(&sources);
+        // Topology is unchanged, so both the triangle pass and morph group can
+        // keep their bindings. Body classification and final influences can change.
+        self.body_slots = crate::service::inspection::body_slots(&loaded.parts, &loaded.vertices);
+        self.queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&loaded.vertices));
+        let words = skin_view::heat_words(&loaded.parts, loaded.vertices.len());
+        self.queue.write_buffer(&self.weight_heat_buffer, 0, bytemuck::cast_slice(&words));
+        self.cached_weight_heat = None;
         self.rig_bind = RigBind::build(&loaded.skeleton);
         self.skeleton = loaded.skeleton;
         self.body_mesh = loaded.body_mesh;
         self.weights = loaded.weights;
         self.landmarks = loaded.landmarks;
+        self.parts = loaded.parts;
+        self.classifications = loaded.classifications;
+        self.part_signature = loaded.part_signature;
         self.center = loaded.center;
         self.radius = loaded.radius;
         // Drop every cached GPU upload so the next frame rewrites joints,
@@ -342,6 +439,7 @@ impl GpuRenderer {
         self.cached_selected_bone = None;
         self.cached_hidden_bones = None;
         self.cached_annotation = None;
+        self.cached_controller_overlay = None;
         self.hidden_bone_mask = [0; 2];
         Ok(format!("身体骨架/权重已重算（{} 骨）", self.skeleton.bones.len()))
     }
@@ -421,6 +519,12 @@ mod tests {
         assert!(!state.visible_for(&state.points[0]));
         assert!(!state.visible_for(&state.points[1]));
         assert!(state.points[2..].iter().all(|p| state.visible_for(p)));
+        state.show_body = false;
+        assert!(!state.visible_for(&state.points[2]) && state.visible_for(&state.points[4]));
+        state.show_body = true;
+        state.show_fingers = false;
+        assert!(state.visible_for(&state.points[2]) && !state.visible_for(&state.points[4]));
+        state.show_fingers = true;
         state.find_mut("body:index_2_r").unwrap().valid = false;
         assert!(!state.visible_for(&state.points[0]));
         assert!(state.visible_for(&state.points[1]));
@@ -435,7 +539,7 @@ mod tests {
 
     #[test]
     fn annotation_layer_is_hidden_outside_edit_mode_and_builds_when_visible() {
-        let camera = CameraState { yaw: 0.0, pitch: 0.12, zoom: 0.7, pan_x: 0.0, pan_y: 0.0 };
+        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.7, pan_x: 0.0, pan_y: 0.0 };
         let vp = compute_view_projection_aspect(camera, Vec3::ZERO, 1.0, 1.0);
         let mut state = AnnotationOverlayState::default();
         state.points.push(sample_point(AnnotationSet::Body, 0, "pelvis", Vec3::ZERO));
@@ -445,5 +549,53 @@ mod tests {
         assert!(instances.len() >= 3, "body marker emits halo + disc + core");
         state.show_body = false;
         assert!(build_annotation_instances(&state, vp).is_empty());
+    }
+
+    #[test]
+    fn locator_flash_adds_one_white_ring_that_breathes_up_to_twice() {
+        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.7, pan_x: 0.0, pan_y: 0.0 };
+        let vp = compute_view_projection_aspect(camera, Vec3::ZERO, 1.0, 1.0);
+        let mut state = AnnotationOverlayState { visible: true, ..Default::default() };
+        state.points.push(sample_point(AnnotationSet::Body, 0, "pelvis", Vec3::ZERO));
+        let rings = |instances: &[OverlayInstance]| -> Vec<OverlayInstance> {
+            instances.iter().copied().filter(|i| (i.meta[2] - 2.0).abs() < 1e-6).collect()
+        };
+        assert!(rings(&build_annotation_instances(&state, vp)).is_empty());
+
+        state.flash = Some(AnnotationFlash::new("body:pelvis", 0.0));
+        let rest = rings(&build_annotation_instances(&state, vp));
+        assert_eq!(rest.len(), 1, "one locator ring per flashing marker");
+        let base = marker_radius(&state.points[0]) * FLASH_RING_BASE;
+        assert!((rest[0].meta[1] - base).abs() < 1e-4);
+        assert_eq!(rest[0].color[..3], [1.0, 1.0, 1.0], "bright white, never a warning colour");
+
+        state.flash = Some(AnnotationFlash::new("body:pelvis", 1.0));
+        let peak = rings(&build_annotation_instances(&state, vp));
+        assert!((peak[0].meta[1] - base * 2.0).abs() < 1e-4, "ring grows to twice its rest size");
+        assert!(peak[0].color[3] > rest[0].color[3], "peak is brighter than rest");
+        assert!(peak[0].meta[3] > 0.0 && peak[0].meta[3] < 1.0, "hollow, so the marker stays visible");
+
+        state.flash = Some(AnnotationFlash::new("body:missing", 1.0));
+        assert!(rings(&build_annotation_instances(&state, vp)).is_empty());
+    }
+
+    #[test]
+    fn flash_pulse_breathes_four_times_in_two_seconds() {
+        use std::time::Duration;
+        assert_eq!(annotation_flash_pulse(Duration::ZERO), Some(0.0));
+        let period = ANNOTATION_FLASH_DURATION / ANNOTATION_FLASH_PULSES;
+        let peak = annotation_flash_pulse(period / 2).unwrap();
+        assert!((peak - 1.0).abs() < 1e-4, "each breath peaks at the half period");
+        // Sample well inside the two seconds so every lookup still has a pulse.
+        let peaks = (0..1990)
+            .filter(|ms| {
+                let before = annotation_flash_pulse(Duration::from_millis(*ms)).unwrap();
+                let after = annotation_flash_pulse(Duration::from_millis(ms + 1)).unwrap();
+                before < after && annotation_flash_pulse(Duration::from_millis(ms + 2)).unwrap() < after
+            })
+            .count();
+        assert_eq!(peaks, ANNOTATION_FLASH_PULSES as usize);
+        assert!(annotation_flash_pulse(ANNOTATION_FLASH_DURATION).is_none());
+        assert!(annotation_flash_pulse(ANNOTATION_FLASH_DURATION + Duration::from_millis(1)).is_none());
     }
 }

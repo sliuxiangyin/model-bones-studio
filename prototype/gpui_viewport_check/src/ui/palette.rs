@@ -35,6 +35,8 @@ pub(crate) fn muted() -> Hsla { hex(0x9aa1ad) }
 pub(crate) fn accent() -> Hsla { hex(0x4f8ff7) }
 pub(crate) fn accent_fg() -> Hsla { hex(0xffffff) }
 pub(crate) fn warning() -> Hsla { hex(0xe0a640) }
+pub(crate) fn correction_suggestion() -> Hsla { hex(0xff9848) }
+pub(crate) fn correction_review() -> Hsla { hex(0xe8d265) }
 pub(crate) fn success() -> Hsla { hex(0x4fb67a) }
 pub(crate) fn danger() -> Hsla { hex(0xe06a6a) }
 /// Neutral control fill: probe buttons, axis buttons, toggle off (#383c46).
@@ -48,3 +50,11 @@ pub(crate) fn toggle_on_border() -> Hsla { hex(0x3f7a64) }
 pub(crate) fn hover() -> Hsla { hsla(0.0, 0.0, 1.0, 0.05) }
 /// Popup shadow color (rgba(0,0,0,.45)).
 pub(crate) fn shadow() -> Hsla { hsla(0.0, 0.0, 0.0, 0.45) }
+
+/// Inspector and annotation panel type scale, in logical pixels (UI spec 1.1).
+pub(crate) mod text {
+    pub const TITLE: f32 = 13.;
+    pub const ROW: f32 = 12.;
+    pub const DETAIL: f32 = 11.;
+    pub const COUNT: f32 = 10.;
+}

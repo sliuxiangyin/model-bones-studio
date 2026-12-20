@@ -1,9 +1,4 @@
-//! Open another GLB: the in-app picker and the load itself.
-//!
-//! The Win32 common dialog cannot be used on this machine: comdlg32 crashes
-//! the process (STATUS_ACCESS_VIOLATION) as soon as the dialog opens, with
-//! or without an owner window, with or without COM and with or without the
-//! Explorer style. The file list is therefore drawn by GPUI itself.
+//! Open another GLB via the system dialog, with an in-app fallback.
 //!
 //! The load itself runs on a worker thread and the UI polls the outcome,
 //! the same way the bake and annotation jobs report back.
@@ -22,17 +17,84 @@ pub(crate) enum ModelOpenEvent {
 }
 
 impl StudioPrototype {
+    pub(crate) fn stream_note(&self) -> Option<String> {
+        if self.model_open_rx.is_some() { return None; }
+        let rig = self.shared_rig.get()?;
+        let mut stages = Vec::new();
+        if rig.loading_textures { stages.push("贴图"); }
+        if rig.loading_shapes { stages.push("形态键"); }
+        if let Some(error) = &rig.load_error { stages.push(error.as_str()); }
+        (!stages.is_empty()).then(|| format!("几何可操作 · {}", stages.join(" / ")))
+    }
+
     /// Show the file picker for another GLB.
     ///
     /// The bundled model stays loaded until a file is actually picked, so the
     /// app still starts on the checked-in character.
     pub(crate) fn open_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dir = self
-            .model_path
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+            // A click can arrive before the next 16 ms UI tick.
+            if self.poll_model_dialog(cx) {
+                cx.notify();
+            }
+            if self.dialog_pending() || self.dialog.fallback.is_some() {
+                return;
+            }
+            let owner = match window.window_handle().map(|handle| handle.as_raw()) {
+                Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
+                _ => 0,
+            };
+            self.model_picker_open = false;
+            if let Err(error) = self.dialog.start(self.picker_directory(), owner) {
+                self.show_picker_fallback(window, cx);
+                self.model_picker_error = format!("{error}，请手动选择 GLB");
+            }
+        }
+        #[cfg(not(windows))]
+        self.show_picker_fallback(window, cx);
+    }
+
+    pub(super) fn dialog_pending(&self) -> bool {
+        #[cfg(windows)]
+        return self.dialog.pending();
+        #[cfg(not(windows))]
+        false
+    }
+
+    #[cfg(windows)]
+    pub(super) fn poll_model_dialog(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(result) = self.dialog.poll() else {
+            return false;
+        };
+        match result {
+            Ok(Some(path)) => self.open_model_path(path, cx),
+            Ok(None) => self.focus_initialized = false,
+            Err(error) => self.dialog.fallback = Some(error),
+        }
+        true
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn apply_picker_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(error) = self.dialog.fallback.take() {
+            self.show_picker_fallback(window, cx);
+            self.model_picker_error = format!("{error}，请手动选择 GLB");
+        }
+    }
+
+    fn picker_directory(&self) -> PathBuf {
+        self.model_path
             .as_ref()
             .and_then(|path| path.parent())
             .map(|dir| dir.to_path_buf())
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+    }
+
+    fn show_picker_fallback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = self.picker_directory();
         let text = dir.to_string_lossy().into_owned();
         self.model_picker_open = true;
         self.model_picker_dir = dir;
@@ -85,11 +147,25 @@ impl StudioPrototype {
     pub(crate) fn open_model_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.model_picker_open = false;
         self.model_picker_error.clear();
-        if self.model_open_rx.is_some() {
-            self.status = "已有模型正在加载…".into();
+        if self.bake_rx.is_some() || self.annotation_job_rx.is_some() || self.auto_detect_rx.is_some() {
+            self.model_note = "正在保存或识别，请等待写入完成再换模型".into();
             cx.notify();
             return;
         }
+        if self.annotation_session_open() && !self.request_annotation_close() {
+            self.model_note = "请先保存或放弃标注".into();
+            cx.notify();
+            return;
+        }
+        // Render, sidecar lookup and runtime::set_model_path must use the same file.
+        let path = match path.canonicalize() {
+            Ok(path) => path,
+            Err(error) => {
+                self.model_note = format!("无法定位模型 {}：{error}", path.display());
+                cx.notify();
+                return;
+            }
+        };
         let command_tx = self.render_command_tx.clone();
         let (tx, rx) = mpsc::channel();
         self.model_open_rx = Some(rx);
@@ -99,16 +175,17 @@ impl StudioPrototype {
             .unwrap_or_default();
         self.model_note = format!("正在加载 {name}…");
         self.status = format!("正在加载 {name}…");
+        // Enqueue on the UI thread: scheduling waiter threads cannot reorder opens.
+        // Replacing model_open_rx revokes the previous waiter immediately.
+        let (reply, answer) = mpsc::sync_channel(1);
+        if command_tx.send(crate::render::RenderCommand::LoadModel { path: path.clone(), reply }).is_err() {
+            self.model_open_rx = None;
+            self.model_note = "渲染线程已退出，无法加载模型".into();
+            cx.notify();
+            return;
+        }
         std::thread::spawn(move || {
-            // A panic inside the worker must not look like a silent crash:
-            // it is caught and reported like any other failed load.
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                request_model_load(&command_tx, path.clone())
-            }));
-            let result = match outcome {
-                Ok(result) => result,
-                Err(payload) => Err(format!("模型加载线程异常终止：{}", panic_reason(&payload))),
-            };
+            let result = answer.recv().unwrap_or_else(|_|Err("加载请求已取消或渲染线程未回应".into()));
             let _ = tx.send(ModelOpenEvent::Done {
                 path: Some(path),
                 result,
@@ -139,6 +216,12 @@ impl StudioPrototype {
                             self.status = note;
                         }
                         (Some(_), Err(error)) => {
+                            // An earlier geometry swap may have finished before this request failed.
+                            if let Some(rig) = self.shared_rig.get() {
+                                if self.model_path.as_ref() != Some(&rig.model_path) {
+                                    self.adopt_model(rig.model_path.clone());
+                                }
+                            }
                             self.model_note = error.clone();
                             self.status = error;
                         }
@@ -174,6 +257,14 @@ impl StudioPrototype {
                 self.model_note = format!("模型路径不可用：{error:#}");
             }
         }
+        self.vertex_query = None;
+        self.pending_pick = None;
+        self.shared_rig.set_skin_view(crate::render::service::SkinView::Selection);
+        // The new model gets its own auto-detection round.
+        self.close_hand_editor();
+        self.detection_labels = Default::default();
+        self.face_draft = None;
+        self.auto_detect_checked = false;
         // Undo history, selections and visibility all describe the old model.
         self.history = Default::default();
         if let Ok(mut guard) = self.hidden_parts.lock() {
@@ -190,9 +281,18 @@ impl StudioPrototype {
         self.set_selected_part(None);
         self.tree_expanded.clear();
         self.tree_root_open = true;
+        // 部件确认的待写回选择与下拉都属于旧模型。
+        self.part_pending.clear();
+        self.part_menu_open = None;
+
+        self.part_groups_open = [model_core::face::parts::PartKind::Body]
+        .into_iter()
+        .collect();
+
         // The markers of the new model are a fresh baseline.
         self.annotation_saved = None;
         self.annotation_adjust_active = false;
+        self.annotation_suspended = false;
         self.annotation_drag = None;
         if let Ok(mut pose) = self.pose.lock() {
             pose.reset_all();
@@ -219,41 +319,6 @@ fn drain_model_events(rx: &mpsc::Receiver<ModelOpenEvent>) -> (Vec<ModelOpenEven
         }
     }
     (events, false)
-}
-
-/// Ask the render thread to load `path` and wait for its answer.
-///
-/// The render thread rebuilds the model on the same GPU device, so the
-/// viewport keeps drawing while the file is loaded.
-fn request_model_load(
-    command_tx: &mpsc::Sender<crate::render::RenderCommand>,
-    path: PathBuf,
-) -> Result<String, String> {
-    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-    if command_tx
-        .send(crate::render::RenderCommand::LoadModel {
-            path,
-            reply: reply_tx,
-        })
-        .is_err()
-    {
-        return Err("渲染线程已退出，无法加载模型".into());
-    }
-    reply_rx
-        .recv()
-        .unwrap_or_else(|error| Err(format!("渲染线程未回应：{error}")))
-}
-
-/// The text of a panic payload, for the error message.
-fn panic_reason(payload: &Box<dyn std::any::Any + Send>) -> String {
-    let any = &**payload as &dyn std::any::Any;
-    if let Some(text) = any.downcast_ref::<&str>() {
-        (*text).to_string()
-    } else if let Some(text) = any.downcast_ref::<String>() {
-        text.clone()
-    } else {
-        "未知原因".to_string()
-    }
 }
 
 /// The .glb files of one directory, sorted by name.

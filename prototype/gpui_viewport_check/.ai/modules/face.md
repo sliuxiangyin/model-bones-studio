@@ -6,8 +6,10 @@
 
 | 文件 | 职责 |
 |---|---|
+| `crates/model-core/src/face/parts/bindings.rs` | 主体重选、眼球分区与按对象检查上下牙候选 |
+| `crates/model-core/src/face/parts/tests.rs` | 眼球分侧、缺件与分类测试 |
 | `src/face/mod.rs` | 宿主面部模块声明 |
-| `src/face/shot.rs` | 离屏面部取景、部件筛选与截图 |
+| `src/face/shot.rs` | 离屏面部取景、部件筛选与截图（部件关键词中英文通吃，半高换算在这里） |
 | `src/face/annotation_overlay.rs` | 离线复刻视口的面部标注叠加出图（地标点 + 连线 + 骨网） |
 | `src/face/pose.rs` | 面部姿态验收、采样与出图 |
 | `crates/model-core/src/face/mod.rs` | 面部领域子模块导出 |

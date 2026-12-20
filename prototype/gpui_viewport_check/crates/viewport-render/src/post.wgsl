@@ -139,6 +139,8 @@ struct OverlayOut {
     @location(2) occluded_color: vec4<f32>,
     @location(3) @interpolate(flat) depth: f32,
     @location(4) @interpolate(flat) shape: f32,
+    // Ring only (shape 2): inner edge as a fraction of the radius.
+    @location(5) @interpolate(flat) inner: f32,
 };
 
 @group(2) @binding(0) var<uniform> overlay_params: OverlayParams;
@@ -179,6 +181,7 @@ fn vs_overlay(instance: OverlayInstance, @builtin(vertex_index) vertex: u32) -> 
     out.occluded_color = instance.occluded_color;
     out.depth = instance.overlay_meta.x;
     out.shape = instance.overlay_meta.z;
+    out.inner = instance.overlay_meta.w;
     return out;
 }
 
@@ -189,7 +192,11 @@ fn fs_overlay(input: OverlayOut) -> @location(0) vec4<f32> {
     // a hard discard) removes the stair-stepping on round markers and edges.
     let edge = select(abs(input.local.y), length(input.local), input.shape > 0.5);
     let aa = max(fwidth(edge), 1e-4);
-    let alpha = 1.0 - smoothstep(1.0 - aa, 1.0, edge);
+    var alpha = 1.0 - smoothstep(1.0 - aa, 1.0, edge);
+    if (input.shape > 1.5) {
+        // Hollow ring: keep only the band outside the inner edge.
+        alpha = alpha * smoothstep(input.inner - aa, input.inner, edge);
+    }
     if alpha <= 0.0 {
         discard;
     }

@@ -5,7 +5,7 @@ use gpui_kit::*;
 use crate::{
     app::StudioPrototype,
     face, face_annotate, face_annotation_overlay, face_bones, face_pose, face_shot,
-    faceit_landmarks, hand_bake,
+    faceit_landmarks, hand_bake, pose_detect,
     hand_landmarker, loader, pipeline, pose, runtime,
     face_shot::FaceShotOptions,
     ui::palette,
@@ -159,6 +159,63 @@ pub(crate) fn run() {
         if let Err(error) = face_shot::list_parts(&model_path) {
             eprintln!("list-parts failed: {error:#}");
             std::process::exit(1);
+        }
+        return;
+    }
+    // S1: MediaPipe Pose 检测。离屏渲染全身正面图 → 人体检测 → 打印 33 点。
+    // 视口里的自动识别走同一条链路（pose_detect::pipeline）。
+    if args.iter().any(|arg| arg == "--detect-pose") {
+        let model_path = selected_model();
+        if let Err(error) = runtime::configure_mediapipe() {
+            eprintln!("detect-pose failed: {error:#}");
+            std::process::exit(1);
+        }
+        let options = pose_detect::shot::BodyShotOptions::default();
+        match pose_detect::pipeline::detect_pose(&model_path, &options) {
+            Ok((frame, detections)) => {
+                print!("{}", pose_detect::pipeline::format_report(&detections, &frame));
+            }
+            Err(error) => {
+                eprintln!("detect-pose failed: {error:#}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    // 视口「自动识别」用的同一条链路，命令行可单独验证。
+    if args.iter().any(|arg| arg == "--auto-detect") {
+        let model_path = selected_model();
+        if let Err(error) = runtime::configure_mediapipe() {
+            eprintln!("auto-detect failed: {error:#}");
+            std::process::exit(1);
+        }
+        match pose_detect::auto::run_body_detection(&model_path, |stage| println!("· {stage}")) {
+            Ok(outcome) => println!(
+                "识别完成 · landmark {} · 更新 {} · 保留人工 {} · 待确认 {}",
+                outcome.landmarks,
+                outcome.updated,
+                outcome.kept_manual,
+                if outcome.weak.is_empty() { "无".to_string() } else { outcome.weak.join("、") }
+            ),
+            Err(error) => {
+                eprintln!("auto-detect failed: {error:#}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if args.iter().any(|arg| arg == "--auto-detect-face") {
+        let model_path = selected_model();
+        if let Err(error) = runtime::configure_mediapipe() {
+            eprintln!("auto-detect-face failed: {error:#}");
+            std::process::exit(1);
+        }
+        match pose_detect::face::run_face_detection(&model_path, None, |stage| println!("· {stage}")) {
+            Ok(message) => println!("面部识别完成 · {message}"),
+            Err(error) => {
+                eprintln!("auto-detect-face failed: {error:#}");
+                std::process::exit(1);
+            }
         }
         return;
     }

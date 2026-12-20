@@ -6,8 +6,8 @@
 //! call these helpers, so a file opened at runtime gets exactly the same
 //! treatment as the model the app started with.
 
+use super::illumination::{DeferredLight, ILLUMINATION_GRID};
 use super::*;
-use std::path::Path;
 
 /// u8 RGBA -> normalised f32 RGBA.
 fn rgba4(color: [u8; 4]) -> [f32; 4] {
@@ -61,6 +61,7 @@ pub(super) fn bone_overlay_sources(
 /// The base-colour array is uploaded at full resolution, so the smaller
 /// levels are rendered on the GPU. Keeping the pipeline here lets a swapped
 /// model get its own chain instead of reusing the previous model's.
+#[derive(Clone)]
 pub(super) struct MipChain {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
@@ -210,30 +211,51 @@ impl MipChain {
     }
 }
 
-/// Decode the GLB's embedded base-colour images into a mipped texture array
-/// and the bind group that samples it.
-///
-/// Each image is resized down to TEXTURE_SIZE so the 8192px source maps never
-/// sit in GPU memory. The layer count follows the file, which is why a
-/// swapped model needs a new array instead of a re-upload.
+/// Decode only referenced base-colour images, using the mesh loader’s binary chunk.
 pub(super) fn create_texture_resources(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
-    model_path: &Path,
+    source: (gltf::Gltf, Vec<u32>),
     vertices: &[Vertex],
     mip_chain: &MipChain,
-) -> Result<(wgpu::Texture, wgpu::BindGroup)> {
-    let texture_gltf = gltf::Gltf::open(model_path)
-        .with_context(|| format!("failed to open GLB for textures {}", model_path.display()))?;
-    let texture_blob = texture_gltf
-        .blob
-        .as_deref()
-        .ok_or_else(|| anyhow!("GLB is missing its binary chunk for textures"))?;
-    let texture_pixels = load_textures(&texture_gltf.document, texture_blob)?;
+) -> Result<(wgpu::Texture, wgpu::BindGroup, DeferredLight)> {
+    let mut load_tick = crate::backend::LoadTick::start();
+    let limit = device
+        .limits()
+        .max_texture_dimension_2d
+        .min(crate::loader::TEXTURE_SIZE);
+    let (texture_size, texture_pixels) =
+        crate::loader::base_color_layers(&source.0, &source.1, 1 << limit.ilog2())?;
+    drop(source);
+    load_tick.mark("decode+resize");
+    upload_layers(
+        device,
+        queue,
+        layout,
+        vertices,
+        mip_chain,
+        texture_size,
+        texture_pixels,
+    )
+}
+
+pub(super) fn upload_layers(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    vertices: &[Vertex],
+    mip_chain: &MipChain,
+    texture_size: u32,
+    texture_pixels: Vec<Vec<u8>>,
+) -> Result<(wgpu::Texture, wgpu::BindGroup, DeferredLight)> {
+    let mut load_tick = crate::backend::LoadTick::start();
     let texture_layers = texture_pixels.len() as u32;
-    // Every vertex's tex_layer came from a baseColorTexture image index in
-    // load_glb; make sure the decoded array actually covers that range.
+    anyhow::ensure!(
+        texture_layers <= device.limits().max_texture_array_layers,
+        "too many base-color layers: {texture_layers}"
+    );
+    // All vertex layers use the compact first-reference order.
     for vertex in vertices {
         anyhow::ensure!(
             vertex.tex_layer == NO_TEXTURE_LAYER || vertex.tex_layer < texture_layers,
@@ -241,12 +263,15 @@ pub(super) fn create_texture_resources(
             vertex.tex_layer
         );
     }
-    let mip_levels = mip_level_count(TEXTURE_SIZE);
+    if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
+        println!("[load] {texture_layers} layers at {texture_size}px");
+    }
+    let mip_levels = mip_level_count(texture_size);
     let texture_array = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("character-preview-base-color-array"),
         size: wgpu::Extent3d {
-            width: TEXTURE_SIZE,
-            height: TEXTURE_SIZE,
+            width: texture_size,
+            height: texture_size,
             depth_or_array_layers: texture_layers,
         },
         mip_level_count: mip_levels,
@@ -274,16 +299,39 @@ pub(super) fn create_texture_resources(
             pixels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(TEXTURE_SIZE * 4),
-                rows_per_image: Some(TEXTURE_SIZE),
+                bytes_per_row: Some(texture_size * 4),
+                rows_per_image: Some(texture_size),
             },
             wgpu::Extent3d {
-                width: TEXTURE_SIZE,
-                height: TEXTURE_SIZE,
+                width: texture_size,
+                height: texture_size,
                 depth_or_array_layers: 1,
             },
         );
     }
+    // Illumination map: the baked light of a "baked" base-colour export,
+    // divided back out so the studio modes can show a readable albedo.
+    load_tick.mark("upload enqueue");
+    let illumination = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("character-preview-illumination-array"),
+        size: wgpu::Extent3d {
+            width: ILLUMINATION_GRID as u32,
+            height: ILLUMINATION_GRID as u32,
+            depth_or_array_layers: texture_layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let illumination_view = illumination.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("character-preview-illumination-array-view"),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("character-preview-base-color-sampler"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -292,6 +340,10 @@ pub(super) fn create_texture_resources(
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        // Skin seen at a grazing angle (cheeks, forehead) loses detail with
+        // isotropic mip selection; 16x keeps the mip level along the view
+        // direction. All filter modes stay linear, which wgpu requires.
+        anisotropy_clamp: 16,
         ..Default::default()
     });
     let texture_view = texture_array.create_view(&wgpu::TextureViewDescriptor {
@@ -314,9 +366,77 @@ pub(super) fn create_texture_resources(
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(&sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&illumination_view),
+            },
         ],
     });
-    Ok((texture_array, texture_group))
+    load_tick.mark("mip submit");
+    let light = DeferredLight::new(illumination, queue, texture_pixels, texture_size);
+    load_tick.mark("preview samples");
+    Ok((texture_array, texture_group, light))
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires role-1.glb and a 4K-capable adapter"]
+fn native_vs_upscaled() -> Result<()> {
+    use model_core::config::JOINT_COUNT;
+    let path = crate::runtime::resource("assets/characters/role-1.glb")?;
+    let mut gpu = pollster::block_on(GpuRenderer::new_with_size(&path, 256, 256))?;
+    let camera = CameraState {
+        orthographic: false,
+        yaw: 0.,
+        pitch: 0.,
+        zoom: 1.,
+        pan_x: 0.,
+        pan_y: 0.,
+    };
+    let pose = PoseState::rest(JOINT_COUNT);
+    let native = gpu.render_raw(camera, &pose, None)?;
+    let (loaded, file, ids) = crate::loader::load_glb_with_images(&path)?;
+    let mut original = crate::loader::load_textures(&file.document, file.blob.as_ref().unwrap())?;
+    let pixels = ids
+        .iter()
+        .map(|&id| std::mem::take(&mut original[id as usize]))
+        .collect();
+    let (_, group, _) = upload_layers(
+        &gpu.device,
+        &gpu.queue,
+        &gpu.texture_layout,
+        &loaded.vertices,
+        &gpu.mip_chain,
+        4096,
+        pixels,
+    )?;
+    gpu.texture_group = group;
+    let upscaled = gpu.render_raw(camera, &pose, None)?;
+    assert_eq!(native.depth, upscaled.depth);
+    let mut sum = 0u64;
+    let mut peak = 0;
+    let mut count = 0;
+    for ((a, b), &depth) in native
+        .color
+        .chunks_exact(4)
+        .zip(upscaled.color.chunks_exact(4))
+        .zip(&native.depth)
+    {
+        if depth >= 1. {
+            continue;
+        }
+        for k in 0..3 {
+            let d = a[k].abs_diff(b[k]);
+            sum += d as u64;
+            peak = peak.max(d);
+            count += 1;
+        }
+    }
+    assert!(count > 0);
+    let mean = sum as f64 / count as f64;
+    println!("foreground RGB MAE={mean:.4} peak={peak}, channels={count}");
+    assert!(mean < 2.0);
+    Ok(())
 }
 
 /// Build the BlendShape CSR tables plus the bind group that reads them.

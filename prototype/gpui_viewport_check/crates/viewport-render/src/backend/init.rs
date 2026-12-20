@@ -9,23 +9,28 @@ impl GpuRenderer {
     /// offscreen face snapshot needs a face-sized image; the projection follows
     /// the framebuffer so the picture is never stretched.
     pub async fn new_with_size(model_path: &Path, width: u32, height: u32) -> Result<Self> {
+        Self::build(model_path,width,height,false).await
+    }
+
+    pub async fn new_progressive(model_path:&Path,width:u32,height:u32)->Result<Self>{
+        Self::build(model_path,width,height,true).await
+    }
+
+    async fn build(model_path:&Path,width:u32,height:u32,defer:bool)->Result<Self>{
         anyhow::ensure!(width > 0 && height > 0, "render target size must be positive");
         // Texture readback requires the row stride to be 256-byte aligned.
         anyhow::ensure!(
             (width * 4) % 256 == 0,
             "render target width must be a multiple of 64 pixels for texture readback"
         );
-        let loaded = load_glb(model_path)?;
+        let mut load_tick = crate::backend::LoadTick::start();
+        let (loaded, file, images) = crate::loader::load_glb_with_images(model_path)?;
         // P2-5 S5: load the baked ARKit BlendShape sidecar if this model has
         // one. Resolved before `loaded` is destructured because the morph map
         // needs the full character.
-        let morph_sidecar = model_path.with_file_name(format!(
-            "{}_faceit_morphs.json",
-            model_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
-        ));
-        let sculpt = sculpt::StudioSculpt::load(&loaded, &morph_sidecar)?;
-        let morph_runtime = sculpt.as_ref().filter(|_| morph_sidecar.exists()).map(|s| s.runtime()).transpose()?;
-        let sculpt = sculpt.map(|s| Arc::new(std::sync::Mutex::new(s)));
+        load_tick.mark("mesh+rig");
+        let snapshot = defer.then(|| loaded.clone());
+        let (sculpt,morph_runtime) = progressive::prepare(&loaded,model_path,defer)?;
         let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
             Arc::new(crate::service::FaceSnapMesh {
                 positions: shell.mesh.positions.iter().map(|p| Vec3::new(p.x, p.z, -p.y)).collect(),
@@ -35,7 +40,7 @@ impl GpuRenderer {
         let morph_state = MorphState::with_shape_count(
             morph_runtime.as_ref().map_or(0, |runtime| runtime.names.len()),
         );
-        let LoadedCharacter { vertices, indices, components, landmarks, skeleton, body_mesh, weights, center, radius, parts, classifications: _, facial_bones: _, eye_pivots: _, lid_bands: _, head_shell: _, mouth_sheet: _, hands: _, hand_note: _, hand_rebuilt: _ } = loaded;
+        let LoadedCharacter { vertices, indices, components, landmarks, skeleton, body_mesh, weights, center, radius, parts, classifications, part_signature, facial_bones: _, eye_pivots: _, lid_bands: _, head_shell: _, mouth_sheet: _, hands: _, hand_note: _, hand_rebuilt: _ } = loaded;
         // Root must be joint 0: non-skinned vertices are bound to it by index.
         anyhow::ensure!(
             skeleton
@@ -52,6 +57,7 @@ impl GpuRenderer {
             .map(|(index, bone)| (bone.name.as_str(), index))
             .collect();
         let _ = &bone_index_by_name;
+        load_tick.mark("sculpt+snap");
         let instance = wgpu::Instance::default();
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -63,15 +69,33 @@ impl GpuRenderer {
             .await
             .context("no compatible WGPU adapter was found")?;
         let info = adapter.get_info();
+        // The base-colour array is 4096 wide by preference, but
+        // downlevel_defaults() caps max_texture_dimension_2d at 2048:
+        // building the array at the preferred size then fails validation and
+        // panics at startup. So the size is fitted to what the adapter can
+        // actually do, and the device is asked for the matching limit.
+        let adapter_limits = adapter.limits();
+        let texture_size = model_core::runtime::fit_texture_size(adapter_limits.max_texture_dimension_2d);
+        let mut limits = wgpu::Limits::downlevel_defaults();
+        limits.max_texture_dimension_1d = adapter_limits.max_texture_dimension_1d;
+        limits.max_texture_dimension_2d = adapter_limits.max_texture_dimension_2d;
+        limits.max_texture_dimension_3d = adapter_limits.max_texture_dimension_3d;
+        limits.max_texture_array_layers = adapter_limits.max_texture_array_layers;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("character-preview-device"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_defaults(),
+                required_limits: limits,
                 ..Default::default()
             })
             .await
             .context("failed to create WGPU device")?;
+        println!(
+            "viewport: adapter {} - texture limit {} - base-colour array {}",
+            info.name,
+            adapter_limits.max_texture_dimension_2d,
+            texture_size
+        );
 
         let output = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-color-final"),
@@ -220,16 +244,24 @@ impl GpuRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // Baked-light estimate per layer: the studio modes divide
+                // the exporter's baked shadowing back out of the colour.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
-        let (texture_array, texture_group) = resources::create_texture_resources(
-            &device,
-            &queue,
-            &texture_layout,
-            model_path,
-            &vertices,
-            &mip_chain,
-        )?;
+        load_tick.mark("device+setup");
+        let ((texture_array, texture_group, light), streaming) = progressive::TextureJob::new(
+            &device, &queue, &texture_layout, &mip_chain,
+        ).initial((file, images), &vertices, snapshot, model_path)?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("character-preview-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../character.wgsl").into()),
@@ -246,15 +278,8 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        // Weight-heat overlay: one 8-byte uniform (selected joint + enable).
-        // Created before the morph group so it can share group(3) binding 3 and
-        // stay within downlevel_defaults()'s max_bind_groups of 4.
-        let weight_heat_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-weight-heat"),
-            size: std::mem::size_of::<WeightHeatUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let body_slots = crate::service::inspection::body_slots(&parts, &vertices);
+        let weight_heat_buffer = skin_view::heat_buffer(&device, &parts, vertices.len());
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-morph-layout"),
             entries: &[
@@ -279,11 +304,11 @@ impl GpuRenderer {
                 // Weight-heat overlay shares this group to stay within the
                 // downlevel_defaults() max_bind_groups of 4. The vertex stage
                 // computes the per-vertex heat weight; the fragment stage
-                // reads `enabled` when compositing the tint.
+                // reads `mode` when compositing the tint.
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
                     count: None,
                 },
             ],
@@ -358,7 +383,7 @@ impl GpuRenderer {
         // same `scene` the headless path writes directly. The R32Uint part id
         // is painted in a second, single-sample pass: integer attachments
         // cannot share a multisampled resolve, and picking needs exact ids.
-        let pipeline_msaa = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let msaa_desc = wgpu::RenderPipelineDescriptor {
             label: Some("character-preview-pipeline-msaa4"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -396,7 +421,12 @@ impl GpuRenderer {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        };
+        let pipeline_msaa = device.create_render_pipeline(&msaa_desc);
+        let skin = skin_view::SkinView::new(
+            &device, &camera_layout, &texture_layout, &morph_layout,
+            msaa_desc,
+        );
         let pipeline_part = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("character-preview-pipeline-part-mask"),
             layout: Some(&pipeline_layout),
@@ -892,14 +922,14 @@ impl GpuRenderer {
         let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-vertices"),
             size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
         let index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-indices"),
             size: (indices.len() * std::mem::size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
@@ -918,6 +948,7 @@ impl GpuRenderer {
             mapped_at_creation: false,
         });
 
+        load_tick.mark("textures+pipelines");
         Ok(Self {
             device, queue, camera_buffer, camera_group, vertex_buffer, index_buffer,
             index_count: indices.len() as u32,
@@ -925,15 +956,16 @@ impl GpuRenderer {
             output, scene, depth, scene_msaa, depth_msaa, part_texture, readback, depth_readback,
             row_bytes,
             pick_pipeline, pick_group, pick_params_buffer, pick_result_buffer, pick_readback,
-            center, radius, face_snap, landmarks, skeleton, body_mesh, weights, rig_bind,
-            joints_buffer, joints_group, _texture_array: texture_array, texture_group, texture_layout,
-            mip_chain,
+            center, radius, face_snap, landmarks, skeleton, body_mesh, weights, body_slots, rig_bind,
+            joints_buffer, joints_group, _texture_array: texture_array, light, texture_group, texture_layout,
+            mip_chain, streaming,
             morph_runtime, morph_state, morph_layout, sculpt, sculpt_active: false,
             _morph_offsets_buffer: morph_offsets_buffer,
             _morph_entries_buffer: morph_entries_buffer,
             morph_weights_buffer, morph_group,
             cached_morph: None,
             weight_heat_buffer,
+            skin,
             cached_weight_heat: None,
             fxaa_pipeline,
             surface_fxaa_rgba_pipeline,
@@ -963,7 +995,8 @@ impl GpuRenderer {
             adapter_name: format!("{} ({:?})", info.name, info.backend),
             instance,
             adapter,
-            all_indices: indices, parts, components, width, height,
+            all_indices: indices, parts, components, classifications, part_signature,
+            model_path: model_path.to_path_buf(), width, height,
             aspect: width as f32 / height as f32,
         })
     }

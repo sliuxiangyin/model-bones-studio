@@ -22,7 +22,7 @@ pub const JOINT_COUNT: usize = 60;
 // Window layout, in logical pixels. `render` and the image-rect mapping must
 // use the same values or clicks land on the wrong pixel.
 pub const LEFT_PANEL_WIDTH: f32 = 220.0;
-pub const RIGHT_PANEL_WIDTH: f32 = 260.0;
+pub const RIGHT_PANEL_WIDTH: f32 = 280.0;
 // Resizable side-panel limits, in logical pixels. The viewport keeps at least
 // VIEWPORT_MIN_WIDTH, so dragging either divider only trades space between
 // that side panel and the viewport (the opposite panel stays fixed).
@@ -32,7 +32,7 @@ pub const RIGHT_PANEL_MIN_WIDTH: f32 = 200.0;
 pub const RIGHT_PANEL_MAX_WIDTH: f32 = 560.0;
 pub const VIEWPORT_MIN_WIDTH: f32 = 320.0;
 pub const TOP_BAR_HEIGHT: f32 = 36.0;
-pub const VIEWPORT_TOOLBAR_HEIGHT: f32 = 40.0;
+pub const VIEWPORT_TOOLBAR_HEIGHT: f32 = 32.0;
 pub const STATUS_BAR_HEIGHT: f32 = 26.0;
 
 /// Bone picking radius in logical screen pixels. Callers divide by the

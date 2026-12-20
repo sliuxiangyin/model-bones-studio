@@ -49,7 +49,7 @@ pub(crate) fn report_line(cx: &Context<StudioPrototype>, line: &str) -> AnyEleme
         .flex()
         .gap(px(6.))
         .items_start()
-        .text_size(px(11.))
+        .text_size(px(palette::text::DETAIL))
         .line_height(relative(1.4))
         .child(
             div()
@@ -99,15 +99,11 @@ pub(crate) fn inspector_card(
                 .justify_between()
                 .gap_2()
                 .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(palette::muted())
-                        .child(heading),
+                    panel_heading(heading),
                 )
                 .children(badge.map(|(label, color)| {
                     div()
-                        .text_size(px(11.))
+                        .text_size(px(palette::text::DETAIL))
                         .line_height(relative(1.3))
                         .px(px(8.))
                         .py(px(1.))
@@ -122,10 +118,20 @@ pub(crate) fn inspector_card(
         .into_any_element()
 }
 
+pub(crate) fn panel_title(label: impl Into<SharedString>) -> Div {
+    div().text_size(px(palette::text::TITLE))
+        .font_weight(FontWeight::BOLD).text_color(palette::fg()).child(label.into())
+}
+
+pub(crate) fn panel_heading(label: impl Into<SharedString>) -> Div {
+    div().text_size(px(palette::text::ROW))
+        .font_weight(FontWeight::SEMIBOLD).text_color(palette::muted()).child(label.into())
+}
+
 pub(crate) fn inspector_note(cx: &Context<StudioPrototype>, text: impl Into<SharedString>, muted: bool) -> AnyElement {
     let _ = cx;
     div()
-        .text_size(px(11.))
+        .text_size(px(palette::text::DETAIL))
         .line_height(relative(1.4))
         .text_color(if muted { palette::muted() } else { palette::fg() })
         .child(text.into())
@@ -138,7 +144,7 @@ pub(crate) fn legend_row(cx: &Context<StudioPrototype>, swatch: Hsla, label: &'s
         .flex()
         .items_center()
         .gap(px(8.))
-        .text_size(px(11.))
+        .text_size(px(palette::text::DETAIL))
         .line_height(relative(1.4))
         .child(
             div()
@@ -166,7 +172,7 @@ pub(crate) fn probe_button(
         .py(px(5.))
         .rounded(px(6.))
         .bg(palette::control())
-        .text_size(px(11.))
+        .text_size(px(palette::text::DETAIL))
         .line_height(relative(1.4))
         .text_color(palette::fg())
         .whitespace_nowrap()
@@ -206,7 +212,7 @@ pub(crate) fn face_pose_button(
         .py(px(5.))
         .rounded(px(6.))
         .bg(palette::face())
-        .text_size(px(11.))
+        .text_size(px(palette::text::DETAIL))
         .line_height(relative(1.4))
         .text_color(palette::fg())
         .whitespace_nowrap()

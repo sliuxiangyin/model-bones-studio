@@ -146,6 +146,16 @@ impl NativeViewport {
         self.enabled && self.surface.is_some()
     }
 
+    /// Wake layout once when the render device arrives, even if the mouse never moves.
+    pub(crate) fn poll_context(&mut self) -> bool {
+        if !self.enabled || self.failure.is_some() || self.context.is_some() {
+            return false;
+        }
+        let Ok(context) = self.context_rx.try_recv() else { return false };
+        self.context = Some(context);
+        true
+    }
+
     pub(crate) fn next_event(&mut self) -> Option<NativeViewportEvent> {
         self.event_rx.try_recv().ok()
     }
@@ -241,11 +251,7 @@ impl NativeViewport {
         let x = (x0 * dpi).round() as i32;
         let y = (y0 * dpi).round() as i32;
 
-        if self.context.is_none() {
-            if let Ok(context) = self.context_rx.try_recv() {
-                self.context = Some(context);
-            }
-        }
+        self.poll_context();
         if self.hwnd.is_none() {
             // gpui::Window has an inherent `window_handle()` returning an
             // opaque AnyWindowHandle; call the raw-window-handle trait method
@@ -592,6 +598,7 @@ fn wheel_point(hwnd: isize, lparam: isize) -> (f32, f32) {
 
 fn key_char(vkey: usize) -> Option<char> {
     match vkey {
+        0x09 => Some('\t'), // VK_TAB
         0x1b => Some('\u{1b}'),
         0x0d => Some('\n'),       // VK_RETURN: confirm modal
         0x08 => Some('\u{8}'),    // VK_BACK: numeric input backspace

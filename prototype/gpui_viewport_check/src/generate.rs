@@ -101,25 +101,28 @@ pub(crate) fn run(
     let mut next = StudioSculpt::load(&l, &stage)?.context("校准回读失败")?;
     next.runtime()?;
     status("验证和保存校准结果".into());
+    // 视口里的形态键工程和磁盘上的表可能不同步：模型刚打开、或表在别处
+    // 被改过，都会让两者对不上。只有两件事必须挡住本次生成：视口里还有没
+    // 保存的手工修形，以及模型几何已经变了（那样视口画面会和新表脱节）。
+    // 单纯的「来源表过期」不算失败：这次烘焙本来就要重写那张表，末尾也会
+    // 用新结果替换视口里的工程。
     let mut guard = live.as_ref().map(|x| x.lock().unwrap());
+    let mut stale_live = false;
     if let Some(current) = guard.as_ref() {
-        ensure!(
-            current.edit.is_none() && current.compatible(&next) && current.same_revision(&old),
-            "当前模型、编辑状态或文件已改变，请重新打开"
-        );
+        stale_live = check_live(current, &next, &old)?;
     }
     ensure!(
         [bytes(&out)?, bytes(&edits)?] == before,
         "生成期间文件已改变，取消替换"
     );
-    fs::rename(&stage, &out)?;
-    if let Err(e) = fs::rename(stage.with_extension("sculpt.json"), &edits) {
+    replace_file(&stage, &out)?;
+    if let Err(e) = replace_file(&stage.with_extension("sculpt.json"), &edits) {
         if before[0].is_some() {
             let restore = dir.join("restore.json");
             fs::copy(dir.join(out.file_name().unwrap()), &restore)?;
-            fs::rename(restore, &out)?;
+            replace_file(&restore, &out)?;
         } else {
-            fs::rename(&out, &stage)?;
+            replace_file(&out, &stage)?;
         }
         return Err(e).context("校准表写入失败，已回滚");
     }
@@ -127,14 +130,84 @@ pub(crate) fn run(
     if let Some(current) = guard.as_mut() {
         **current = next;
     }
-    let msg = if before[0].is_some() {
+    let mut msg = if before[0].is_some() {
         format!("{report} · 备份 {}", dir.display())
     } else {
         let _ = fs::remove_dir(&dir);
         report
     };
+    if stale_live {
+        msg = format!("{msg} · 视口里的形态键已过期，已换成新烘焙结果");
+    }
     status(msg.clone());
     Ok(msg)
+}
+
+/// 检查视口里的形态键工程能不能被这次烘焙替换。
+///
+/// 返回 true 表示视口里的工程比磁盘旧（本次烘焙会用新结果替换它）。
+fn check_live(current: &StudioSculpt, next: &StudioSculpt, old: &StudioSculpt) -> Result<bool> {
+    ensure!(
+        current.edit.is_none(),
+        "当前模型有未保存的修形，请先保存或撤销后再生成形态键"
+    );
+    ensure!(
+        current.compatible(next),
+        "模型文件已改变，请重新打开模型后再生成形态键"
+    );
+    Ok(!current.same_revision(old))
+}
+
+/// 覆盖式改名。Windows 上杀毒软件与索引器会在文件写完后短暂持有句柄，
+/// 这时 rename 会撞上「拒绝访问」；重试几次就能写上。
+pub(crate) fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                let retryable = error.kind() == std::io::ErrorKind::PermissionDenied && attempt < 9;
+                if !retryable {
+                    return Err(error);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40 * (attempt + 1)));
+                attempt += 1;
+            }
+        }
+    }
+}
+
+/// 视口里的形态键工程比磁盘旧时（来源表不同），不能挡住本次生成。
+#[test]
+#[ignore = "requires FaceIt test assets"]
+fn stale_live_source_does_not_block_the_bake() -> Result<()> {
+    // 测试用的 exe 在 target 下，runtime::resource 找不到随包资产：直接按仓库
+    // 位置取（与 model-core 的 assets_root 同一个约定）。
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters");
+    let source = assets.join("nren-12_preview.glb");
+    let dir = std::env::temp_dir().join(format!("lid-guard-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let model = dir.join("fixture.glb");
+    fs::copy(&source, &model)?;
+    let morph = assets.join("nren-12_preview_faceit_morphs.json");
+    let stale = dir.join("stale_faceit_morphs.json");
+    let fresh = dir.join("fresh_faceit_morphs.json");
+    fs::copy(&morph, &stale)?;
+    fs::copy(&morph, &fresh)?;
+    let l = loader::load_glb(&model)?;
+    let current = StudioSculpt::load(&l, &stale)?.unwrap();
+    let old = StudioSculpt::load(&l, &fresh)?.unwrap();
+    // 来源表不同 → 视口里的工程过期；几何一致 → 允许被本次烘焙替换。
+    assert!(check_live(&current, &current, &old)?);
+    // 视口里还有没保存的修形 → 必须挡住。
+    let mut edited = StudioSculpt::load(&l, &stale)?.unwrap();
+    edited.edit = Some(model_core::face::sculpt::Edit {
+        index: 0,
+        delta: Vec::new(),
+    });
+    assert!(check_live(&edited, &edited, &old).is_err());
+    fs::remove_dir_all(&dir)?;
+    Ok(())
 }
 
 #[test]
@@ -163,6 +236,7 @@ fn regenerate_live() -> Result<()> {
         assert_eq!(rt.names.len(), 52);
         slot = rt.names.iter().position(|k| k == "eyeSquintLeft").unwrap();
         let mut camera = crate::render::CameraState {
+            orthographic: false,
             yaw: 0.,
             pitch: 0.,
             zoom: 1.,

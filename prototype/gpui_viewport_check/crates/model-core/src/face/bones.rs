@@ -52,7 +52,7 @@ const LOWER_FALLOFF: f32 = 0.045;
 pub fn format_eye_pivots(pivots: &[EyePivot]) -> String {
     let mut out = String::from("=== C3 eye bone pivots (landmark estimate → eyeball centre) ===\n");
     if pivots.is_empty() {
-        out.push_str("  no eyeball part found: eye bones keep their landmark estimate\n");
+        out.push_str("  no confirmed eyeball part: eye bones keep their landmark estimate\n");
         return out;
     }
     for pivot in pivots {

@@ -11,12 +11,14 @@ impl GpuRenderer {
     /// screen pixel can be turned back into a 3D point.
     pub fn render_raw(&mut self, camera: CameraState, pose: &PoseState, framing: Option<(Vec3, f32)>) -> Result<RawFrame> {
         let (center, radius) = framing.unwrap_or((self.center, self.radius));
+        let view = compute_view(camera, center, radius);
         let view_projection = compute_view_projection_aspect(camera, center, radius, self.width as f32 / self.height as f32);
         // Headless snapshots always render in the standard preset so artifacts
         // stay byte-identical regardless of the GUI's persisted light choice.
         let uniform = CameraUniform {
             view_projection: view_projection.to_cols_array_2d(),
             shading_mode: [ShadingMode::Standard.as_u32() as f32, 0.0, 0.0, 0.0],
+            view: view.to_cols_array_2d(),
         };
         self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
 
@@ -38,7 +40,7 @@ impl GpuRenderer {
         self.cached_selected_bone = None;
         self.cached_selected_part = None;
         self.cached_morph = None;
-        self.cached_weight_heat = None;
+        self.upload_skin_view(None, 4);
 
         let color_view = self.output.create_view(&wgpu::TextureViewDescriptor::default());
         let depth_view = self.depth.create_view(&wgpu::TextureViewDescriptor::default());

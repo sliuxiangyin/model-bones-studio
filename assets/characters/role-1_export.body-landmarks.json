@@ -1,0 +1,1128 @@
+{
+  "version": 1,
+  "vertex_signature": "8ff080b2127b8e7b",
+  "points": [
+    {
+      "id": "root",
+      "sha_position": [
+        0.0021386594,
+        0.011640315,
+        0.0012807662
+      ],
+      "confidence": 0.5,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.0021386594,
+        0.011640315,
+        0.0012807662
+      ],
+      "edited": false
+    },
+    {
+      "id": "pelvis",
+      "sha_position": [
+        0.0038409159,
+        0.029271781,
+        0.9134407
+      ],
+      "confidence": 0.9995258,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        0.0038409159,
+        0.029271781,
+        0.9134407
+      ],
+      "edited": false
+    },
+    {
+      "id": "spine_01",
+      "sha_position": [
+        0.003393937,
+        -0.012649484,
+        1.0394012
+      ],
+      "confidence": 0.9995258,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        0.003393937,
+        -0.012649484,
+        1.0394012
+      ],
+      "edited": false
+    },
+    {
+      "id": "spine_02",
+      "sha_position": [
+        0.002946958,
+        -0.031121355,
+        1.1653616
+      ],
+      "confidence": 0.9995258,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        0.002946958,
+        -0.031121355,
+        1.1653616
+      ],
+      "edited": false
+    },
+    {
+      "id": "chest",
+      "sha_position": [
+        0.0024105832,
+        -0.008174118,
+        1.3165141
+      ],
+      "confidence": 0.9995258,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        0.0024105832,
+        -0.008174118,
+        1.3165141
+      ],
+      "edited": false
+    },
+    {
+      "id": "neck",
+      "sha_position": [
+        -0.0056259036,
+        0.010273183,
+        1.548865
+      ],
+      "confidence": 0.9999095,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.00039268448,
+        -0.05341831,
+        1.5368247
+      ],
+      "edited": true
+    },
+    {
+      "id": "head",
+      "sha_position": [
+        -0.0014818311,
+        -0.007090986,
+        1.6362264
+      ],
+      "confidence": 0.9999095,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.00096671283,
+        -0.082776085,
+        1.633692
+      ],
+      "edited": true
+    },
+    {
+      "id": "shoulder_l",
+      "sha_position": [
+        0.19157517,
+        0.039224043,
+        1.4399093
+      ],
+      "confidence": 0.99992466,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.16091545,
+        -0.016533233,
+        1.4174827
+      ],
+      "edited": true
+    },
+    {
+      "id": "elbow_l",
+      "sha_position": [
+        0.3474129,
+        0.018177683,
+        1.2193288
+      ],
+      "confidence": 0.990289,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.35022482,
+        -0.018011313,
+        1.2060137
+      ],
+      "edited": true
+    },
+    {
+      "id": "wrist_l",
+      "sha_position": [
+        0.5039693,
+        -0.115889035,
+        1.0905687
+      ],
+      "confidence": 0.9868456,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.5083911,
+        -0.20051645,
+        1.0674987
+      ],
+      "edited": true
+    },
+    {
+      "id": "hand_tip_l",
+      "sha_position": [
+        0.58166766,
+        -0.2233699,
+        0.96206576
+      ],
+      "confidence": 0.97143644,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.56379277,
+        -0.18693477,
+        1.0244882
+      ],
+      "edited": true
+    },
+    {
+      "id": "hip_l",
+      "sha_position": [
+        0.09896041,
+        0.02478432,
+        0.9153651
+      ],
+      "confidence": 0.9995586,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        0.09896041,
+        0.02478432,
+        0.9153651
+      ],
+      "edited": false
+    },
+    {
+      "id": "knee_l",
+      "sha_position": [
+        0.14551874,
+        0.03794148,
+        0.48348555
+      ],
+      "confidence": 0.99196917,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.15444055,
+        -0.025230974,
+        0.48706913
+      ],
+      "edited": true
+    },
+    {
+      "id": "ankle_l",
+      "sha_position": [
+        0.192593,
+        0.042086422,
+        0.0803056
+      ],
+      "confidence": 0.9893271,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.18886662,
+        0.013418771,
+        0.114926495
+      ],
+      "edited": true
+    },
+    {
+      "id": "toe_l",
+      "sha_position": [
+        0.23546974,
+        -0.06950261,
+        0.018422075
+      ],
+      "confidence": 0.98036295,
+      "confirmed": true,
+      "source": "manual",
+      "auto_position": [
+        0.25148132,
+        -0.110896334,
+        0.0211376
+      ],
+      "edited": true
+    },
+    {
+      "id": "shoulder_r",
+      "sha_position": [
+        -0.17520976,
+        0.04015249,
+        1.4205201
+      ],
+      "confidence": 0.99991906,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.15681544,
+        0.039980814,
+        1.417048
+      ],
+      "edited": true
+    },
+    {
+      "id": "elbow_r",
+      "sha_position": [
+        -0.3366683,
+        0.017575724,
+        1.2310128
+      ],
+      "confidence": 0.9911493,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.3467586,
+        0.018311627,
+        1.2200836
+      ],
+      "edited": true
+    },
+    {
+      "id": "wrist_r",
+      "sha_position": [
+        -0.4970588,
+        -0.1065919,
+        1.0970019
+      ],
+      "confidence": 0.9883415,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.4931787,
+        -0.16074556,
+        1.0798823
+      ],
+      "edited": true
+    },
+    {
+      "id": "hand_tip_r",
+      "sha_position": [
+        -0.54895526,
+        -0.18747377,
+        1.0336305
+      ],
+      "confidence": 0.9749706,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        -0.54895526,
+        -0.18747377,
+        1.0336305
+      ],
+      "edited": false
+    },
+    {
+      "id": "hip_r",
+      "sha_position": [
+        -0.091278575,
+        0.026775822,
+        0.9115163
+      ],
+      "confidence": 0.9995258,
+      "confirmed": false,
+      "source": "mediapipe_pose",
+      "auto_position": [
+        -0.091278575,
+        0.026775822,
+        0.9115163
+      ],
+      "edited": false
+    },
+    {
+      "id": "knee_r",
+      "sha_position": [
+        -0.14539884,
+        0.037940845,
+        0.48254818
+      ],
+      "confidence": 0.99456316,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.1506564,
+        -0.022362556,
+        0.47477713
+      ],
+      "edited": true
+    },
+    {
+      "id": "ankle_r",
+      "sha_position": [
+        -0.190089,
+        0.047956243,
+        0.09435336
+      ],
+      "confidence": 0.9921571,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.1845893,
+        0.009861859,
+        0.10006775
+      ],
+      "edited": true
+    },
+    {
+      "id": "toe_r",
+      "sha_position": [
+        -0.23001629,
+        -0.04073151,
+        0.02506201
+      ],
+      "confidence": 0.9830835,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.2476981,
+        -0.1105542,
+        0.017220393
+      ],
+      "edited": true
+    },
+    {
+      "id": "jaw",
+      "sha_position": [
+        -0.00018235431,
+        -0.09503632,
+        1.5588268
+      ],
+      "confidence": 0.85,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.00018235431,
+        -0.09503632,
+        1.5588268
+      ],
+      "edited": false
+    },
+    {
+      "id": "eye_l",
+      "sha_position": [
+        0.034470618,
+        -0.0857448,
+        1.668107
+      ],
+      "confidence": 0.25,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.042387653,
+        -0.119276285,
+        1.6336592
+      ],
+      "edited": true
+    },
+    {
+      "id": "eye_r",
+      "sha_position": [
+        -0.034388892,
+        -0.08218622,
+        1.6683128
+      ],
+      "confidence": 0.25,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.042364705,
+        -0.119276285,
+        1.6336592
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_1_l",
+      "sha_position": [
+        0.51036847,
+        -0.17026137,
+        1.077553
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.51105225,
+        -0.1740275,
+        1.0737766
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_2_l",
+      "sha_position": [
+        0.51327825,
+        -0.1928584,
+        1.0608892
+      ],
+      "confidence": 1.0,
+      "confirmed": true,
+      "source": "manual",
+      "auto_position": [
+        0.5146401,
+        -0.19103165,
+        1.0610499
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_3_l",
+      "sha_position": [
+        0.5189941,
+        -0.21421836,
+        1.0467569
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.5183782,
+        -0.2119938,
+        1.0487279
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_4_l",
+      "sha_position": [
+        0.52474165,
+        -0.23126179,
+        1.033803
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.52474165,
+        -0.23126179,
+        1.033803
+      ],
+      "edited": false
+    },
+    {
+      "id": "index_1_l",
+      "sha_position": [
+        0.5575831,
+        -0.19053668,
+        1.04457
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.5560301,
+        -0.19325292,
+        1.0480369
+      ],
+      "edited": true
+    },
+    {
+      "id": "index_2_l",
+      "sha_position": [
+        0.57368183,
+        -0.2125933,
+        1.0243303
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.5721317,
+        -0.2105179,
+        1.0264473
+      ],
+      "edited": true
+    },
+    {
+      "id": "index_3_l",
+      "sha_position": [
+        0.5762135,
+        -0.22306365,
+        1.0095444
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.5762135,
+        -0.22306365,
+        1.0095444
+      ],
+      "edited": false
+    },
+    {
+      "id": "index_4_l",
+      "sha_position": [
+        0.57520294,
+        -0.23361014,
+        0.9927809
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.57520294,
+        -0.23361014,
+        0.9927809
+      ],
+      "edited": false
+    },
+    {
+      "id": "middle_1_l",
+      "sha_position": [
+        0.5595557,
+        -0.17504428,
+        1.038776
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.5595557,
+        -0.17504428,
+        1.038776
+      ],
+      "edited": false
+    },
+    {
+      "id": "middle_2_l",
+      "sha_position": [
+        0.57493263,
+        -0.1860445,
+        1.015966
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.57819057,
+        -0.19047259,
+        1.0097244
+      ],
+      "edited": true
+    },
+    {
+      "id": "middle_3_l",
+      "sha_position": [
+        0.5810605,
+        -0.19828041,
+        0.99778056
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.58135206,
+        -0.20288104,
+        0.9908348
+      ],
+      "edited": true
+    },
+    {
+      "id": "middle_4_l",
+      "sha_position": [
+        0.5800283,
+        -0.21392857,
+        0.9734178
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.5800283,
+        -0.21392857,
+        0.9734178
+      ],
+      "edited": false
+    },
+    {
+      "id": "ring_1_l",
+      "sha_position": [
+        0.55849975,
+        -0.15638846,
+        1.025096
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.556716,
+        -0.15591185,
+        1.0290177
+      ],
+      "edited": true
+    },
+    {
+      "id": "ring_2_l",
+      "sha_position": [
+        0.57272196,
+        -0.16751689,
+        0.99939954
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.57272196,
+        -0.16751689,
+        0.99939954
+      ],
+      "edited": false
+    },
+    {
+      "id": "ring_3_l",
+      "sha_position": [
+        0.57657105,
+        -0.17797758,
+        0.9793262
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.57657105,
+        -0.17797758,
+        0.9793262
+      ],
+      "edited": false
+    },
+    {
+      "id": "ring_4_l",
+      "sha_position": [
+        0.57529354,
+        -0.18629827,
+        0.9648047
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        0.57529354,
+        -0.18629827,
+        0.9648047
+      ],
+      "edited": false
+    },
+    {
+      "id": "pinky_1_l",
+      "sha_position": [
+        0.5578517,
+        -0.13767365,
+        1.0067774
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.55076915,
+        -0.1376627,
+        1.0198724
+      ],
+      "edited": true
+    },
+    {
+      "id": "pinky_2_l",
+      "sha_position": [
+        0.56567353,
+        -0.14150672,
+        0.9918458
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.56380004,
+        -0.1403105,
+        0.99553293
+      ],
+      "edited": true
+    },
+    {
+      "id": "pinky_3_l",
+      "sha_position": [
+        0.5690901,
+        -0.14873426,
+        0.9738042
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.5684876,
+        -0.14674123,
+        0.9785778
+      ],
+      "edited": true
+    },
+    {
+      "id": "pinky_4_l",
+      "sha_position": [
+        0.571615,
+        -0.15706445,
+        0.9562707
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        0.5698505,
+        -0.15484685,
+        0.9617131
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_1_r",
+      "sha_position": [
+        -0.5118201,
+        -0.17766614,
+        1.0741377
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.509084,
+        -0.13945687,
+        1.0854368
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_2_r",
+      "sha_position": [
+        -0.51395285,
+        -0.19714019,
+        1.0593791
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.51665515,
+        -0.1629359,
+        1.0703071
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_3_r",
+      "sha_position": [
+        -0.5185326,
+        -0.21298918,
+        1.0477834
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.51719165,
+        -0.20834121,
+        1.0515014
+      ],
+      "edited": true
+    },
+    {
+      "id": "thumb_4_r",
+      "sha_position": [
+        -0.52499104,
+        -0.23225383,
+        1.0336115
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.52467626,
+        -0.23117346,
+        1.0338002
+      ],
+      "edited": true
+    },
+    {
+      "id": "index_1_r",
+      "sha_position": [
+        -0.5637737,
+        -0.19890364,
+        1.0377312
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.55608416,
+        -0.1729652,
+        1.0436839
+      ],
+      "edited": true
+    },
+    {
+      "id": "index_2_r",
+      "sha_position": [
+        -0.5731285,
+        -0.21169747,
+        1.0250773
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.57455,
+        -0.21420136,
+        1.0224825
+      ],
+      "edited": true
+    },
+    {
+      "id": "index_3_r",
+      "sha_position": [
+        -0.5763423,
+        -0.22667074,
+        1.0039316
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.5763423,
+        -0.22667074,
+        1.0039316
+      ],
+      "edited": false
+    },
+    {
+      "id": "index_4_r",
+      "sha_position": [
+        -0.576172,
+        -0.23847374,
+        0.98510104
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.5752049,
+        -0.23313855,
+        0.9933256
+      ],
+      "edited": true
+    },
+    {
+      "id": "middle_1_r",
+      "sha_position": [
+        -0.56175065,
+        -0.16823503,
+        1.0292344
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.5458974,
+        -0.13949117,
+        1.0366325
+      ],
+      "edited": true
+    },
+    {
+      "id": "middle_2_r",
+      "sha_position": [
+        -0.5799384,
+        -0.19291855,
+        1.0062616
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.5799384,
+        -0.19291855,
+        1.0062616
+      ],
+      "edited": false
+    },
+    {
+      "id": "middle_3_r",
+      "sha_position": [
+        -0.5815568,
+        -0.20753467,
+        0.98351496
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.5815568,
+        -0.20753467,
+        0.98351496
+      ],
+      "edited": false
+    },
+    {
+      "id": "middle_4_r",
+      "sha_position": [
+        -0.58030295,
+        -0.22081663,
+        0.9629119
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.57949424,
+        -0.21701811,
+        0.96844
+      ],
+      "edited": true
+    },
+    {
+      "id": "ring_1_r",
+      "sha_position": [
+        -0.5531286,
+        -0.14456317,
+        1.0213672
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.53796107,
+        -0.12142426,
+        1.0275735
+      ],
+      "edited": true
+    },
+    {
+      "id": "ring_2_r",
+      "sha_position": [
+        -0.57172686,
+        -0.16663077,
+        1.0012653
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.57172686,
+        -0.16663077,
+        1.0012653
+      ],
+      "edited": false
+    },
+    {
+      "id": "ring_3_r",
+      "sha_position": [
+        -0.5767226,
+        -0.17906028,
+        0.97740495
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.5767226,
+        -0.17906028,
+        0.97740495
+      ],
+      "edited": false
+    },
+    {
+      "id": "ring_4_r",
+      "sha_position": [
+        -0.57587725,
+        -0.19221133,
+        0.9537488
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.574862,
+        -0.18753403,
+        0.96232444
+      ],
+      "edited": true
+    },
+    {
+      "id": "pinky_1_r",
+      "sha_position": [
+        -0.55039656,
+        -0.12847288,
+        1.0144819
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.5424913,
+        -0.1220948,
+        1.0197207
+      ],
+      "edited": true
+    },
+    {
+      "id": "pinky_2_r",
+      "sha_position": [
+        -0.56490785,
+        -0.14093421,
+        0.99380666
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.5630032,
+        -0.14000523,
+        0.99682105
+      ],
+      "edited": true
+    },
+    {
+      "id": "pinky_3_r",
+      "sha_position": [
+        -0.56859106,
+        -0.14699271,
+        0.97797984
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "geometry_t_pose",
+      "auto_position": [
+        -0.56859106,
+        -0.14699271,
+        0.97797984
+      ],
+      "edited": false
+    },
+    {
+      "id": "pinky_4_r",
+      "sha_position": [
+        -0.5699543,
+        -0.15523192,
+        0.9612765
+      ],
+      "confidence": 1.0,
+      "confirmed": false,
+      "source": "manual",
+      "auto_position": [
+        -0.56924295,
+        -0.15352793,
+        0.96442133
+      ],
+      "edited": true
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+//! Shared mode transitions for the toolbar, GPUI and native viewport.
+use super::{AppMode, StudioPrototype};
+
+impl AppMode {
+    pub(crate) const ALL: [Self; 3] = [Self::Edit, Self::Pose, Self::Annotate];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Edit => "编辑模式",
+            Self::Pose => "姿态模式",
+            Self::Annotate => "标注模式",
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Edit => Self::Pose,
+            Self::Pose => Self::Annotate,
+            Self::Annotate => Self::Edit,
+        }
+    }
+}
+
+fn plain_tab(key: &str, modified: bool) -> bool {
+    !modified && (key == "\t" || key.eq_ignore_ascii_case("tab"))
+}
+
+impl StudioPrototype {
+    pub(crate) fn mode_key(&mut self, key: &str, modified: bool, held: bool) -> bool {
+        if !plain_tab(key, modified) || self.model_picker_open {
+            return false;
+        }
+        if !held {
+            self.enter_app_mode(self.app_mode.next());
+        }
+        true
+    }
+
+    pub(crate) fn enter_app_mode(&mut self, mode: AppMode) {
+        self.mode_menu_open = false;
+        self.light_menu_open = false;
+        if self.app_mode == mode {
+            if mode == AppMode::Annotate {
+                self.annotation_expanded = true;
+            }
+            if mode == AppMode::Pose {
+                self.pose_panel_expanded = true;
+            }
+            return;
+        }
+        if self.sculpt_camera.is_some() || self.bake_confirm || self.bake_rx.is_some() {
+            self.status = "请先结束雕刻或烘焙，再切换模式".into();
+            return;
+        }
+        if self.model_open_rx.is_some() || self.model_picker_open || self.dialog_pending() {
+            return;
+        }
+        if mode == AppMode::Annotate && self.auto_detect_rx.is_some() {
+            self.status = "正在自动识别，请等待识别结束再进入标注模式".into();
+            return;
+        }
+        if self.annotation_adjust_active {
+            if self.annotation_busy() {
+                return;
+            }
+            self.cancel_annotation_drag();
+            if self.annotation_dirty() || self.hand_editor_active() {
+                self.annotation_adjust_active = false;
+                self.annotation_suspended = true;
+                self.annotation_expanded = false;
+            } else {
+                self.finish_adjustment();
+            }
+        }
+        self.cancel_pose_modal();
+        self.app_mode = mode;
+        self.pose_selected = None;
+        self.pose_hover = None;
+        self.pose_modal = None;
+        self.pose_msg = None;
+        self.drag_origin = None;
+        self.pending_pick = None;
+        self.set_selected(None);
+        if mode == AppMode::Annotate {
+            if std::mem::take(&mut self.annotation_suspended) {
+                self.annotation_adjust_active = true;
+            } else {
+                self.begin_adjustment();
+            }
+            self.annotation_expanded = true;
+        }
+        if mode == AppMode::Pose {
+            self.pose_panel_expanded = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppMode, plain_tab};
+    #[test]
+    fn mode_menu_and_tab_cycle_agree() {
+        let mut mode = AppMode::Edit;
+        for expected in AppMode::ALL {
+            assert_eq!(mode, expected);
+            mode = mode.next();
+        }
+        assert_eq!(mode, AppMode::Edit);
+        assert!(plain_tab("tab", false) && plain_tab("\t", false));
+        assert!(!plain_tab("tab", true) && !plain_tab("t", false));
+    }
+}

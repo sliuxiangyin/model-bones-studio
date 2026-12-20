@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "geometry_signature": "66e418bc1ff7cf4c",
+  "parts": [
+    {
+      "node": "HG_Body",
+      "primitive": 0,
+      "kind": "body"
+    }
+  ]
+}

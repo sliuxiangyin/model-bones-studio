@@ -401,9 +401,13 @@ impl HandLandmarker {
         if status != MP_STATUS_OK {
             return Err(take_error(lib, status, error));
         }
+        let multiple = result.hand_landmarks_count > 1;
         let detection = read_result(&result);
         // SAFETY: `result` was just populated by the call above and is closed once.
         unsafe { (lib.close_result)(&mut result) };
+        if multiple {
+            bail!("框内有多只手，请只框选目标手");
+        }
         Ok(detection)
     }
 }
@@ -518,6 +522,12 @@ pub fn detect_png(path: &Path, model: &Path) -> Result<HandDetection> {
         .to_rgba8();
     let (width, height) = decoded.dimensions();
     detect_rgba(width, height, &decoded.into_raw(), model)
+}
+
+/// 允许检测到第二只手以拒绝歧义框；CLI 仍按单手配置运行。
+pub(super) fn detect_single(image: &image::RgbaImage, model: &Path) -> Result<HandDetection> {
+    let image = HandImage::from_rgba(image.width(), image.height(), image.as_raw())?;
+    HandLandmarker::new(model, 2, 0.5)?.detect(&image)
 }
 
 pub fn detect_rgba(

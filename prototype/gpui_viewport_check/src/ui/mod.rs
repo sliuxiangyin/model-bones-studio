@@ -1,5 +1,8 @@
+mod annotation_groups;
 mod annotation_label;
 mod annotation_window;
+mod hand_editor;
+mod pose_window;
 pub(crate) mod compass;
 pub(crate) mod gizmo;
 pub(crate) mod inspector;

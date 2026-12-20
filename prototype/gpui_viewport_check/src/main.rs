@@ -5,6 +5,7 @@ mod cli;
 mod face;
 mod glb_info;
 mod hand;
+mod pose_detect;
 mod regen;
 mod ui;
 

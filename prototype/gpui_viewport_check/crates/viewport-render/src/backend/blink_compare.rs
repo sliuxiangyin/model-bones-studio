@@ -121,6 +121,7 @@ fn blink_compare() -> Result<()> {
     let offset = scene(focus) - r.center;
     let dist = offset.z + width * 1.94;
     let camera = CameraState {
+        orthographic: false,
         yaw: 0.,
         pitch: 0.,
         zoom: r.radius * 3.2 / dist,

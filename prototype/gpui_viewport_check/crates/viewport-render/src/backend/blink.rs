@@ -409,6 +409,7 @@ fn blink_gpu() -> Result<()> {
         &file,
     )?;
     let mut camera = CameraState {
+        orthographic: false,
         yaw: 0.,
         pitch: 0.,
         zoom: 1.,
@@ -609,6 +610,7 @@ fn lash_preview() -> Result<()> {
     let path = crate::runtime::model_path()?;
     let mut r = pollster::block_on(GpuRenderer::new(&path))?;
     let mut cam = CameraState {
+        orthographic: false,
         yaw: 0.,
         pitch: 0.,
         zoom: 1.,

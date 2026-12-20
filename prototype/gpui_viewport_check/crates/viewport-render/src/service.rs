@@ -10,8 +10,12 @@ use std::{
 };
 
 use glam::Vec3;
+mod geometry;
+pub(crate) mod inspection;
+pub use inspection::{BoneStats, SkinView, VertexSample};
 
 use crate::loader::Component;
+use model_core::face::parts::PartClassification;
 use crate::pipeline::{emit_report, evaluate_draft_rig, evaluate_skinning};
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
 use crate::backend::{AnnotationOverlayState, GpuContext, GpuRenderer, MAX_PICK_POINTS, PickAnswer};
@@ -29,6 +33,7 @@ use crate::skeleton::DraftSkeleton;
 pub struct PickRequest {
     points: Vec<(u32, u32)>,
     sequence: u64,
+    inspect: bool,
 }
 
 impl PickRequest {
@@ -36,10 +41,17 @@ impl PickRequest {
     /// sequence is echoed back in [`PickAnswer`] so the UI can tell whether
     /// an answer belongs to the request it is waiting for.
     pub fn ask(&mut self, point: (u32, u32)) -> u64 {
+        self.inspect = false;
         self.points.clear();
         self.points.push(point);
         self.sequence += 1;
         self.sequence
+    }
+
+    pub fn ask_vertex(&mut self, point: (u32, u32)) -> u64 {
+        let seq = self.ask(point);
+        self.inspect = true;
+        seq
     }
 
     /// Take the pending request, if any. Returns `None` when nothing was
@@ -48,12 +60,13 @@ impl PickRequest {
         if self.points.is_empty() {
             return None;
         }
-        Some(PickRequestData { sequence: self.sequence, points: std::mem::take(&mut self.points) })
+        Some(PickRequestData { inspect: self.inspect, sequence: self.sequence, points: std::mem::take(&mut self.points) })
     }
 }
 
 /// One taken pick request: the pixels to sample and the sequence to echo.
 pub struct PickRequestData {
+    pub inspect: bool,
     pub sequence: u64,
     pub points: Vec<(u32, u32)>,
 }
@@ -83,6 +96,11 @@ pub enum RenderCommand {
 /// Rig data shared from the render thread to the UI thread for bone picking,
 /// component labels and pose buttons.
 pub struct SharedRig {
+    pub bone_stats: Vec<BoneStats>,
+    pub triangle_view_available: bool,
+    pub loading_textures: bool,
+    pub loading_shapes: bool,
+    pub load_error: Option<String>,
     pub sculpt: Option<Arc<Mutex<crate::backend::sculpt::StudioSculpt>>>,
     pub morph_owner: Option<u32>,
     pub skeleton: Arc<DraftSkeleton>,
@@ -93,6 +111,32 @@ pub struct SharedRig {
     pub components: Vec<Component>,
     /// Head shell for face-landmark surface snapping (scene space).
     pub face_snap: Option<Arc<FaceSnapMesh>>,
+    body_surface: Arc<model_core::skinning::BodyMesh>,
+    correction: std::sync::OnceLock<model_core::correction::Geometry>,
+    /// P2-0 部件分类结果（含人工确认）：对象树的部件确认入口读它。
+    pub part_classifications: Vec<PartClassification>,
+    /// Source GLB node for each classification, in primitive order.
+    pub part_nodes: Vec<usize>,
+    /// 部件几何签名：写 sidecar 时带上，部件几何变了旧确认作废。
+    pub part_signature: String,
+    /// 渲染线程当前加载的文件；部件确认的 sidecar 写在它旁边。
+    pub model_path: std::path::PathBuf,
+}
+
+impl SharedRig {
+    /// One spatial index per published bind mesh. Never cache across a reload.
+    pub fn correction_geometry(&self) -> &model_core::correction::Geometry {
+        self.correction.get_or_init(|| {
+            let body = &self.body_surface;
+            let skin = (&body.positions[..], body.triangles.as_flattened());
+            let Some(shell) = self.face_snap.as_ref() else {
+                // A joined head and torso may not have a separate head component.
+                return model_core::correction::Geometry::character(skin, skin);
+            };
+            let face: Vec<_> = shell.positions.iter().map(|p| Vec3::new(p.x, -p.z, p.y)).collect();
+            model_core::correction::Geometry::character(skin, (&face, shell.triangles.as_flattened()))
+        })
+    }
 }
 
 /// Replaceable shared-rig slot so a body re-bind can publish a fresh skeleton /
@@ -100,6 +144,7 @@ pub struct SharedRig {
 #[derive(Clone, Default)]
 pub struct SharedRigHandle {
     inner: Arc<std::sync::RwLock<Option<Arc<SharedRig>>>>,
+    inspection: Arc<inspection::Inspection>,
 }
 
 impl SharedRigHandle {
@@ -113,6 +158,9 @@ impl SharedRigHandle {
 
     pub fn set(&self, rig: SharedRig) {
         if let Ok(mut guard) = self.inner.write() {
+            if guard.as_ref().is_none_or(|old| !Arc::ptr_eq(&old.body_surface, &rig.body_surface)) {
+                self.clear_vertex_sample();
+            }
             *guard = Some(Arc::new(rig));
         }
     }
@@ -138,6 +186,11 @@ pub struct SurfaceBridge {
 /// Publish the rig of the loaded model to the UI (picking, pose buttons).
 fn publish_rig(renderer: &GpuRenderer, shared_rig: &SharedRigHandle) {
     shared_rig.set(SharedRig {
+        triangle_view_available: renderer.supports_triangle_view(),
+        bone_stats: inspection::statistics(&renderer.body_slots, renderer.skeleton.bones.len()),
+        loading_textures: renderer.loading_textures(),
+        loading_shapes: renderer.loading_shapes(),
+        load_error: (!renderer.stream_errors().is_empty()).then(||renderer.stream_errors().join("；")),
         sculpt: renderer.sculpt.clone(),
         morph_owner: renderer.sculpt.as_ref().map(|s| s.lock().unwrap().owner()),
         skeleton: renderer.skeleton.clone(),
@@ -146,6 +199,12 @@ fn publish_rig(renderer: &GpuRenderer, shared_rig: &SharedRigHandle) {
         radius: renderer.radius,
         components: renderer.components().to_vec(),
         face_snap: renderer.face_snap.clone(),
+        body_surface: renderer.body_mesh.clone(),
+        correction: Default::default(),
+        part_classifications: renderer.classifications.clone(),
+        part_nodes: renderer.parts().iter().map(|p| p.source_node).collect(),
+        part_signature: renderer.part_signature.clone(),
+        model_path: renderer.model_path.clone(),
     });
 }
 
@@ -176,8 +235,17 @@ fn publish_annotations(
     let mut points = body;
     points.extend(face);
     let keep = (state.show_body, state.show_face, state.visible);
+    let mut used = vec![false; renderer.weights.palette.len()];
+    for w in renderer.weights.per_vertex.iter().flatten().filter(|w| w.weight > 0.0001) {
+        if let Some(slot) = used.get_mut(w.bone as usize) { *slot = true; }
+    }
+    let weighted_fingers = ["_l", "_r"].map(|side| renderer.weights.palette.iter().zip(&used)
+        .filter(|(name, active)| **active && name.ends_with(side)
+            && model_core::config::BoneName::parse(name).is_some_and(|bone| bone.is_finger())).count());
     *state = AnnotationOverlayState {
         show_body: keep.0,
+        show_fingers: state.show_fingers,
+        weighted_fingers,
         show_face: keep.1,
         visible: keep.2,
         points,
@@ -232,7 +300,10 @@ pub fn spawn_renderer(
             Ok(path) => path,
             Err(error) => { let _ = frame_tx.send(Err(format!("Model asset not found: {error:#}"))); return; }
         };
-        let mut renderer = match pollster::block_on(GpuRenderer::new(&model_path)) {
+        let mut first_frame = Some(std::time::Instant::now());
+        let geometry = geometry::Queue::new();
+        let mut pending: Option<geometry::Pending> = None;
+        let mut renderer = match pollster::block_on(GpuRenderer::new_progressive(&model_path,crate::config::WIDTH,crate::config::HEIGHT)) {
             Ok(renderer) => renderer,
             Err(error) => { let _ = frame_tx.send(Err(format!("Model/WGPU initialization failed: {error:#}"))); return; }
         };
@@ -256,9 +327,10 @@ pub fn spawn_renderer(
             Err(error) => { let _ = frame_tx.send(Err(format!("Rig reference not found: {error:#}"))); return; }
         };
         let sink = ArtifactReportSink::new();
+        let measure_first = std::env::var_os("MBS_FIRST_FRAME_ONLY").is_some();
         let (summary, full_report, _passed) = evaluate_draft_rig(&renderer.skeleton, &renderer.landmarks, &reference_path);
         println!("{full_report}");
-        emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
+        if !measure_first { emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt"); }
         if let Ok(mut guard) = rig_summary.lock() {
             *guard = summary;
         }
@@ -266,7 +338,7 @@ pub fn spawn_renderer(
         let (skin_panel, skin_report, _skin_passed) =
             evaluate_skinning(&renderer.weights, &renderer.body_mesh, &renderer.skeleton);
         println!("{skin_report}");
-        emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
+        if !measure_first { emit_report(&sink, &skin_report, "p1-2-weights-report.txt"); }
         if let Ok(mut guard) = skin_summary.lock() {
             *guard = skin_panel;
         }
@@ -278,6 +350,7 @@ pub fn spawn_renderer(
         // and presented immediately, with no colour readback in the common case.
         let mut last_hidden: HashSet<String> = HashSet::new();
         let mut last_camera: Option<CameraState> = None;
+        let mut last_skin_view = None;
         let mut last_shading: Option<ShadingMode> = None;
         let mut last_pose: Option<PoseState> = None;
         let mut last_selected: Option<Option<usize>> = None;
@@ -295,16 +368,7 @@ pub fn spawn_renderer(
                             .reload_body(&model_path)
                             .map_err(|error| format!("身体骨架重算失败：{error:#}"));
                         if result.is_ok() {
-                            shared_rig.set(SharedRig {
-                                sculpt: renderer.sculpt.clone(),
-                                morph_owner: renderer.sculpt.as_ref().map(|s| s.lock().unwrap().owner()),
-                                skeleton: renderer.skeleton.clone(),
-                                bind: RigBind::build(&renderer.skeleton),
-                                center: renderer.center,
-                                radius: renderer.radius,
-                                components: renderer.components().to_vec(),
-                                face_snap: renderer.face_snap.clone(),
-                            });
+                            publish_rig(&renderer, &shared_rig);
                             if let Ok(reference_path) = crate::runtime::resource("assets/characters/nren-12_p1_rig_v1_sha_axes.json") {
                                 let (summary, full_report, _) = evaluate_draft_rig(&renderer.skeleton, &renderer.landmarks, &reference_path);
                                 emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
@@ -313,6 +377,9 @@ pub fn spawn_renderer(
                             let (skin_panel, skin_report, _) = evaluate_skinning(&renderer.weights, &renderer.body_mesh, &renderer.skeleton);
                             emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
                             if let Ok(mut guard) = skin_summary.lock() { *guard = skin_panel; }
+                            // The candidates came from the sidecar, so the drawer
+                            // has to show the new ones after a rebuild.
+                            publish_annotations(&renderer, &model_path, &annotation_overlay);
                         }
                         let _ = reply.send(result);
                         // Force the next iteration to redraw everything from the new skeleton.
@@ -328,53 +395,66 @@ pub fn spawn_renderer(
                         last_aspect = 0.0;
                     }
                     RenderCommand::LoadModel { path, reply } => {
-                        let result = renderer
-                            .reload_model(&path)
-                            .map_err(|error| format!("模型加载失败：{error:#}"));
-                        if result.is_ok() {
-                            model_path = path.clone();
-                            // Shape names and weights follow the new model.
-                            let names = renderer.morph_names().to_vec();
-                            if let Ok(mut guard) = morph_names.lock() {
-                                *guard = names.clone();
-                            }
-                            if let Ok(mut guard) = morph_weights.lock() {
-                                *guard = vec![0.0; names.len()];
-                            }
-                            // The rig, the annotation candidates and the reports
-                            // all have to describe the new file.
-                            publish_rig(&renderer, &shared_rig);
-                            publish_annotations(&renderer, &model_path, &annotation_overlay);
-                            if let Ok(reference_path) =
-                                crate::runtime::resource("assets/characters/nren-12_p1_rig_v1_sha_axes.json")
-                            {
-                                let (summary, full_report, _) = evaluate_draft_rig(
-                                    &renderer.skeleton,
-                                    &renderer.landmarks,
-                                    &reference_path,
-                                );
-                                emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
-                                if let Ok(mut guard) = rig_summary.lock() { *guard = summary; }
-                            }
-                            let (skin_panel, skin_report, _) =
-                                evaluate_skinning(&renderer.weights, &renderer.body_mesh, &renderer.skeleton);
-                            emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
-                            if let Ok(mut guard) = skin_summary.lock() { *guard = skin_panel; }
-                        }
-                        let _ = reply.send(result);
-                        // Force the next iteration to redraw everything from the new model.
-                        last_camera = None;
-                        last_pose = None;
-                        last_selected = None;
-                        last_selected_part = None;
-                        last_morph.clear();
-                        last_hidden.clear();
-                        last_hidden_bones.clear();
-                        last_overlay = None;
-                        last_annotation = None;
-                        last_aspect = 0.0;
+                        pending = Some(geometry.request(path,reply));
                     }
                 }
+            }
+            if let Some(done) = pending.as_ref().and_then(geometry::Pending::poll) {
+                let job = pending.take().unwrap();
+                let path = job.path;
+                let reply = job.reply;
+                let result = done.and_then(|model|renderer.install_model(&path,model,true)
+                    .map_err(|e|format!("模型加载失败：{e:#}")));
+                if result.is_ok() { first_frame = Some(job.start); }
+                if result.is_ok() {
+                    model_path = path.clone();
+                    // Shape names and weights follow the new model.
+                    let names = renderer.morph_names().to_vec();
+                    if let Ok(mut guard) = morph_names.lock() {
+                        *guard = names.clone();
+                    }
+                    if let Ok(mut guard) = morph_weights.lock() {
+                        *guard = vec![0.0; names.len()];
+                    }
+                    // The rig, the annotation candidates and the reports
+                    // all have to describe the new file.
+                    publish_rig(&renderer, &shared_rig);
+                    publish_annotations(&renderer, &model_path, &annotation_overlay);
+                    if let Ok(reference_path) =
+                        crate::runtime::resource("assets/characters/nren-12_p1_rig_v1_sha_axes.json")
+                    {
+                        let (summary, full_report, _) = evaluate_draft_rig(
+                            &renderer.skeleton,
+                            &renderer.landmarks,
+                            &reference_path,
+                        );
+                        emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
+                        if let Ok(mut guard) = rig_summary.lock() { *guard = summary; }
+                    }
+                    let (skin_panel, skin_report, _) =
+                        evaluate_skinning(&renderer.weights, &renderer.body_mesh, &renderer.skeleton);
+                    emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
+                    if let Ok(mut guard) = skin_summary.lock() { *guard = skin_panel; }
+                }
+                let _ = reply.send(result);
+                // Force the next iteration to redraw everything from the new model.
+                last_camera = None;
+                last_pose = None;
+                last_selected = None;
+                last_selected_part = None;
+                last_morph.clear();
+                last_hidden.clear();
+                last_hidden_bones.clear();
+                last_overlay = None;
+                last_annotation = None;
+                last_aspect = 0.0;
+            }
+            if renderer.poll_background() {
+                let names = renderer.morph_names().to_vec();
+                if let Ok(mut guard) = morph_names.lock() { *guard = names.clone(); }
+                if let Ok(mut guard) = morph_weights.lock() { guard.resize(names.len(),0.0); }
+                publish_rig(&renderer, &shared_rig);
+                last_camera = None;
             }
             let mut bridge_disconnected = false;
             let surface_texture = if let Some(bridge) = &surface_bridge {
@@ -440,7 +520,7 @@ pub fn spawn_renderer(
                 *names = renderer.morph_names().to_vec();
                 morph_weights.lock().unwrap().resize(names.len(), 0.0);
             }
-            let (pose_snapshot, selected_snapshot, selected_part_snapshot, morph_snapshot) = if renderer.sculpt_active {
+            let (pose_snapshot, selected_snapshot, selected_part_snapshot, morph_snapshot) = if renderer.sculpt_active || annotation_snapshot.visible {
                 (PoseState::rest(crate::config::JOINT_COUNT), None, None, Vec::new())
             } else {
                 (pose_snapshot, selected_snapshot, selected_part_snapshot, morph_weights.lock().map(|guard| guard.clone()).unwrap_or_default())
@@ -457,7 +537,10 @@ pub fn spawn_renderer(
             }
             // The UI asks for specific pixels; the mask itself stays on the GPU.
             let pick = pick_request.lock().ok().and_then(|mut guard| guard.take());
-            let dirty = sculpt_changed || surface_texture.is_some()
+            let skin_view = if renderer.sculpt_active || annotation_snapshot.visible {
+                SkinView::Off
+            } else { shared_rig.skin_view() };
+            let dirty = last_skin_view != Some(skin_view) || renderer.poll_light(shading) || sculpt_changed || surface_texture.is_some()
                 || hidden != last_hidden
                 || last_camera != Some(camera)
                 || last_shading != Some(shading)
@@ -481,11 +564,12 @@ pub fn spawn_renderer(
             }
             // Bone overlay visibility: cheap state write; the renderer caches
             // the set and only re-uploads the compute mask on a real change.
+            renderer.set_skin_view(skin_view as u32);
             renderer.set_hidden_bones(&hidden_bones_snapshot);
             renderer.set_pose_overlay(overlay_snapshot.clone());
             // Pose mode selects controllers, not deform bones: keep the weight
             // heat / bone-selection highlight off while controllers are shown.
-            let render_selected_snapshot = if overlay_snapshot.active || annotation_snapshot.visible { None } else { selected_snapshot };
+            let render_selected_snapshot = if (overlay_snapshot.active && skin_view != SkinView::Weight) || annotation_snapshot.visible { None } else { selected_snapshot };
             let pick_points = pick.as_ref().map(|request| {
                 request
                     .points
@@ -514,8 +598,21 @@ pub fn spawn_renderer(
             };
             match frame_result {
                 Ok(frame) => {
+                    if let Some(start) = first_frame.take() {
+                        if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
+                            println!("[load] first geometry {}={}ms",if frame.color.is_empty(){"present"}else{"readback"},start.elapsed().as_millis());
+                        }
+                        if !measure_first { renderer.start_background(); }
+                    }
                     last_hidden = hidden;
                     last_camera = Some(camera);
+                    if let Some(request) = pick.as_ref().filter(|r| r.inspect)
+                        && let Some(&pixel) = request.points.first() {
+                        let part = frame.pick_ids.as_ref().and_then(|ids| ids.first()).copied().unwrap_or(0);
+                        let sample = inspection::sample(&renderer, &pose_snapshot, camera, aspect, pixel, part);
+                        shared_rig.publish_vertex(request.sequence, sample);
+                    }
+                    last_skin_view = Some(skin_view);
                     last_shading = Some(shading);
                     last_pose = Some(pose_snapshot);
                     last_selected = Some(selected_snapshot);

@@ -199,7 +199,7 @@ fn build_glb(input: &Path) -> Result<(Value, Vec<u8>)> {
         );
         let mut mesh = json!({"name":part.node});
         let eye = character.classifications.iter().any(|c| {
-            c.kind == crate::face::PartKind::Eyeball
+            c.kind.is_eye()
                 && c.node == part.node
                 && c.primitive == part.primitive
         });

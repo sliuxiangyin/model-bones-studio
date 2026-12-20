@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// 下牙部件的几何（口裂分区靠它定标）。
+///
+/// 这里**不看**确认状态：口裂分区是几何测量，不是权重归属，未确认的部件照样
+/// 可以拿来量唇缘。面部权重规则走 [`confirmed_lower_teeth_geometry`]。
 pub(super) fn lower_teeth_geometry<'a>(
     part_geometry: &'a [PartGeometry],
     classifications: &[PartClassification],
@@ -9,6 +13,20 @@ pub(super) fn lower_teeth_geometry<'a>(
     classifications
         .iter()
         .position(|entry| entry.kind == PartKind::TeethLower)
+        .map(|index| &part_geometry[index])
+}
+
+/// 只认**已确认**的下牙部件：未确认的部件不驱动面部权重规则。
+///
+/// 面部规则会把头壳顶点重新判给 `jaw` / `head`，等于拿部件类别当结论用——分类
+/// 不可靠时不该这么做。确认类别后重载，规则才重新生效。
+pub(super) fn confirmed_lower_teeth_geometry<'a>(
+    part_geometry: &'a [PartGeometry],
+    classifications: &[PartClassification],
+) -> Option<&'a PartGeometry> {
+    classifications
+        .iter()
+        .position(|entry| entry.kind == PartKind::TeethLower && entry.confirmed)
         .map(|index| &part_geometry[index])
 }
 
@@ -125,8 +143,10 @@ pub(super) fn apply_face_weight_rules(
     body_ranges: &[(u32, usize, usize)],
     sheet: Option<&MouthSheet>,
     raw_to_welded: Option<&[u32]>,
+    head_floor: Option<f32>,
 ) {
-    let Some(lower) = lower_teeth_geometry(part_geometry, classifications) else { return };
+    // 未确认的下牙部件不驱动这条规则：拿不准的类别不该决定哪些顶点跟下巴走。
+    let Some(lower) = confirmed_lower_teeth_geometry(part_geometry, classifications) else { return };
     let Some(head_index) = weights
         .palette
         .iter()
@@ -145,7 +165,18 @@ pub(super) fn apply_face_weight_rules(
     let face_front = lower.min.y;
     let front_limit = face_front_limit(face_front, lower.max.y);
     // 退化路径（拿不到唇缘曲线时）：口裂线取下牙顶面，过渡带覆盖到下颌底。
-    let head_height = shell_height(body_mesh, body_ranges).max(1e-4);
+    // 头身合并的模型按头部算头高——按全身算会把过渡带放大到半个身子。
+    let head_height = match head_floor {
+        Some(floor) => {
+            let top = body_mesh
+                .positions
+                .iter()
+                .map(|point| point.z)
+                .fold(f32::NEG_INFINITY, f32::max);
+            (top - floor).max(1e-4)
+        }
+        None => shell_height(body_mesh, body_ranges).max(1e-4),
+    };
     let fallback_blend = (head_height * 0.20).max(0.02);
 
     let Some((_, count, body_base)) = body_ranges.first() else { return };
@@ -154,6 +185,10 @@ pub(super) fn apply_face_weight_rules(
             break;
         }
         let point = body_mesh.positions[vertex_index];
+        // 头身合并的模型：颈部以下不是脸，规则不碰。
+        if head_floor.is_some_and(|floor| point.z < floor) {
+            continue;
+        }
         // 只管面部前方；口腔后方归颅骨（保持求解器结果）。
         if point.y >= front_limit {
             continue;
@@ -329,6 +364,38 @@ pub(super) fn apply_brow_weight_rules(
             write_influences(slot, merged);
         }
     }
+}
+
+/// 头部区域的下界（SHA z）。只有头身合并成一张网格的模型才需要它。
+///
+/// 独立头壳存在时，`body_ranges.first()` 本身就是头壳，面部规则的作用域已经
+/// 正确。导出的模型常把头和身体并成一个 primitive（role-1 的 `HG_Body`），
+/// 这时"头壳"就是整具身体：不圈出头部的话，规则会把全身前表面都判给 jaw
+/// （实测 26575 个顶点里 7499 个被 jaw 主导，其中 5467 个在下巴以下）。
+///
+/// 合并网格用 body 标注里的 `neck` 点定界——它是检测值（MediaPipe）或人工拖
+/// 过的点，不是比例估算。拿不到 neck 点就返回 `None`，规则退回原行为。
+pub(super) fn head_region_floor(
+    shell_part: Option<&MeshPart>,
+    body_mesh: &BodyMesh,
+    landmarks: &[LandmarkCandidate],
+) -> Option<f32> {
+    let part = shell_part?;
+    // 头壳部件自己的竖直跨度（GLB 是 Y-up）与整具身体比较。
+    let part_span = part.max.y - part.min.y;
+    let mut min = f32::INFINITY;
+    let mut max = f32::NEG_INFINITY;
+    for point in &body_mesh.positions {
+        min = min.min(point.z);
+        max = max.max(point.z);
+    }
+    let body_span = (max - min).max(1e-6);
+    // 头壳不到身高的一半：它是独立的头部网格，作用域已经对了。
+    if part_span < body_span * 0.5 {
+        return None;
+    }
+    let neck = landmarks.iter().find(|item| item.id == "neck")?;
+    Some(neck.position.z)
 }
 
 /// 头壳在 body mesh 里的竖直高度（第一个 body range 就是头壳）。
@@ -865,10 +932,23 @@ pub(super) fn derive_face_bones(
     let mut eyes: Vec<ShaBounds> = Vec::new();
     let mut brows: Vec<ShaBounds> = Vec::new();
     for (index, entry) in classifications.iter().enumerate() {
+        // 未确认的部件不加骨：分类不可靠时宁可不加，也不拿猜出来的类别去推导
+        // 上睑骨与眉骨——错的眼睑骨比没有更糟。用户确认类别后重载才补上。
+        if !entry.confirmed {
+            continue;
+        }
         let geometry = &part_geometry[index];
         let bounds = ShaBounds { min: geometry.min, max: geometry.max };
         match entry.kind {
-            PartKind::Eyeball => eyes.push(bounds),
+            kind if kind.is_eye() && geometry.shared_eyes() => {
+                for left in [true, false] {
+                    if kind.eye_side().is_some_and(|side| side != left) { continue; }
+                    let mut half = ShaBounds { min: geometry.min, max: geometry.max };
+                    if left { half.min.x = geometry.center().x; } else { half.max.x = geometry.center().x; }
+                    eyes.push(half);
+                }
+            }
+            kind if kind.is_eye() => eyes.push(bounds),
             PartKind::Brow => brows.push(bounds),
             _ => {}
         }

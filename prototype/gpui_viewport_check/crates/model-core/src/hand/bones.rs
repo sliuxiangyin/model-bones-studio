@@ -261,7 +261,10 @@ pub fn save_sidecar(
             .collect(),
     };
     let path = sidecar_path(glb);
-    std::fs::write(&path, serde_json::to_string_pretty(&file)?)
+    let temp = path.with_extension(format!("json.{}.tmp",std::process::id()));
+    std::fs::write(&temp, serde_json::to_string_pretty(&file)?)
+        .with_context(|| format!("写入手部草稿 {} 失败",temp.display()))?;
+    std::fs::rename(&temp,&path)
         .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(path)
 }

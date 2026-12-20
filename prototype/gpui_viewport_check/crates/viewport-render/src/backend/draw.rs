@@ -141,6 +141,7 @@ impl GpuRenderer {
         surface_view: Option<&wgpu::TextureView>,
     ) -> Result<InteractiveFrame> {
         let started = Instant::now();
+        let shading = if self.loading_textures() { ShadingMode::Solid } else { shading };
         // P1: nothing below is recomputed or re-uploaded unless the pose,
         // camera or selection actually changed since the previous frame.
         let pose_changed = self.cached_pose.as_ref() != Some(pose)
@@ -148,6 +149,7 @@ impl GpuRenderer {
         let camera_changed = self.cached_camera != Some(camera);
         let shading_changed = self.cached_shading != Some(shading);
         let selection_changed = self.cached_selected_bone != Some(selected_bone);
+        let view = compute_view(camera, self.center, self.radius);
         let view_projection = compute_view_projection_aspect(camera, self.center, self.radius, self.aspect);
         // Pose-mode controller overlay: CPU-built instances, only rebuilt when
         // pose/camera/aspect/overlay state changed.
@@ -157,6 +159,7 @@ impl GpuRenderer {
             let uniform = CameraUniform {
                 view_projection: view_projection.to_cols_array_2d(),
                 shading_mode: [shading.as_u32() as f32, 0.0, 0.0, 0.0],
+                view: view.to_cols_array_2d(),
             };
             self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
             self.cached_shading = Some(shading);
@@ -194,21 +197,8 @@ impl GpuRenderer {
                 viewport: [self.width as f32, self.height as f32, self.width as f32 / WIDTH as f32, 0.0],
             };
             self.queue.write_buffer(&self.overlay_compute_params_buffer, 0, bytemuck::bytes_of(&params));
-
-            // Weight heat: enabled only for a selected *deform* bone. Control
-            // bones (root/eye/lid) are never in a weight palette; leaving heat
-            // off for them keeps non-skinned meshes (all pointing at root) from
-            // lighting up as a false full-body gradient.
-            let heat: (u32, u32) = selected_bone
-                .filter(|&index| self.skeleton.bones.get(index).is_some_and(|bone| bone.deform))
-                .map(|index| (index as u32, 1))
-                .unwrap_or((u32::MAX, 0));
-            if self.cached_weight_heat != Some(heat) {
-                let uniform = WeightHeatUniform { selected: heat.0, enabled: heat.1 };
-                self.queue.write_buffer(&self.weight_heat_buffer, 0, bytemuck::bytes_of(&uniform));
-                self.cached_weight_heat = Some(heat);
-            }
         }
+        self.upload_skin_view(selected_bone, self.skin.mode);
 
         // Pick parameters go in before the encoder is built so the compute
         // pass and the mesh pass that fills `part_texture` share one submit.
@@ -252,14 +242,7 @@ impl GpuRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline_msaa);
-            pass.set_bind_group(0, &self.camera_group, &[]);
-            pass.set_bind_group(1, &self.joints_group, &[]);
-            pass.set_bind_group(2, &self.texture_group, &[]);
-            pass.set_bind_group(3, &self.morph_group, &[]);
-            pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.index_count, 0, 0..1);
+            self.draw_skin_view(&mut pass)?;
         }
         // Integer component ids are written in a separate single-sample pass.
         // Its depth doubles as the overlay occlusion reference, which must be

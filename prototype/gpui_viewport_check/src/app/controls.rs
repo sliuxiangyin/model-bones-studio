@@ -58,6 +58,22 @@ impl StudioPrototype {
             cx.notify();
             return;
         }
+        // Inspect the rendered surface without changing the selected bone or pose.
+        if modifiers.control && !modifiers.shift && !modifiers.alt
+            && self.inspector_tab == super::InspectorTab::Bone
+            && self.app_mode != AppMode::Annotate && self.pose_modal.is_none()
+            && self.model_open_rx.is_none() && !self.annotation_busy()
+            && let Some((x,y)) = self.image_pixel(position)
+        {
+            self.drag_origin = None;
+            self.vertex_query = None;
+            if let Ok(mut request) = self.pick_request.lock() {
+                let sequence = request.ask_vertex((x as u32,y as u32));
+                self.pending_pick = Some(super::PendingPick { sequence, inspect:true });
+            }
+            cx.notify();
+            return;
+        }
         // Pose-mode controllers: gizmo drag, controller select/direct drag.
         // Consumed presses never start an orbit.
         if self.app_mode == AppMode::Pose && self.pose_pointer_down(position, modifiers) {

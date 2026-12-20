@@ -49,7 +49,7 @@ pub(super) fn preserve_missing(target: &Path, data: &mut BodyAnnotation) -> Resu
     let saved: BodyAnnotation = serde_json::from_slice(&std::fs::read(target)?)?;
     if saved.version == data.version && saved.vertex_signature == data.vertex_signature {
         for p in saved.points {
-            if p.edited
+            if (p.edited || p.confirmed)
                 && is_finger_marker(&p.id)
                 && !data.points.iter().any(|current| current.id == p.id)
             {

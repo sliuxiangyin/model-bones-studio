@@ -8,8 +8,12 @@
 
 struct CameraUniform {
     view_projection: mat4x4<f32>,
-    // x = ShadingMode discriminant (0 standard, 1 material preview, 2 flat).
+    // x = ShadingMode discriminant (0 standard, 1 material preview, 2 flat,
+    // 3 solid).
     shading_mode: vec4<f32>,
+    // World-to-view matrix: the studio light rig is defined relative to the
+    // viewer, the way Blender's studio HDRI follows the camera.
+    view: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 
@@ -21,6 +25,9 @@ struct JointsUniform {
 // Base-color textures decoded from the GLB and stacked by image index.
 @group(2) @binding(0) var base_color_textures: texture_2d_array<f32>;
 @group(2) @binding(1) var base_color_sampler: sampler;
+// Baked-light estimate per layer (local / reference). Dividing the sampled
+// colour by it cancels the shadowing an exporter baked into the map.
+@group(2) @binding(2) var baked_light: texture_2d_array<f32>;
 
 // P2-5 S5: ARKit BlendShape deltas as a CSR table over the whole vertex
 // buffer. `offsets[i]..offsets[i+1]` is vertex i's slice of `entries`;
@@ -35,16 +42,13 @@ struct MorphWeights {
 };
 @group(3) @binding(2) var<uniform> morph: MorphWeights;
 
-// Weight-heat overlay: when `enabled` is 1 the fragment shader tints each
-// vertex by its skin weight for `selected` (whole-skeleton joint index).
-// `selected` equals u32::MAX while the mode is off. The weight is read from
-// the vertex's own four influences -- no extra buffer, no re-upload on a
-// selection change beyond this 8-byte uniform.
+// Loader has already converted palette slots to whole-skeleton indices.
 struct WeightHeat {
     selected: u32,
-    enabled: u32,
+    mode: u32,
+    body: array<u32>,
 };
-@group(3) @binding(3) var<uniform> weight_heat: WeightHeat;
+@group(3) @binding(3) var<storage, read> weight_heat: WeightHeat;
 
 // Sum of this vertex's active shape deltas. `weight` reads `morph.weights`
 // as a flat 64-slot array (16 x vec4), matching MORPH_WEIGHT_SLOTS.
@@ -114,6 +118,10 @@ struct VertexOutput {
     // control-bone vertices (control bones are never in the influence list).
     @location(5) heat_weight: f32,
     @location(6) lid: vec4<f32>,
+    @location(7) bary: vec3<f32>,
+    @location(8) @interpolate(flat) dominant: vec3<u32>,
+    @location(9) @interpolate(flat) body: u32,
+    @location(10) @interpolate(flat) stretch_sq: f32,
 };
 
 // Two render targets: visible colour and a component-id mask (R32Uint).
@@ -132,8 +140,13 @@ fn sha_to_scene(point: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(point.x, point.z, -point.y);
 }
 
-@vertex
-fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutput {
+struct PosedVertex {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    lid: vec3<f32>,
+};
+
+fn pose_vertex(input: VertexInput, vertex: u32) -> PosedVertex {
     // Morph targets are authored in the bind pose, so they must be applied to
     // the rest position **before** LBS. Applying them after skinning would
     // rotate each delta along with its bone, transforming it twice.
@@ -160,8 +173,12 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutp
         + w.z * (j2 * normal4).xyz
         + w.w * (j3 * normal4).xyz;
 
-    let scene_position = sha_to_scene(skinned.xyz);
-    let scene_normal = sha_to_scene(normalize(skinned_normal + vec3<f32>(1e-9)));
+    return PosedVertex(skinned.xyz, skinned_normal, delta.lid);
+}
+
+fn project_vertex(input: VertexInput, posed: PosedVertex, vertex: u32) -> VertexOutput {
+    let scene_position = sha_to_scene(posed.position);
+    let scene_normal = sha_to_scene(normalize(posed.normal + vec3<f32>(1e-9)));
 
     var output: VertexOutput;
     output.clip_position = camera.view_projection * vec4<f32>(scene_position, 1.0);
@@ -171,17 +188,16 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutp
     output.normal = scene_normal;
     output.uv = input.uv;
     output.lid = vec4(0.0);
-    if (delta.lid.x > 0.0 && input.tex_layer != NO_TEXTURE_LAYER) {
-        let reference = textureSampleLevel(base_color_textures, base_color_sampler, delta.lid.yz, i32(input.tex_layer), 0.0);
-        output.lid = vec4(reference.rgb * delta.lid.x, delta.lid.x);
+    if (posed.lid.x > 0.0 && input.tex_layer != NO_TEXTURE_LAYER) {
+        let reference = textureSampleLevel(base_color_textures, base_color_sampler, posed.lid.yz, i32(input.tex_layer), 0.0);
+        output.lid = vec4(reference.rgb * posed.lid.x, posed.lid.x);
     }
     output.tex_layer = input.tex_layer;
     output.part_id = input.part_id;
-    // Look up this vertex's influence for the selected bone. Non-skinned
-    // meshes point every index at root; root is a control bone and is never
-    // selected for heat (the UI guards it), so they stay untinted.
+    output.body = (weight_heat.body[vertex / 32u] >> (vertex % 32u)) & 1u;
     var heat = 0.0;
-    if (weight_heat.enabled == 1u) {
+    if (output.body != 0u && weight_heat.mode <= 1u) {
+        let w = input.joint_weights;
         let sel = weight_heat.selected;
         if (input.joint_indices.x == sel) { heat += w.x; }
         if (input.joint_indices.y == sel) { heat += w.y; }
@@ -190,6 +206,82 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutp
     }
     output.heat_weight = clamp(heat, 0.0, 1.0);
     return output;
+}
+
+@vertex
+fn vs_main(input: VertexInput, @builtin(vertex_index) vertex: u32) -> VertexOutput {
+    return project_vertex(input, pose_vertex(input, vertex), vertex);
+}
+
+// Packed loader::Vertex (88 bytes). Scalar arrays avoid vec3's 16-byte alignment.
+struct PackedVertex {
+    p: array<f32, 3>, n: array<f32, 3>, c: array<f32, 4>, uv: array<f32, 2>,
+    layer: u32, j: array<u32, 4>, w: array<f32, 4>, part: u32,
+};
+@group(1) @binding(1) var<storage, read> mesh: array<PackedVertex>;
+
+fn fetch_vertex(id: u32) -> VertexInput {
+    let v = mesh[id];
+    return VertexInput(vec3(v.p[0], v.p[1], v.p[2]), vec3(v.n[0], v.n[1], v.n[2]),
+        vec4(v.c[0], v.c[1], v.c[2], v.c[3]), vec2(v.uv[0], v.uv[1]), v.layer,
+        vec4(v.j[0], v.j[1], v.j[2], v.j[3]), vec4(v.w[0], v.w[1], v.w[2], v.w[3]), v.part);
+}
+
+fn dominant_joint(v: VertexInput) -> u32 {
+    var best = 0u;
+    var peak = 0.0;
+    for (var i = 0u; i < 4u; i++) {
+        let matches = v.joint_indices == vec4(v.joint_indices[i]);
+        let w = select(vec4(0.0), v.joint_weights, matches);
+        let total = w.x + w.y + w.z + w.w;
+        if (total > peak) { best = i; peak = total; }
+    }
+    return v.joint_indices[best];
+}
+
+fn edge_ratio_sq(rest: vec3<f32>, posed: vec3<f32>) -> f32 {
+    return dot(posed, posed) / dot(rest, rest);
+}
+
+// One instance per visible triangle. Every corner computes the same maximum,
+// independent of neighbours sharing the original vertex or the camera angle.
+@vertex
+fn vs_triangle(@location(0) ids: vec3<u32>, @builtin(vertex_index) corner: u32) -> VertexOutput {
+    let v = fetch_vertex(ids[corner]);
+    let posed = pose_vertex(v, ids[corner]);
+    var out = project_vertex(v, posed, ids[corner]);
+    if (out.body == 0u) { return out; }
+    let a = fetch_vertex(ids.x);
+    let b = fetch_vertex(ids.y);
+    let c = fetch_vertex(ids.z);
+    if (weight_heat.mode == 2u) {
+        out.bary[corner] = 1.0;
+        out.dominant = vec3(dominant_joint(a), dominant_joint(b), dominant_joint(c));
+    } else {
+        let ab = b.position - a.position;
+        let ac = c.position - a.position;
+        let area = cross(ab, ac);
+        out.stretch_sq = -1.0;
+        if (dot(area, area) > 0.0) {
+            let x = pose_vertex(a, ids.x).position;
+            let y = pose_vertex(b, ids.y).position;
+            let z = pose_vertex(c, ids.z).position;
+            let max_sq = max(edge_ratio_sq(ab, y-x), max(edge_ratio_sq(ac, z-x), edge_ratio_sq(c.position-b.position, z-y)));
+            out.stretch_sq = max_sq;
+        }
+    }
+    return out;
+}
+
+fn weight_ramp(t: f32) -> vec3<f32> {
+    let x = clamp(t, 0.0, 1.0) * 4.0;
+    return clamp(vec3(x - 2.0, 2.0 - abs(x - 2.0), 2.0 - x), vec3(0.0), vec3(1.0));
+}
+
+fn joint_color(id: u32) -> vec3<f32> {
+    let hue = fract(f32(id) * 0.618034);
+    let rgb = abs(fract(hue + vec3(0.0, 0.666667, 0.333333)) * 6.0 - 3.0);
+    return 0.18 + 0.78 * clamp(rgb - 1.0, vec3(0.0), vec3(1.0));
 }
 
 // The base-color texture array is Rgba8UnormSrgb, so sampling already returns
@@ -203,13 +295,50 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, v <= vec3<f32>(0.0031308));
 }
 
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    let low = v / 12.92;
+    let high = pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, v <= vec3<f32>(0.04045));
+}
+
+// Blender-style studio rig, defined relative to the viewer.
+//
+// The key, fill and rim follow the camera, so the model reads from every
+// orbit angle the way it does in Blender's Material Preview (an HDRI studio
+// light). The ambient term is a sky above and a darker ground below.
+fn studio_light(n_view: vec3<f32>) -> f32 {
+    let key = normalize(vec3<f32>(-0.45, 0.55, 0.70));
+    let fill = normalize(vec3<f32>(0.60, -0.20, 0.55));
+    let rim_dir = normalize(vec3<f32>(0.05, 0.30, -0.95));
+    let key_l = clamp(dot(n_view, key), 0.0, 1.0);
+    let fill_l = clamp(dot(n_view, fill), 0.0, 1.0);
+    let rim_l = clamp(dot(n_view, rim_dir), 0.0, 1.0);
+    // The silhouette gets a rim so the model separates from the background.
+    let fresnel = pow(1.0 - clamp(n_view.z, 0.0, 1.0), 3.0);
+    let sky = 0.5 + 0.5 * n_view.y;
+    let ambient = 0.30 + 0.14 * sky;
+    return ambient + 0.52 * key_l + 0.18 * fill_l + 0.30 * rim_l * fresnel;
+}
+
 fn shade(input: VertexOutput) -> vec4<f32> {
     // Textured parts use the decoded glTF base-color map (sRGB texture is
     // linearized automatically); untextured parts fall back to vertex color.
+    let mode = u32(camera.shading_mode.x + 0.5);
     var base = input.color.rgb;
-    if (input.tex_layer != NO_TEXTURE_LAYER) {
+    // Solid mode drops the texture and shows the material colour only, the
+    // way Blender's solid mode does.
+    if (input.tex_layer != NO_TEXTURE_LAYER && mode != 3u) {
         let sampled = textureSample(base_color_textures, base_color_sampler, input.uv, i32(input.tex_layer));
         var albedo = sampled.rgb;
+        if (mode == 1u) {
+            // Material preview: an export may have baked AO, cavity and its
+            // own light into the map, so that light is divided back out
+            // before shading. The albedo comes back flat and readable.
+            let baked = textureSampleLevel(baked_light, base_color_sampler, input.uv, i32(input.tex_layer), 0.0).rgb;
+            let unbaked = clamp(linear_to_srgb(sampled.rgb) / max(baked, vec3<f32>(0.02)), vec3<f32>(0.0), vec3<f32>(1.0));
+            albedo = srgb_to_linear(unbaked);
+        }
         // Compare against the nearby skin in the same material. Sampling an
         // interior UV per vertex avoids filtering across unrelated atlas islands.
         if (input.lid.w > 0.01) {
@@ -222,23 +351,15 @@ fn shade(input: VertexOutput) -> vec4<f32> {
         base = input.color.rgb * albedo;
     }
     let n = normalize(input.normal);
-    let mode = u32(camera.shading_mode.x + 0.5);
     var lit: vec3<f32>;
     if (mode == 2u) {
         // Flat: material colour only, no lighting at all.
         lit = base;
-    } else if (mode == 1u) {
-        // Material preview: bright ambient floor + a soft key and a front
-        // fill. The character faces -Z, so the fill points there to keep the
-        // front readable; the two lobes still leave a gentle gradient for
-        // depth. No hard shadows, no dead-black faces.
-        let key = normalize(vec3<f32>(0.35, 0.8, 0.45));
-        let fill = normalize(vec3<f32>(0.2, 0.35, -0.9));
-        let key_l = clamp(dot(n, key), 0.0, 1.0);
-        let fill_l = clamp(dot(n, fill), 0.0, 1.0);
-        let diffuse = max(key_l, fill_l * 0.85);
-        let ambient = 0.82;
-        lit = base * (ambient + (1.0 - ambient) * diffuse);
+    } else if (mode == 1u || mode == 3u) {
+        // Material preview / solid: the studio rig, in view space so it
+        // follows the camera.
+        let n_view = normalize((camera.view * vec4<f32>(n, 0.0)).xyz);
+        lit = base * studio_light(n_view);
     } else {
         // Standard: original hemispheric shading, byte-identical baseline.
         let light = normalize(vec3<f32>(0.35, 0.8, 0.45));
@@ -250,7 +371,18 @@ fn shade(input: VertexOutput) -> vec4<f32> {
     // Weight heat: single-hue depth ramp (cyan -> deep blue), composited in
     // display space as a data overlay. Zero weight leaves the material intact;
     // higher weight pushes toward the saturated end of the ramp.
-    if (weight_heat.enabled == 1u && input.heat_weight > 0.0) {
+    if (input.body != 0u && weight_heat.mode == 1u) {
+        output_color = weight_ramp(input.heat_weight);
+    } else if (input.body != 0u && weight_heat.mode == 2u) {
+        // Nearest corner in barycentric coordinates keeps boundaries discrete.
+        let b = input.bary;
+        let i = select(select(0u, 1u, b.y > b.x), 2u, b.z > max(b.x, b.y));
+        output_color = joint_color(input.dominant[i]);
+    } else if (input.body != 0u && weight_heat.mode == 3u && input.stretch_sq >= 0.0) {
+        let r = sqrt(input.stretch_sq);
+        output_color = mix(vec3(0.10, 0.43, 0.62), vec3(1.0, 0.86, 0.12), clamp((r-1.0)*2.0, 0.0, 1.0));
+        if (input.stretch_sq > 2.25) { output_color = vec3(1.0, 0.0, 0.0); }
+    } else if (weight_heat.mode == 0u && input.heat_weight > 0.0) {
         let t = clamp(input.heat_weight, 0.0, 1.0);
         let heat = mix(vec3<f32>(0.35, 0.85, 1.0), vec3<f32>(0.05, 0.20, 0.90), t);
         output_color = mix(output_color, heat, 0.25 + 0.65 * t);

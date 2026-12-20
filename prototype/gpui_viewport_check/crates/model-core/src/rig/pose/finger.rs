@@ -508,6 +508,22 @@ pub(super) fn run_finger_probes(
         // 掌骨走向：腕点（hand_* 头）→ 中指掌指关节（middle_01 头）。
         let palm_anchor = bind.bone_index(&palm_name).map(|index| bind.bone_head(index));
         let palm_seed: Vec<usize> = dominant_vertices(weights, &[palm_name.clone()]);
+        if distal_indices.is_empty() || palm_seed.is_empty() {
+            let missing = match (distal_indices.is_empty(), palm_seed.is_empty()) {
+                (true, true) => "distal finger and palm",
+                (true, false) => "distal finger",
+                (false, true) => "palm",
+                (false, false) => "none",
+            };
+            checks.push(StructureCheck {
+                label: if side == 'l' { "finger samples left" } else { "finger samples right" },
+                passed: false,
+                detail: format!("no sample selection for {missing} dominant regions"),
+                errors: vec!["check weight palette or region selection before interpreting finger probes".to_string()],
+            });
+            lines.push(format!("  {side}: no sample selection for {missing} dominant regions; finger metrics unavailable"));
+            continue;
+        }
         let palm_indices: Vec<usize> = match palm_anchor {
             Some(head) => {
                 let tail = bind
