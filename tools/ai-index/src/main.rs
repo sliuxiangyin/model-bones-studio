@@ -1,4 +1,5 @@
 mod docs;
+mod layout;
 mod projects;
 mod symbols;
 #[cfg(test)]

@@ -77,7 +77,9 @@ ai-index (check | update) --all");
     }
     let bulk = matches!(cmd[0].as_str(), "update" | "check");
     let repo_issues = if bulk && cmd[0] == "check" {
-        docs::repo_issues(repo)
+        let mut issues = docs::repo_issues(repo);
+        issues.extend(layout::repo_issues(repo));
+        issues
     } else {
         Vec::new()
     };

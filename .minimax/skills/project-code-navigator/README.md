@@ -19,6 +19,8 @@
 
 以 `target` 开头的目录是构建产物，AI 不应扫描或引用。
 
+脚本守同一条规矩：新建脚本只放 `tools/`（仓库级）或 `prototype/*/tools/`（项目级），产物目录只放产物；脚本只留本地、不随库上传。越界脚本与仍在 git 索引里的脚本会被 `ai-index check` 拦下，口径见 [脚本落位规范](../../../规范/脚本落位规范-V1.0.md)。
+
 ## 1. 新窗口如何开工
 
 **开始任务**　把最后一句换成自己的需求。
@@ -66,7 +68,7 @@ ZIP 只包含技能说明。客户端仍需访问同一份仓库，执行索引�
 在仓库根目录执行。首次构建需要本地 Cargo 依赖缓存或访问依赖源。
 
 ~~~powershell
-powershell -ExecutionPolicy Bypass -File tools\build-ai-index.ps1
+cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml
 tools\bin\ai-index.exe list
 tools\bin\ai-index.exe --project turn_manager module voice
 tools\bin\ai-index.exe --project turn_manager symbol TurnManager

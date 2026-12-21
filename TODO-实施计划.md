@@ -7,6 +7,20 @@
 **当前测试资产：** Blender 场景 `D:\code\course\人物\nren-12.blend`
 **原则：** 先完成可重复的主体绑定闭环，再扩展面部、衣物、长发和导出。
 
+### 2026-12-21 脚本落位固定目录
+
+- 规则：新建脚本只落 `tools/`（仓库级）或 `prototype/*/tools/`（项目级），`assets/`、`artifacts/`、项目根目录与源码目录不放脚本，产物仍写各自产物目录。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，取舍见 [ADR-008](决策记录/ADR-008-脚本落位与固定目录.md)。
+- 归位：`prototype/turn_manager/setup_firered.py` 移到 `prototype/turn_manager/tools/setup_firered.py`，模型根改为相对脚本上两级解析；`prototype/ui-design/controller-example-assets/build-parts.ps1` 移到 `prototype/ui-design/tools/build-parts.ps1`，产物仍写回 controller-example-assets。两处文档引用同步改写。
+- 校验：`tools/ai-index/src/layout.rs` 新增脚本落位检查并挂进 `ai-index check`，扩展名 ps1、py、sh、bat、cmd、js、cjs、mjs 越界即报「脚本落位违规」并返回非零，例外只有设计稿的 demo.js。
+- 验证：`cargo test --locked --manifest-path tools/ai-index/Cargo.toml` 中新增 script_placement_is_enforced 通过，另有项目路由用例因并发中的视口改动未同步映射而失败，与本次改动无关。`tools\bin\ai-index.exe check --all` 只剩视口索引过期的既有失败；在视口产物目录放一个临时 py 后 check 立即报落位违规，验证后已删除。
+
+### 2026-12-21 工具脚本不入库
+
+- 规则：脚本只留本地，不随库上传。`.gitignore` 排除 `tools/` 下除索引工具源码外的全部内容与 `prototype/*/tools/` 整个目录，`tools/ai-index/` 的 Rust 源码继续入库。已在库的 15 个脚本用 git rm --cached 从索引移除，工作区文件全部保留。
+- 校验：`tools/ai-index/src/layout.rs` 增加 git 索引检查，脚本仍在索引里即报「脚本仍在 git 索引」并返回非零。普通 git add 会被忽略规则挡下，强行使其入库时 check 点名报错。
+- 文档：根 AGENTS.md、`.ai/INDEX.md` 的构建命令改用 cargo（build-ai-index.ps1 只留本地），设计稿路由去掉本地脚本行并移到项目 AGENTS.md，规范与 ADR-008 记录不入库口径。
+- 验证：`cargo test --locked --manifest-path tools/ai-index/Cargo.toml` 新增 tracked_scripts_are_reported 与 repo_scripts_stay_untracked 通过；`tools\bin\ai-index.exe check --all` 无脚本相关失败，只剩视口索引过期的既有失败。
+
 ### 2026-12-20 指根校正、分级复检与保存恢复
 
 - 四指按掌法线求厚度，拇指采用自身出指方向。外侧点增加三条射线和同指下一关节约束。拖动只复测受影响区域，按点合并，重新检查跨链结构。确认保护只抑制建议和不确定提示，不屏蔽明确错误；移动后失效，Esc 恢复。

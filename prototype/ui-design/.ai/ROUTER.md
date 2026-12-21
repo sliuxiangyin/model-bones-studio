@@ -8,4 +8,3 @@
 | `姿态模式-人体与面部控制器-示例.html` | 控制器交互示例 |
 | `右面板-对象骨骼Tab-设计稿.html` | 面板页签 |
 | `controller-example-assets/demo.js` | 示例交互逻辑 |
-| `controller-example-assets/build-parts.ps1` | 部件素材生成脚本，运行前核对写入位置 |

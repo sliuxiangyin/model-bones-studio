@@ -34,3 +34,12 @@ desktop.ini
 
 # 大模型密钥（本地文件，不入库）
 prototype/turn_manager/configs/llm.key
+
+# ---------- 工具脚本不入库（只留本地） ----------
+# 脚本只允许落在 tools/ 或 prototype/*/tools/，见 规范/脚本落位规范-V1.0.md。
+# tools/ 下除共享索引工具源码（tools/ai-index）外全部本地保留。
+/tools/*
+!/tools/ai-index/
+!/tools/ai-index/**
+/tools/ai-index/target/
+/prototype/*/tools/**

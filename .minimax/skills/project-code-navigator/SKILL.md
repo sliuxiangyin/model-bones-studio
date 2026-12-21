@@ -17,6 +17,10 @@ description: 在本地仓库按功能定位代码、维护索引和跨窗口交�
 4. 无索引、命令权限或解析失败时，从模块地图或模块声明开始，限定目录查定义与引用；证据不足再扩大范围。没有工作区访问时说明缺口并请求必要片段，不要声称已运行。
 5. 仓库里以 `target` 开头的目录（`target/`、`target-verify/`）是构建产物，不要扫描、读取或写进结论。
 
+## 脚本落位
+
+新建脚本只放 `tools/`（仓库级）或 `prototype/*/tools/`（项目级）。`assets/`、`artifacts/`、项目根目录与源码目录不放脚本；图片、日志、报告等产物仍写各自的产物目录。脚本只留本地、不随库上传。口径见 `规范/脚本落位规范-V1.0.md`，`ai-index check` 会拦截越界脚本与仍在 git 索引里的脚本。
+
 ## 文档存取
 
 ### 存哪
@@ -71,4 +75,4 @@ description: 在本地仓库按功能定位代码、维护索引和跨窗口交�
 
 ## Windows (win32) platform notes
 
-从仓库根目录运行 `tools\bin\ai-index.exe --project turn_manager symbol TurnManager`；二进制由 `tools\build-ai-index.ps1` 生成，不入库。子项目内用 `..\..\tools\bin\ai-index.exe` 可省略 `--project`。跨平台等价命令为 `cargo run -q --locked --manifest-path tools/ai-index/Cargo.toml -- --project turn_manager symbol TurnManager`。替换项目与子命令后检查退出码；首次构建需要本地 Cargo 依赖缓存或可访问依赖源。
+从仓库根目录运行 `tools\bin\ai-index.exe --project turn_manager symbol TurnManager`；二进制不入库，本机用 build-ai-index.ps1 脚本生成，团队与新克隆用 `cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml`。子项目内用 `..\..\tools\bin\ai-index.exe` 可省略 `--project`。跨平台等价命令为 `cargo run -q --locked --manifest-path tools/ai-index/Cargo.toml -- --project turn_manager symbol TurnManager`。替换项目与子命令后检查退出码；首次构建需要本地 Cargo 依赖缓存或可访问依赖源。

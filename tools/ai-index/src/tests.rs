@@ -204,6 +204,61 @@ fn repo_docs_are_checked() -> Result<()> {
     Ok(())
 }
 #[test]
+fn script_placement_is_enforced() -> Result<()> {
+    let dir = scratch();
+    let repo = dir.path().canonicalize()?;
+    fs::create_dir_all(repo.join("tools"))?;
+    fs::create_dir_all(repo.join("prototype/a/tools"))?;
+    fs::create_dir_all(repo.join("prototype/a/artifacts"))?;
+    fs::create_dir_all(repo.join("prototype/ui-design/controller-example-assets"))?;
+    fs::write(repo.join("tools/ok.ps1"), "")?;
+    fs::write(repo.join("prototype/a/tools/ok.py"), "")?;
+    fs::write(
+        repo.join("prototype/ui-design/controller-example-assets/demo.js"),
+        "",
+    )?;
+    assert!(layout::repo_issues(&repo).is_empty());
+    fs::write(repo.join("prototype/a/artifacts/stray.py"), "")?;
+    fs::write(repo.join("prototype/a/loose.ps1"), "")?;
+    let issues = layout::repo_issues(&repo);
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert!(issues[0].contains("prototype/a/artifacts/stray.py"));
+    assert!(issues[1].contains("prototype/a/loose.ps1"));
+    Ok(())
+}
+
+#[test]
+fn tracked_scripts_are_reported() -> Result<()> {
+    let dir = scratch();
+    let repo = dir.path().canonicalize()?;
+    let root = repo.to_string_lossy().into_owned();
+    let init = std::process::Command::new("git")
+        .args(["-C", root.as_str(), "init"])
+        .output()?;
+    if !init.status.success() {
+        return Ok(());
+    }
+    fs::create_dir_all(repo.join("tools"))?;
+    fs::write(repo.join("tools/keep.ps1"), "")?;
+    std::process::Command::new("git")
+        .args(["-C", root.as_str(), "add", "tools/keep.ps1"])
+        .output()?;
+    let issues = layout::repo_issues(&repo);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(issues[0].contains("tools/keep.ps1"));
+    assert!(issues[0].contains("git 索引"));
+    Ok(())
+}
+#[test]
+fn repo_scripts_stay_untracked() -> Result<()> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
+    let issues = layout::repo_issues(&repo);
+    let tracked: Vec<&String> = issues.iter().filter(|i| i.contains("git 索引")).collect();
+    assert!(tracked.is_empty(), "{tracked:?}");
+    Ok(())
+}
+
+#[test]
 fn source_layouts() -> Result<()> {
     let dir = scratch();
     let p = dir.path();

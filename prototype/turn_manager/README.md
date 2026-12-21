@@ -21,7 +21,7 @@
 
 > **历史文档说明**：第 0–12 节为早期 v1.1 的 XTurnix 伪代码方案，仅作话轮状态机设计参考，**已不适用于当前实现**，其中 `XTurnix` 一词可理解为抽象的「话轮决策器 D」。现行实现以 `src/manager.rs`、`src/lib.rs` 和上文各版本说明为准。
 
-Windows x64 新机器运行 `python setup_firered.py`（Python 3.11+、curl）一次即可获取并校验 `models/firered` 资源。正式运行无需 Python。指定 `--firered DIR` 可使用其他资源路径；缺少模型时报错，不回退。`cargo test --test firered -- --include-ignored --nocapture` 包含真实模型测试和 60 次 CPU 计时。
+Windows x64 新机器运行 `python tools/setup_firered.py`（Python 3.11+、curl）一次即可获取并校验 `models/firered` 资源。正式运行无需 Python。指定 `--firered DIR` 可使用其他资源路径；缺少模型时报错，不回退。`cargo test --test firered -- --include-ignored --nocapture` 包含真实模型测试和 60 次 CPU 计时。
 
 
 ## v1.8 主动对话
