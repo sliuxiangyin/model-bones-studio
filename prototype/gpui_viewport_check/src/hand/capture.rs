@@ -8,9 +8,9 @@ use image::{RgbaImage, imageops};
 use super::bake::{self, HandPlacement, SHOT_SIZE, glb_to_sha, sha_to_glb};
 use super::{geometry, landmarker};
 use crate::config::BoneName;
-use crate::face_shot::{FaceFrame, FaceShotOptions, make_renderer, render_face_frame_with};
+use crate::face_shot::{FaceFrame, FaceShotOptions, render_face_frame_with};
 use crate::hand_bones;
-use crate::loader::{LoadedCharacter, load_glb};
+use crate::loader::LoadedCharacter;
 use crate::render::backend::GpuRenderer;
 use crate::runtime;
 
@@ -69,7 +69,10 @@ pub(crate) fn automatic(
     sides: [bool; 2],
     anchors: Option<bake::Placements>,
 ) -> [Result<[Vec3; 21]>; 2] {
-    let mut session = sides.contains(&true).then(|| Session::new(model, anchors));
+    let local = anchors.is_none() && sides[0] != sides[1];
+    let mut session = sides
+        .contains(&true)
+        .then(|| Session::new(model, if local { Some(HashMap::new()) } else { anchors }));
     std::array::from_fn(|i| {
         ensure!(sides[i], "未请求该侧");
         let session = session
@@ -77,16 +80,32 @@ pub(crate) fn automatic(
             .context("未请求手部检测")?
             .as_mut()
             .map_err(|err| anyhow::anyhow!("{err:#}"))?;
-        let frame = session.shoot(i == 0, false, 0, true)?;
+        let first = session.detect_side(i == 0);
+        if !local || first.is_ok() {
+            return first;
+        }
+        session.placements = bake::detect_hand_placement(&session.loaded, &mut session.renderer);
+        if !session.placements.contains_key(&(i == 0)) {
+            return first;
+        }
+        session
+            .detect_side(i == 0)
+            .map_err(|e| anyhow::anyhow!("{}；全身复核：{e}", first.unwrap_err()))
+    })
+}
+
+impl Session<'_> {
+    fn detect_side(&mut self, left: bool) -> Result<[Vec3; 21]> {
+        let frame = self.shoot(left, false, 0, true)?;
         let first = frame.detect_dorsal();
         if first.is_ok() || frame.ordered {
             return first;
         }
         // A flat palm fixes only the plane. Confirm its sign from the ordered
         // 21-point chain. Never accept a palm view or an arbitrary oblique angle.
-        let second = session.shoot(i == 0, true, 0, true)?.detect_dorsal();
+        let second = self.shoot(left, true, 0, true)?.detect_dorsal();
         second.map_err(|e| anyhow::anyhow!("{}；反向复核：{e}", first.unwrap_err()))
-    })
+    }
 }
 
 /// SHA 是右手系；手背朝向观察者、指尖向上时，左手食指在小指右侧。
@@ -104,11 +123,12 @@ fn dorsal_axis(left: bool, forward: Vec3, across: Vec3, axes: [(Vec3, f32); 3]) 
 
 impl<'a> Session<'a> {
     fn new(model: &'a Path, anchors: Option<bake::Placements>) -> Result<Self> {
-        let loaded = load_glb(model)?;
-        let mut renderer = make_renderer(model, SHOT_SIZE, SHOT_SIZE)?;
+        let (mut renderer, loaded) =
+            pollster::block_on(GpuRenderer::for_capture(model, SHOT_SIZE))?;
         // 缺少检测运行库时仍允许手动取点。
+        let ready = runtime::configure_mediapipe();
         let placements = anchors.unwrap_or_else(|| {
-            runtime::configure_mediapipe()
+            ready
                 .map(|()| bake::detect_hand_placement(&loaded, &mut renderer))
                 .unwrap_or_default()
         });
@@ -127,11 +147,14 @@ impl<'a> Session<'a> {
         } else {
             BoneName::HandR
         };
-        let bone = self
+        let coarse = &self.loaded.coarse_regions;
+        let estimate = coarse.hand(left);
+        let wrist_id = if left { "wrist_l" } else { "wrist_r" };
+        let manual = self
             .loaded
-            .skeleton
-            .bone(name.as_str())
-            .context("缺少腕锚点")?;
+            .landmarks
+            .iter()
+            .find(|p| p.id == wrist_id && p.edited);
         let positions = &self.loaded.body_mesh.positions;
         let (low, high) = positions
             .iter()
@@ -139,12 +162,27 @@ impl<'a> Session<'a> {
                 (a.min(v.z), b.max(v.z))
             });
         let scale = ((high - low) / 1.70).max(0.01);
-        let pose = self
-            .placements
-            .get(&left)
-            .filter(|p| p.reliable && p.wrist.distance(bone.head) < 0.16 * scale);
-        let wrist = pose.map_or(bone.head, |p| p.wrist);
-        let center = pose.map_or_else(|| (bone.head + bone.tail) * 0.5, |p| glb_to_sha(p.center));
+        let pose = self.placements.get(&left).filter(|p| {
+            p.reliable
+                && manual.is_none()
+                && estimate.is_none_or(|[w, _]| p.wrist.distance(w) < 0.10 * scale)
+        });
+        let (wrist, center) = if let Some(p) = pose {
+            (p.wrist, glb_to_sha(p.center))
+        } else if let Some([w, tip]) = estimate {
+            let w = manual.map_or(w, |p| p.position);
+            (w, w.lerp(tip, 0.45))
+        } else {
+            let bone = self
+                .loaded
+                .skeleton
+                .bone(name.as_str())
+                .context("缺少腕锚点")?;
+            (
+                manual.map_or(bone.head, |p| p.position),
+                (bone.head + bone.tail) * 0.5,
+            )
+        };
         let (wrist, center) = if let Some(focus) = self.focus {
             let elbow = if left { "elbow_l" } else { "elbow_r" };
             let origin = self
@@ -160,9 +198,13 @@ impl<'a> Session<'a> {
         };
         let forward = center - wrist;
         let axis = forward.try_normalize().context("手腕与掌心重合")?;
+        let mask = strict
+            .then(|| coarse.hand_mask(&self.loaded.body_mesh, left, wrist, center))
+            .flatten();
         let region: Vec<_> = positions
             .iter()
-            .copied()
+            .enumerate()
+            .filter_map(|(i, &p)| mask.as_ref().is_none_or(|m| m[i]).then_some(p))
             .filter(|p| {
                 let v = *p - wrist;
                 v.dot(axis) > -0.025 * scale && v.length() < 0.225 * scale
@@ -208,7 +250,31 @@ impl<'a> Session<'a> {
             frame_radius: Some(reach.max(0.1 * scale) * 0.56),
             ..FaceShotOptions::default()
         };
-        let mut raw = render_face_frame_with(&mut self.renderer, self.model, &options, None)?;
+        let shot = |renderer: &mut GpuRenderer| {
+            render_face_frame_with(renderer, self.model, &options, None)
+        };
+        let mut raw = match mask {
+            Some(mut keep) => {
+                // Only extend the depth/render mask. Keep the palm PCA, camera and fit tests unchanged.
+                let boundary = estimate.map_or(wrist, |[w, _]| w);
+                let radius = reach * 0.55;
+                let arm = crate::loader::BodyRegion::Forearm(left);
+                for ((visible, &p), &label) in keep
+                    .iter_mut()
+                    .zip(positions)
+                    .zip(&self.loaded.display_regions.labels)
+                {
+                    *visible |= label == arm && p.distance_squared(boundary) <= radius * radius;
+                }
+                self.renderer.with_body_crop(
+                    &self.loaded.parts,
+                    self.loaded.vertices.len(),
+                    &keep,
+                    shot,
+                )?
+            }
+            None => shot(&mut self.renderer)?,
+        };
         let up = raw
             .view_projection
             .project_point3(sha_to_glb(center + forward))
@@ -375,7 +441,13 @@ impl Frame {
                         self.point((uv + step.normalize_or_zero() * limit * k as f32 / 12.).into())
                     })
                 })
-                .with_context(|| format!("第 {i} 个手部点不在网格上，请重新框选"))?;
+                .with_context(|| {
+                    if i == 0 {
+                        "手腕回投缺少深度，请框入一段前臂".to_string()
+                    } else {
+                        format!("第 {i} 点回投缺少深度，请重新框选")
+                    }
+                })?;
             previous = uv;
         }
         ensure!(self.same_wrist(points[0]), "腕点与目标手不符");
@@ -510,6 +582,40 @@ mod tests {
         assert!((Vec2::from(projected) - Vec2::new(0.45, 0.25)).length() < 1e-5);
         assert!(frame.point([0.9, 0.9]).is_none());
         assert!(frame.point([f32::NAN, 0.5]).is_none());
+    }
+
+    #[test]
+    #[ignore = "需要内置 GLB、GPU 和 MediaPipe"]
+    fn two_stage_hands() -> Result<()> {
+        runtime::configure_mediapipe()?;
+        let source = runtime::model_path()?;
+        for name in ["nren-12_preview.glb", "role-1_export.glb"] {
+            let model = source.with_file_name(name);
+            let (_, _, _, anchors) = crate::pose_detect::auto::preview(&model, |_| {})?;
+            let results = automatic(&model, [true, true], Some(anchors));
+            let mut accepted = 0;
+            for (side, result) in ["left", "right"].into_iter().zip(results) {
+                match result {
+                    Ok(points) => {
+                        ensure!(points.iter().all(|p| p.is_finite()));
+                        accepted += 1;
+                    }
+                    Err(e) => eprintln!("{name} {side}: {e:#}"),
+                }
+            }
+            ensure!(accepted == 2, "{name} 手部检测不足");
+            for left in [true, false] {
+                let started = std::time::Instant::now();
+                let mut result = automatic(&model, [left, !left], None);
+                eprintln!("{name} single left={left} elapsed={:?}", started.elapsed());
+                ensure!(result[usize::from(left)].is_err());
+                let points = result[usize::from(!left)]
+                    .as_mut()
+                    .map_err(|e| anyhow::anyhow!("{name} left={left}: {e}"))?;
+                ensure!(points.iter().all(|p| p.is_finite()));
+            }
+        }
+        Ok(())
     }
 
     #[test]

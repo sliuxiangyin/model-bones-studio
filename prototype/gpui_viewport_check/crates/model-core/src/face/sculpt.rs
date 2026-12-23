@@ -86,7 +86,7 @@ impl Project {
         let signature = hash(&bytes)
             ^ hash(bytemuck::cast_slice(&geometry)).rotate_left(17)
             ^ hash(bytemuck::cast_slice(&faces)).rotate_left(33);
-        let path = source.with_extension("sculpt.json");
+        let path = source.with_file_name(crate::project::files::SCULPT);
         let file = if existing && path.try_exists()? {
             Some(fs::read(&path)?)
         } else {
@@ -237,7 +237,7 @@ impl Project {
         value["lid_manual_v1"] = serde_json::to_value(&self.manual)?;
         value["lid_legacy"] = self.legacy.into();
         let data = serde_json::to_vec(&value)?;
-        let path = self.source.with_extension("sculpt.json");
+        let path = self.source.with_file_name(crate::project::files::SCULPT);
         let tmp = path.with_extension("json.tmp");
         let mut f = fs::File::create_new(&tmp)?;
         let result = (|| -> Result<()> {

@@ -161,10 +161,13 @@ struct DetectionRecord {
     pitch: f32,
 }
 
-/// `<glb 同目录>/<stem>_hand_joints.json`。
-pub fn sidecar_path(glb: &Path) -> PathBuf {
-    let stem = glb.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    glb.with_file_name(format!("{stem}_hand_joints.json"))
+/// 工作目录里的手部关节数据文件。
+pub fn sidecar_path(glb: &Path) -> Result<PathBuf> {
+    crate::project::data_path(
+        glb,
+        crate::project::Group::Annotations,
+        crate::project::files::HAND_JOINTS,
+    )
 }
 
 /// 顶点集合的量化 FNV-1a 哈希：位置在 1e-4 量级上一致就认为缓存仍然有效。
@@ -184,7 +187,10 @@ pub fn vertex_signature(positions: &[Vec3]) -> u64 {
 
 /// 读取 GLB 旁的 sidecar；缺失、版本不符或签名不符都返回 `None`（附原因）。
 pub fn load_sidecar(glb: &Path, signature: u64) -> (Option<HandJointSet>, String) {
-    let path = sidecar_path(glb);
+    let path = match sidecar_path(glb) {
+        Ok(path) => path,
+        Err(error) => return (None, format!("无法定位手部数据目录：{error}")),
+    };
     let Ok(text) = std::fs::read_to_string(&path) else {
         return (None, format!("no hand sidecar at {} (run --bake-hands)", path.display()));
     };
@@ -260,7 +266,7 @@ pub fn save_sidecar(
             })
             .collect(),
     };
-    let path = sidecar_path(glb);
+    let path = sidecar_path(glb)?;
     let temp = path.with_extension(format!("json.{}.tmp",std::process::id()));
     std::fs::write(&temp, serde_json::to_string_pretty(&file)?)
         .with_context(|| format!("写入手部草稿 {} 失败",temp.display()))?;

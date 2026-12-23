@@ -41,10 +41,8 @@ impl Drop for Stream {
 }
 
 fn shapes(model: &LoadedCharacter, path: &Path) -> Result<Shapes> {
-    let sidecar = path.with_file_name(format!(
-        "{}_faceit_morphs.json",
-        path.file_stem().unwrap_or_default().to_string_lossy()
-    ));
+    use model_core::project::{Group, data_path, files};
+    let sidecar = data_path(path, Group::Morphs, files::FACEIT_MORPHS)?;
     let sculpt = sculpt::StudioSculpt::load(model, &sidecar)?;
     let runtime = sculpt
         .as_ref()

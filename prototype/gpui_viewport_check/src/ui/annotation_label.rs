@@ -40,6 +40,7 @@ fn label(name: &str, side: AnnotationSide) -> String {
         "lip_lower_bottom" => ("下唇下缘", "Lower Lip Edge"),
         "chin_side" => ("下巴侧缘", "Chin Side"),
         "lip_lower_center" => ("下唇中心", "Lower Lip Center"),
+        "lip_lower_side" => ("下唇侧点", "Lower Lip Side"),
         "mouth_corner" => ("嘴角", "Mouth Corner"),
         "lip_upper_center" => ("上唇中心", "Upper Lip Center"),
         "lip_upper_corner" => ("上唇角", "Upper Lip Corner"),

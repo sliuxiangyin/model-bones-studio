@@ -6,6 +6,7 @@
 
 | 文件 | 职责 |
 |---|---|
+| `src/binding_cli.rs` | --binding、--smplx-template、--check-binding 的解析、assets/smplx/neutral.smplx.json 自动发现与无头验证 |
 | `src/main.rs` | 宿主入口与跨 crate 别名 |
 | `src/cli.rs` | 参数解析、无头任务分派和 GUI 启动 |
 | `src/generate.rs` | cli 的生成与实时重新生成子模块 |

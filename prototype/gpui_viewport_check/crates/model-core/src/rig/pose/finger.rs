@@ -5,7 +5,7 @@ use glam::Vec3;
 use crate::skeleton::StructureCheck;
 use crate::skinning::{BodyMesh, SkinWeights};
 
-use super::{compute_joint_matrices, cpu_skin, palette_to_bone_indices, PoseState, RigBind};
+use super::{PoseState, RigBind, compute_joint_matrices, cpu_skin, palette_to_bone_indices};
 
 // --- P2-7 手指姿态探针 --------------------------------------------------------
 
@@ -34,6 +34,7 @@ pub(super) const OPPOSITION_SWING: f32 = 55.0;
 /// 拇指指间关节在 −0.089，而拇指管半径约 0.014——管壁正好擦在掌面上，掌侧出图
 /// 是一片锯齿状穿插。外展 30° 把它压到 −0.121（左）/ −0.106（右），留出管壁余量。
 pub(super) const OPPOSITION_ABDUCT: f32 = 40.0;
+const OPPOSITION_PROBE_ABDUCT: f32 = 50.0;
 /// 对掌时拇指近节/远节的少量屈曲。
 pub(super) const OPPOSITION_FLEX: [f32; 2] = [10.0, 10.0];
 /// 对掌探针要求的收拢比例（掌平面内，静息时拇指远节到小指远节的距离）。
@@ -85,7 +86,9 @@ pub(super) fn opposition_sign(bind: &RigBind, left: bool) -> f32 {
         let mut pose = PoseState::rest(bind.bone_count());
         pose.set_axis_rotation(thumb_01, 2, OPPOSITION_SWING * sign);
         let joints = compute_joint_matrices(bind, &pose);
-        let gap = joints[thumb_03].transform_point3(thumb_tip).distance(pinky_tip);
+        let gap = joints[thumb_03]
+            .transform_point3(thumb_tip)
+            .distance(pinky_tip);
         if gap < best.0 {
             best = (gap, sign);
         }
@@ -114,7 +117,9 @@ fn apply_opposition(bind: &RigBind, pose: &mut PoseState, left: bool) {
     let side = if left { 'l' } else { 'r' };
     let sign = opposition_sign(bind, left);
     if let Some(index) = bind.bone_index(&format!("thumb_01_{side}")) {
-        pose.angles[index] = [OPPOSITION_ABDUCT * CURL_SIGN, 0.0, OPPOSITION_SWING * sign];
+        let abduct = OPPOSITION_PROBE_ABDUCT;
+        let swing = OPPOSITION_SWING;
+        pose.angles[index] = [abduct * CURL_SIGN, 0.0, swing * sign];
     }
     for (segment, degree) in OPPOSITION_FLEX.iter().enumerate() {
         if let Some(index) = bind.bone_index(&format!("thumb_{:02}_{side}", segment + 2)) {
@@ -224,7 +229,11 @@ fn thumb_penetration(
         .map(|index| (flat(mesh.positions[index]), depth(mesh.positions[index])))
         .collect();
     let names = [format!("thumb_02_{side}"), format!("thumb_03_{side}")];
-    let mut report = Penetration { tested: 0, buried: 0, worst: 0.0 };
+    let mut report = Penetration {
+        tested: 0,
+        buried: 0,
+        worst: 0.0,
+    };
     for index in dominant_vertices(weights, &names) {
         let center = flat(posed[index]);
         let underside = palm
@@ -300,7 +309,10 @@ fn mean_distance(points: &[Vec3], indices: &[usize], origin: Vec3) -> f32 {
     if indices.is_empty() {
         return 0.0;
     }
-    indices.iter().map(|&index| points[index].distance(origin)).sum::<f32>()
+    indices
+        .iter()
+        .map(|&index| points[index].distance(origin))
+        .sum::<f32>()
         / indices.len() as f32
 }
 
@@ -506,7 +518,9 @@ pub(super) fn run_finger_probes(
         // 「掌心」只取掌骨中段周围那圈顶点。指根织带同样以 hand_* 为主导，
         // 但它本来就该跟着手指隆起，把它算进「掌心刚性」等于拿合理变形当失败。
         // 掌骨走向：腕点（hand_* 头）→ 中指掌指关节（middle_01 头）。
-        let palm_anchor = bind.bone_index(&palm_name).map(|index| bind.bone_head(index));
+        let palm_anchor = bind
+            .bone_index(&palm_name)
+            .map(|index| bind.bone_head(index));
         let palm_seed: Vec<usize> = dominant_vertices(weights, &[palm_name.clone()]);
         if distal_indices.is_empty() || palm_seed.is_empty() {
             let missing = match (distal_indices.is_empty(), palm_seed.is_empty()) {
@@ -516,10 +530,17 @@ pub(super) fn run_finger_probes(
                 (false, false) => "none",
             };
             checks.push(StructureCheck {
-                label: if side == 'l' { "finger samples left" } else { "finger samples right" },
+                label: if side == 'l' {
+                    "finger samples left"
+                } else {
+                    "finger samples right"
+                },
                 passed: false,
                 detail: format!("no sample selection for {missing} dominant regions"),
-                errors: vec!["check weight palette or region selection before interpreting finger probes".to_string()],
+                errors: vec![
+                    "check weight palette or region selection before interpreting finger probes"
+                        .to_string(),
+                ],
             });
             lines.push(format!("  {side}: no sample selection for {missing} dominant regions; finger metrics unavailable"));
             continue;
@@ -547,7 +568,11 @@ pub(super) fn run_finger_probes(
         };
         if distal_indices.is_empty() || palm_indices.is_empty() {
             checks.push(crate::skeleton::StructureCheck {
-                label: if side == 'l' { "finger fist left" } else { "finger fist right" },
+                label: if side == 'l' {
+                    "finger fist left"
+                } else {
+                    "finger fist right"
+                },
                 passed: false,
                 detail: "distal/palm region empty — weights do not isolate fingers".to_string(),
                 errors: Vec::new(),
@@ -570,7 +595,11 @@ pub(super) fn run_finger_probes(
         let closed = before - after;
         let closed_ratio = if before > 1e-6 { closed / before } else { 0.0 };
         checks.push(crate::skeleton::StructureCheck {
-            label: if side == 'l' { "finger fist left" } else { "finger fist right" },
+            label: if side == 'l' {
+                "finger fist left"
+            } else {
+                "finger fist right"
+            },
             passed: closed_ratio >= 0.25,
             detail: format!(
                 "{} distal verts; tip→palm {before:.4} → {after:.4} ({:+.1}%, need ≥ -25%)",
@@ -581,10 +610,9 @@ pub(super) fn run_finger_probes(
         });
         // 屈曲方向写进报告：指尖应当往掌侧（背侧法线的负方向）走。旧报告只给
         // 距离缩放，铰链轴建反（往手背掰）时距离一样会缩，看不出方向错了。
-        let fist_delta = distal_indices
-            .iter()
-            .fold(Vec3::ZERO, |sum, &index| sum + (skinned[index] - bind_positions[index]))
-            / distal_indices.len() as f32;
+        let fist_delta = distal_indices.iter().fold(Vec3::ZERO, |sum, &index| {
+            sum + (skinned[index] - bind_positions[index])
+        }) / distal_indices.len() as f32;
         lines.push(format!(
             "  fist_{side:<1}  distal {:>5} verts  tip→palm {before:.4} → {after:.4} ({:+.1}%)  mean Δ ({:+.4},{:+.4},{:+.4})",
             distal_indices.len(),
@@ -598,7 +626,11 @@ pub(super) fn run_finger_probes(
         let palm_move = mean_displacement(&bind_positions, &skinned, &palm_indices);
         let palm_limit = 0.01;
         checks.push(crate::skeleton::StructureCheck {
-            label: if side == 'l' { "palm stays rigid left" } else { "palm stays rigid right" },
+            label: if side == 'l' {
+                "palm stays rigid left"
+            } else {
+                "palm stays rigid right"
+            },
             passed: palm_move <= palm_limit,
             detail: format!(
                 "{} palm verts; mean displacement {palm_move:.5} (≤ {palm_limit})",
@@ -613,7 +645,13 @@ pub(super) fn run_finger_probes(
 
         // 3. 点指：只让食指伸直、其余三指屈曲；食指指尖几乎不动，无名指必须动。
         let mut pose = PoseState::rest(bind.bone_count());
-        apply_curl(bind, &mut pose, side, &["middle", "ring", "pinky"], FIST_DEGREES);
+        apply_curl(
+            bind,
+            &mut pose,
+            side,
+            &["middle", "ring", "pinky"],
+            FIST_DEGREES,
+        );
         let joints = compute_joint_matrices(bind, &pose);
         let skinned = cpu_skin(mesh, weights, &joints, &palette_to_bone);
         let index_indices = dominant_vertices(weights, &[format!("index_03_{side}")]);
@@ -632,9 +670,8 @@ pub(super) fn run_finger_probes(
             "  point_{side:<1} index tip {index_move:.5} vs ring tip {ring_move:.5}"
         ));
 
-        let (curl_checks, curl_lines) = controller_checks(
-            side, bind, mesh, weights, &bind_positions, &palette_to_bone,
-        );
+        let (curl_checks, curl_lines) =
+            controller_checks(side, bind, mesh, weights, &bind_positions, &palette_to_bone);
         checks.extend(curl_checks);
         lines.extend(curl_lines);
 
@@ -701,9 +738,10 @@ pub(super) fn run_finger_probes(
         let penetration = palm.map(|(anchor, dorsal)| {
             thumb_penetration(mesh, weights, &skinned, left, anchor, dorsal)
         });
-        let clear = clearance.is_some_and(|((ip, ip_underside, extent), (tip, tip_underside, _))| {
-            ip + extent <= ip_underside && tip + extent <= tip_underside
-        });
+        let clear =
+            clearance.is_some_and(|((ip, ip_underside, extent), (tip, tip_underside, _))| {
+                ip + extent <= ip_underside && tip + extent <= tip_underside
+            });
         checks.push(crate::skeleton::StructureCheck {
             label: if side == 'l' { "thumb opposition left" } else { "thumb opposition right" },
             passed: closure >= OPPOSITION_MIN_CLOSURE && clear,
@@ -785,9 +823,13 @@ pub fn finger_pose(bind: &RigBind, kind: FingerPoseKind, left: bool) -> PoseStat
     match kind {
         FingerPoseKind::Open => {}
         FingerPoseKind::Fist => apply_curl(bind, &mut pose, side, &FOUR_FINGERS, FIST_DEGREES),
-        FingerPoseKind::Point => {
-            apply_curl(bind, &mut pose, side, &["middle", "ring", "pinky"], FIST_DEGREES)
-        }
+        FingerPoseKind::Point => apply_curl(
+            bind,
+            &mut pose,
+            side,
+            &["middle", "ring", "pinky"],
+            FIST_DEGREES,
+        ),
         // 横摆符号按当前骨架实测（`opposition_sign`），探针与出图共用同一个
         // `apply_opposition`：镜像手的旋转方向必须反号，写死成"左 −1、右 +1"在
         // 别的资产上会静默摆反，而探针当时是"两个符号都试、取好的那个"，两边会
@@ -845,7 +887,11 @@ pub fn debug_stretch(
                 .map(|influence| {
                     format!(
                         "{} {:.2}",
-                        weights.palette.get(influence.bone as usize).map(String::as_str).unwrap_or("?"),
+                        weights
+                            .palette
+                            .get(influence.bone as usize)
+                            .map(String::as_str)
+                            .unwrap_or("?"),
                         influence.weight
                     )
                 })
@@ -868,6 +914,8 @@ fn mean_point(points: &[Vec3], indices: &[usize]) -> Vec3 {
     if indices.is_empty() {
         return Vec3::ZERO;
     }
-    indices.iter().fold(Vec3::ZERO, |sum, &index| sum + points[index]) / indices.len() as f32
+    indices
+        .iter()
+        .fold(Vec3::ZERO, |sum, &index| sum + points[index])
+        / indices.len() as f32
 }
-

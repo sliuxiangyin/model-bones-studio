@@ -11,6 +11,32 @@ use crate::{
 
 impl Render for StudioPrototype {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::WindowExt as _;
+        if !window.has_active_dialog(cx) && let Some(message) = self.project_alert.take() {
+            let startup = message.strip_prefix("Model/WGPU initialization failed: ");
+            let detail = startup.unwrap_or(&message);
+            let (title, detail) = if let Some(text) = detail.strip_prefix("模型内容已变化。") {
+                ("模型内容已变化", text)
+            } else if let Some(text) = detail.strip_prefix("自动识别进行中：") {
+                ("自动识别进行中，暂时无法进入标注模式", text)
+            } else if let Some(text) = detail.strip_prefix("工作目录不可用，") {
+                ("工作目录不可用", text)
+            } else {
+                ("工程操作失败", detail)
+            };
+            let mut message = detail.replace(r"\\?\UNC\", r"\\").replace(r"\\?\", "");
+            if startup.is_some() { message.push_str("\n处理后请重新启动 Studio。"); }
+            let view = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                window.open_alert_dialog(cx, move |alert, _, _| {
+                    let view = view.clone();
+                    alert.title(title).description(message.clone()).ok_text("知道了")
+                        .on_close(move |_, _, cx| {
+                            let _ = view.update(cx, |_, cx| cx.notify());
+                        })
+                });
+            });
+        }
         // BlendShape sliders are created once the render thread publishes the
         // sidecar's shape names. No-op on subsequent frames.
         self.sync_morph_sliders(cx);
@@ -31,12 +57,12 @@ impl Render for StudioPrototype {
             let _ = window.drop_image(previous);
         }
         let mode_menu_open = self.mode_menu_open;
-        let model_name = self.model_name.clone();
+        let model_name = self.partition.as_ref().map(|w|w.filename()).unwrap_or_else(||self.model_name.clone());
         self.sync_image_rect(window, cx);
         // Carve the mode-menu and view-gizmo holes out of the native child
         // surface so the GPUI overlays paint in them. image_rect must be up to
         // date first: the gizmo box is derived from the viewport size.
-        let overlay_cutouts = crate::ui::gizmo::viewport_overlay_cutouts(self);
+        let overlay_cutouts = crate::ui::gizmo::viewport_overlay_cutouts(self, super::partition::modal(self) || window.has_active_dialog(cx));
         self.native_viewport.set_overlay_cutouts(overlay_cutouts);
         let native_active = self.native_viewport.is_active();
         // The child HWND covers the viewport rectangle; drawing the readback
@@ -65,16 +91,15 @@ impl Render for StudioPrototype {
         // the old scene panel is covered by the topbar model picker and the
         // inspector object tree, while the pose view/controllers panel lives
         // in the in-viewport drawer below the view gizmo.
-        let tab_card = inspector::object_bone_tab_card(self, cx);
-        let right_column = inspector::inspector_panel(
-            self,
-            tab_card,
-            view_controls,
-            rig_panel_lines,
-            skin_panel_lines,
-            pose_panel_lines,
-            cx,
-        );
+        let modal=super::partition::modal(self);
+        let mut drawer=self.partition.is_some().then(||super::partition::panel(self,window,cx));
+        let layer=if modal {drawer.take()}else{None};
+        let (viewport,right_column)={
+            let tab_card = inspector::object_bone_tab_card(self, cx);
+            let right = inspector::inspector_panel(self, tab_card, view_controls, rig_panel_lines,
+                skin_panel_lines, pose_panel_lines, cx);
+            (panels::viewport_panel(self, image, native_active, drawer,cx), right)
+        };
 
         div()
             .track_focus(&self.focus)
@@ -96,11 +121,23 @@ impl Render for StudioPrototype {
                     cx.notify();
                 }
             }))
+            .on_modifiers_changed(cx.listener(|this, event: &gpui_kit::ModifiersChangedEvent, _, cx| {
+                if this.partition.is_some() {return;}
+                let m = event.modifiers;
+                this.brush_modifier(m.control && !m.alt && !m.shift);
+                cx.notify();
+            }))
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, _| super::partition::session::key_up(this,event)))
             .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 // Text typed into the shape filter must not also drive the
                 // view/pose shortcuts ("R" would reset the pose mid-search).
                 if this.model_picker_open || this.bone_search.read(cx).focus_handle(cx).is_focused(window)
                     || this.morph_search.read(cx).focus_handle(cx).is_focused(window) {
+                    return;
+                }
+                if this.partition.is_some() {
+                    super::partition::session::key_down(this,event,cx);
+                    cx.stop_propagation();
                     return;
                 }
                 let mods = &event.keystroke.modifiers;
@@ -138,6 +175,7 @@ impl Render for StudioPrototype {
                 cx,
                 app_mode,
                 fixed_views,
+                self.regions.colored,
                 native_active,
                 mode_menu_open,
                 shading_mode,
@@ -145,7 +183,7 @@ impl Render for StudioPrototype {
                 self.light_menu_rect.clone(),
                 &model_name,
                 self.mode_menu_rect.clone(),
-            ))
+            ).into_any_element())
             .child(
                 div()
                     .flex()
@@ -158,7 +196,7 @@ impl Render for StudioPrototype {
                             .child(
                                 resizable_panel()
                                     .size_range(px(VIEWPORT_MIN_WIDTH)..Pixels::MAX)
-                                    .child(panels::viewport_panel(self, image, native_active, cx)),
+                                    .child(viewport),
                             )
                             .child(
                                 resizable_panel()
@@ -170,5 +208,6 @@ impl Render for StudioPrototype {
                     ),
             )
             .child(panels::status_bar(self, render_status, status))
+            .children(layer.map(|e|div().absolute().inset_0().occlude().child(e))).into_any_element()
     }
 }

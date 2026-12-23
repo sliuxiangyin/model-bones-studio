@@ -186,7 +186,7 @@ impl CorrectionState {
             "所选分组没有可检查的点".into()
         } else {
             format!(
-                "已查 {} · 校正 {changed} · 错误 {errors} · 建议 {suggestions} · 待核对 {review}",
+                "标注几何已查 {} · 校正 {changed} · 错误 {errors} · 建议 {suggestions} · 待核对 {review}",
                 current.len()
             )
         };

@@ -345,7 +345,11 @@ mod tests {
             worker.join().unwrap()?;
             Ok(())
         })?;
-        let json = fs::read_to_string(model.with_extension("part-classification.json"))?;
+        let json = fs::read_to_string(crate::project::data_path(
+            &model,
+            crate::project::Group::Annotations,
+            crate::project::files::PART_CLASSIFICATION,
+        )?)?;
         assert!(json.contains("eye-left"));
         fs::remove_dir_all(root)?;
         Ok(())

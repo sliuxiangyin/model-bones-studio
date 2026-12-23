@@ -10,17 +10,19 @@ mod storage;
 mod tests;
 
 // Bump when changing solver / local rule semantics or how their inputs are derived.
-const RULES_VERSION: u32 = 1;
+const RULES_VERSION: u32 = 7;
 
 type Binding = (SkinWeights, (usize, usize));
 
 pub(super) enum Strategy<'a> {
-    Default,
+    Selected(&'a BindingMode),
+    Rebuild(&'a BindingMode),
     Profile(&'a mut WeightTiming),
     Custom(&'a dyn WeightSolver),
 }
 
 pub(super) struct BindingInputs<'a> {
+    pub regions: Option<&'a BodyRegionMap>,
     pub mesh: &'a BodyMesh,
     pub skeleton: &'a DraftSkeleton,
     pub geometry: &'a [PartGeometry],
@@ -41,30 +43,40 @@ fn directory() -> Option<PathBuf> {
     if let Some(dir) = var_os("MODEL_BONES_BINDING_CACHE_DIR") {
         return (!dir.is_empty()).then(|| PathBuf::from(dir));
     }
-    let base = if cfg!(windows) {
-        var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-    }?;
-    base.is_absolute()
-        .then(|| base.join("ModelBonesStudio/bindings"))
+    // 缓存归入当前工程的工作目录，可随时重建；不再写用户目录。
+    let project = crate::project::current().ok()?;
+    Some(project.group(crate::project::Group::Cache).join("bindings"))
 }
 
 impl BindingInputs<'_> {
     pub(super) fn bind(
         &self,
         strategy: Strategy<'_>,
-        vertices: &[Vertex],
+        file: &gltf::Gltf,
+        vertices: &mut [Vertex],
         indices: &[u32],
-    ) -> Result<Binding> {
+    ) -> Result<binding::Bound> {
+        let (weights, hands) = match strategy {
+            Strategy::Profile(timing) => {
+                self.solve(&NearestSegmentSolver::default(), Some(timing), false)?
+            }
+            Strategy::Custom(custom) => self.solve(custom, None, true)?,
+            Strategy::Selected(mode) => return self.select(mode, file, vertices, indices, false),
+            Strategy::Rebuild(mode) => return self.select(mode, file, vertices, indices, true),
+        };
+        Ok(binding::Bound {
+            weights,
+            hands,
+            source_rig: None,
+        })
+    }
+
+    pub(super) fn validate_external(&self, weights: &SkinWeights) -> Result<()> {
+        storage::validate_weights(self, weights)
+    }
+
+    pub(super) fn adaptive(&self, vertices: &[Vertex], indices: &[u32], rebuild: bool) -> Result<Binding> {
         let solver = NearestSegmentSolver::default();
-        match strategy {
-            Strategy::Profile(timing) => return self.solve(&solver, Some(timing), false),
-            Strategy::Custom(custom) => return self.solve(custom, None, true),
-            Strategy::Default => {}
-        }
         let Some(dir) = directory() else {
             return self.solve(&solver, None, false);
         };
@@ -75,12 +87,14 @@ impl BindingInputs<'_> {
                 eprintln!("[binding-cache] {event} {}", path.display());
             }
         };
-        match storage::read(&path, key, self, solver.name()) {
-            Ok(binding) => {
-                trace("hit");
-                return Ok(binding);
+        if !rebuild {
+            match storage::read(&path, key, self, solver.name()) {
+                Ok(binding) => {
+                    trace("hit");
+                    return Ok(binding);
+                }
+                Err(error) => trace(&format!("miss ({error})")),
             }
-            Err(error) => trace(&format!("miss ({error})")),
         }
         let result = self.solve(&solver, None, false)?;
         match storage::publish(&path, key, self, &result) {
@@ -97,13 +111,22 @@ impl BindingInputs<'_> {
         custom: bool,
     ) -> Result<Binding> {
         let started = timing.as_ref().map(|_| Instant::now());
-        let mut weights = solver
+        let weights = solver
             .solve(self.mesh, self.skeleton)
             .map_err(anyhow::Error::msg)?;
         let solved = started.map(|_| Instant::now());
         if custom {
             storage::validate_weights(self, &weights)?;
         }
+        let result = self.refine(weights);
+        if let (Some(out), Some(start), Some(mid)) = (timing, started, solved) {
+            out.solve = mid - start;
+            out.local_rules = mid.elapsed();
+        }
+        Ok(result)
+    }
+
+    pub(super) fn refine(&self, mut weights: SkinWeights) -> Binding {
         // Restrict the jaw before the lip split. Brows and fingers must be
         // rebuilt after generic smoothing to avoid leaking across regions.
         let floor = head_region_floor(head_shell_part(self.parts), self.mesh, self.landmarks);
@@ -119,12 +142,15 @@ impl BindingInputs<'_> {
             floor,
         );
         apply_brow_weight_rules(&mut weights, self.mesh, self.facial, self.ranges);
+        // Face rules may intentionally rebuild jaw/head influences. Reapply the
+        // geometric jaw gate last so those rules cannot reintroduce skull or
+        // upper-face jaw carriers.
+        apply_jaw_region_gate(&mut weights, self.mesh, self.skeleton, self.sheet);
         let hands = apply_hand_weight_rules(&mut weights, self.mesh, self.skeleton);
-        if let (Some(out), Some(start), Some(mid)) = (timing, started, solved) {
-            out.solve = mid - start;
-            out.local_rules = mid.elapsed();
+        if let Some(map) = self.regions {
+            map.constrain(&mut weights);
         }
-        Ok((weights, hands))
+        (weights, hands)
     }
 
     // Hash the actual in-memory inputs, including effective sidecar overrides.
@@ -151,6 +177,14 @@ impl BindingInputs<'_> {
             h.write(bytemuck::bytes_of(&v.position));
         }
         indices.hash(&mut h);
+        self.regions.hash(&mut h);
+        // Guidance trims a contiguous interval of deterministic mesh slices.
+        self.sheet
+            .map(|sheet| {
+                let (a, b) = sheet.gap_ends();
+                (a.x.to_bits(), b.x.to_bits())
+            })
+            .hash(&mut h);
         self.ranges.hash(&mut h);
         bytemuck::cast_slice::<_, u8>(&self.mesh.positions).hash(&mut h);
         bytemuck::cast_slice::<_, u8>(&self.mesh.triangles).hash(&mut h);

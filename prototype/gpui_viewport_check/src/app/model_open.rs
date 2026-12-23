@@ -18,12 +18,20 @@ pub(crate) enum ModelOpenEvent {
 
 impl StudioPrototype {
     pub(crate) fn stream_note(&self) -> Option<String> {
-        if self.model_open_rx.is_some() { return None; }
+        if self.model_open_rx.is_some() {
+            return None;
+        }
         let rig = self.shared_rig.get()?;
         let mut stages = Vec::new();
-        if rig.loading_textures { stages.push("贴图"); }
-        if rig.loading_shapes { stages.push("形态键"); }
-        if let Some(error) = &rig.load_error { stages.push(error.as_str()); }
+        if rig.loading_textures {
+            stages.push("贴图");
+        }
+        if rig.loading_shapes {
+            stages.push("形态键");
+        }
+        if let Some(error) = &rig.load_error {
+            stages.push(error.as_str());
+        }
         (!stages.is_empty()).then(|| format!("几何可操作 · {}", stages.join(" / ")))
     }
 
@@ -32,6 +40,11 @@ impl StudioPrototype {
     /// The bundled model stays loaded until a file is actually picked, so the
     /// app still starts on the checked-in character.
     pub(crate) fn open_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.partition.is_some() {
+            self.status = "请先关闭身体分区工具，确认或放弃草稿".into();
+            self.mode_menu_open=false;
+            return;
+        }
         #[cfg(windows)]
         {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -147,7 +160,10 @@ impl StudioPrototype {
     pub(crate) fn open_model_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.model_picker_open = false;
         self.model_picker_error.clear();
-        if self.bake_rx.is_some() || self.annotation_job_rx.is_some() || self.auto_detect_rx.is_some() {
+        if self.bake_rx.is_some()
+            || self.annotation_job_rx.is_some()
+            || self.auto_detect_rx.is_some()
+        {
             self.model_note = "正在保存或识别，请等待写入完成再换模型".into();
             cx.notify();
             return;
@@ -166,7 +182,67 @@ impl StudioPrototype {
                 return;
             }
         };
-        let command_tx = self.render_command_tx.clone();
+        self.prepare_partition(path, false, cx);
+    }
+
+    pub(crate) fn prepare_partition(&mut self, path: PathBuf, force: bool, cx: &mut Context<Self>) {
+        if self.model_open_rx.is_some()
+            || self.auto_detect_rx.is_some()
+            || self.bake_rx.is_some()
+            || self.annotation_job_rx.is_some()
+            || self.annotation_session_open()
+        {
+            self.project_alert = Some("请先结束加载、识别或标注，再编辑分区".into());
+            cx.notify();
+            return;
+        }
+        if self.partition.is_some() {return;}
+        if !force {
+            self.request_binding(path, None, cx);
+            return;
+        }
+        if self.app_mode != super::AppMode::Edit
+            || self.sculpt_camera.is_some()
+            || self.partition.is_some()
+        {
+            return;
+        }
+        let Some(rig) = self.shared_rig.get().filter(|rig| rig.model_path == path) else {
+            self.status = "请等待模型加载完成".into();
+            cx.notify();
+            return;
+        };
+        if self.weight_brush.open {
+            self.toggle_weight_brush(cx);
+        }
+        match crate::ui::partition::Workspace::for_edit(
+            &path,
+            Some(&rig),
+
+        ) {
+            Ok(mut work) => {
+                if let Ok(hidden)=self.hidden_parts.lock(){work.import_visibility(&hidden,self.regions.hidden);}
+                self.bake_confirm=false;
+                self.pending_pick=None;
+                work.previous_colors=self.regions.colored;
+                self.partition=Some(work);
+                self.regions.colored=true;
+                self.flash_region(0);
+            },
+            Err(e) => self.project_alert = Some(format!("{e:#}")),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn request_binding(
+        &mut self,
+        path: PathBuf,
+        draft: Option<model_core::loader::partition::Record>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.model_open_rx.is_some() {
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         self.model_open_rx = Some(rx);
         let name = path
@@ -178,14 +254,33 @@ impl StudioPrototype {
         // Enqueue on the UI thread: scheduling waiter threads cannot reorder opens.
         // Replacing model_open_rx revokes the previous waiter immediately.
         let (reply, answer) = mpsc::sync_channel(1);
-        if command_tx.send(crate::render::RenderCommand::LoadModel { path: path.clone(), reply }).is_err() {
+        let command = match draft {
+            Some(record) => crate::render::RenderCommand::ApplyPartition {
+                path: path.clone(),
+                record,
+                reply,
+            },
+            None => crate::render::RenderCommand::LoadModel {
+                path: path.clone(),
+                reply,
+            },
+        };
+        if self
+            .initial
+            .as_ref()
+            .unwrap_or(&self.render_command_tx)
+            .send(command)
+            .is_err()
+        {
             self.model_open_rx = None;
             self.model_note = "渲染线程已退出，无法加载模型".into();
             cx.notify();
             return;
         }
         std::thread::spawn(move || {
-            let result = answer.recv().unwrap_or_else(|_|Err("加载请求已取消或渲染线程未回应".into()));
+            let result = answer
+                .recv()
+                .unwrap_or_else(|_| Err("加载请求已取消或渲染线程未回应".into()));
             let _ = tx.send(ModelOpenEvent::Done {
                 path: Some(path),
                 result,
@@ -211,17 +306,44 @@ impl StudioPrototype {
                     match (path, result) {
                         (None, _) => self.model_note.clear(),
                         (Some(path), Ok(note)) => {
-                            self.adopt_model(path);
+                            let editing = self.partition.is_some(); if editing { self.close_partition(); }
+                            let startup = self.initial.take().is_some();
+                            if self.model_path.as_ref() != Some(&path) || (!editing && !startup) {
+                                self.adopt_model(path);
+                            } else if editing {
+                                self.weight_brush.end_and_clear();
+                                self.history = Default::default();
+                                self.flash_region(0);
+                            }
                             self.model_note = note.clone();
                             self.status = note;
                         }
-                        (Some(_), Err(error)) => {
+                        (Some(path), Err(error)) => {
+                            if let Some(work) = self.partition.as_mut() {
+                                work.binding_error(&error);
+                                self.status = error;
+                                changed = true;
+                                continue;
+                            }
+                            if let Ok(mut work) =
+                                crate::ui::partition::Workspace::for_edit(&path, None)
+                            {
+                                work.binding_error(&format!(
+                                    "自动绑定失败，请校正身体分区。{error}"
+                                ));
+                                self.app_mode = super::AppMode::Edit;
+                                self.partition = Some(work);
+                                self.status = error;
+                                changed = true;
+                                continue;
+                            }
                             // An earlier geometry swap may have finished before this request failed.
                             if let Some(rig) = self.shared_rig.get() {
                                 if self.model_path.as_ref() != Some(&rig.model_path) {
                                     self.adopt_model(rig.model_path.clone());
                                 }
                             }
+                            self.project_alert = Some(error.clone());
                             self.model_note = error.clone();
                             self.status = error;
                         }
@@ -259,7 +381,8 @@ impl StudioPrototype {
         }
         self.vertex_query = None;
         self.pending_pick = None;
-        self.shared_rig.set_skin_view(crate::render::service::SkinView::Selection);
+        self.shared_rig
+            .set_skin_view(crate::render::service::SkinView::Selection);
         // The new model gets its own auto-detection round.
         self.close_hand_editor();
         self.detection_labels = Default::default();
@@ -267,6 +390,11 @@ impl StudioPrototype {
         self.auto_detect_checked = false;
         // Undo history, selections and visibility all describe the old model.
         self.history = Default::default();
+        // 权重涂抹的顶点下标同样属于旧模型：收起面板并丢弃未决请求/回传。
+        self.weight_brush.open = false;
+        self.weight_brush.end_and_clear();
+        self.regions = Default::default();
+        self.region_scroll = gpui_kit::ScrollHandle::new();
         if let Ok(mut guard) = self.hidden_parts.lock() {
             guard.clear();
         }
@@ -286,8 +414,8 @@ impl StudioPrototype {
         self.part_menu_open = None;
 
         self.part_groups_open = [model_core::face::parts::PartKind::Body]
-        .into_iter()
-        .collect();
+            .into_iter()
+            .collect();
 
         // The markers of the new model are a fresh baseline.
         self.annotation_saved = None;
@@ -352,7 +480,7 @@ pub(crate) fn list_glb_files(dir: &std::path::Path) -> (Vec<PathBuf>, Option<Str
 mod tests {
     // A glob import would also pull in the `test` macro that the GPUI kit
     // re-exports, and that shadows the built-in `#[test]` attribute.
-    use super::{drain_model_events, list_glb_files, ModelOpenEvent};
+    use super::{ModelOpenEvent, drain_model_events, list_glb_files};
     use std::sync::mpsc;
 
     /// The picker must list exactly the .glb files of a directory and report
@@ -371,7 +499,10 @@ mod tests {
             .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["a.GLB".to_string(), "b.glb".to_string()]);
-        assert!(error.is_none(), "a directory with models must not report an error");
+        assert!(
+            error.is_none(),
+            "a directory with models must not report an error"
+        );
 
         let empty = std::env::temp_dir().join("model-bones-picker-empty");
         std::fs::create_dir_all(&empty).unwrap();

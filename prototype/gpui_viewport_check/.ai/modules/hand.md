@@ -6,7 +6,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `src/hand/capture.rs` | 手背正视取景、裁剪、手部推理和同帧回投 |
+| `src/hand/capture.rs` | 正式分区腕掌定位、同侧前臂深度扩展、单侧失败复核、手背取景和同帧回投 |
 | `src/hand/mod.rs` | 宿主手部检测与烘焙入口 |
 | `src/hand/landmarker.rs` | MediaPipe 手部动态库加载及 FFI |
 | `src/hand/bake.rs` | 手背离屏检测、深度回投影与关节缓存 |

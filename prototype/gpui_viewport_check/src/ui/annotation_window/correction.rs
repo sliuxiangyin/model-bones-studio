@@ -203,6 +203,87 @@ fn confirmation(app: &StudioPrototype, blocked: bool, cx: &Cx) -> AnyElement {
         .into_any_element()
 }
 
+fn finger_endpoint(side: usize, point: usize) -> String {
+    let chain = crate::annotation::FINGER_CHAINS[side * 5 + (point - 1) / 4];
+    crate::annotation::body_key(chain[1 + (point - 1) % 4])
+}
+
+fn segment_label(head: usize) -> String {
+    let finger = (head - 1) / 4;
+    let parts = if finger == 0 {
+        ["掌骨段", "近节", "末节"]
+    } else {
+        ["近节", "中节", "末节"]
+    };
+    let name = ["拇指", "食指", "中指", "无名指", "小指"][finger];
+    format!("{name}{}", parts[(head - 1) % 4])
+}
+
+pub(super) fn finger_binding(app: &StudioPrototype, cx: &Cx) -> Option<AnyElement> {
+    let state = app.annotation_state();
+    if !state.loaded {
+        return None;
+    }
+    let pending = app.hand_binding_pending(&state.points);
+    let mut panel = section("指骨绑定检查", None, cx);
+    let mut visible = false;
+    for (side, hand) in ["左手", "右手"].into_iter().enumerate() {
+        if !app.hand_complete(&state.points, side) {
+            continue;
+        }
+        visible = true;
+        let issues = &state.finger_issues[side];
+        let count = state.weighted_fingers[side];
+        let status = if app.annotation_job_rx.is_some() {
+            format!("{hand} · 正在更新绑定…")
+        } else if pending[side] {
+            format!("{hand} · 待验证，保存后重新检查")
+        } else if issues.is_empty() {
+            format!("{hand} · {count}/15 根指骨有有效权重")
+        } else {
+            format!("{hand} · 绑定异常，有效指骨 {count}/15")
+        };
+        panel = panel.child(inspector_note(cx, status, issues.is_empty()));
+        if app.annotation_job_rx.is_some() || issues.is_empty() {
+            continue;
+        }
+        let hint = if pending[side] {
+            "以下为上次绑定结果，供核对。"
+        } else {
+            "请核对两端标注。若位置正确，请检查分区与权重。"
+        };
+        panel = panel.child(inspector_note(cx, hint, true));
+        let limit = if app.correction.open { issues.len() } else { 1 };
+        for &(bone, head, tail, reason) in issues.iter().take(limit) {
+            let text = format!("{} · {reason}", segment_label(head));
+            let mut row = div().flex().gap_1();
+            for (index, point) in [head, tail].into_iter().enumerate() {
+                let key = finger_endpoint(side, point);
+                let label = if index == 0 { "定位起点" } else { "定位终点" };
+                row = row.child(
+                    Button::new((bone, index))
+                        .xsmall()
+                        .label(label)
+                        .tooltip(format!("{bone} · 在校正中高亮 {key}"))
+                        .disabled(app.detection_blocked())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.detection_blocked() {
+                                this.correction.open = true;
+                                this.select_issue(&key, cx);
+                            }
+                        })),
+                );
+            }
+            panel = panel.child(inspector_note(cx, text, false)).child(row);
+        }
+        if issues.len() > limit {
+            let more = format!("校正页可查看全部 {} 项", issues.len());
+            panel = panel.child(inspector_note(cx, more, true));
+        }
+    }
+    visible.then(|| panel.into_any_element())
+}
+
 fn results(app: &StudioPrototype, blocked: bool, cx: &Cx) -> AnyElement {
     let state = &app.correction;
     let mut list = div().flex().flex_col().flex_shrink_0().gap_1().child(
@@ -210,7 +291,7 @@ fn results(app: &StudioPrototype, blocked: bool, cx: &Cx) -> AnyElement {
             .flex()
             .items_center()
             .justify_between()
-            .child(panel_heading("检测结果"))
+            .child(panel_heading("标注几何检查"))
             .child(
                 div()
                     .font_family(cx.theme().mono_font_family.clone())
@@ -260,4 +341,27 @@ fn results(app: &StudioPrototype, blocked: bool, cx: &Cx) -> AnyElement {
         list = list.child(row);
     }
     list.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{finger_endpoint, segment_label};
+
+    #[test]
+    fn all_finger_segments_locate_the_correct_hand() {
+        let mut keys = std::collections::HashSet::new();
+        for (name, head, tail) in model_core::skeleton::finger_bone_segments() {
+            let side = usize::from(name.ends_with("_r"));
+            assert_eq!(tail, head + 1);
+            assert!(!segment_label(head).is_empty());
+            for point in [head, tail] {
+                let key = finger_endpoint(side, point);
+                assert!(key.ends_with(if side == 0 { "_l" } else { "_r" }));
+                keys.insert(key);
+            }
+        }
+        assert_eq!(keys.len(), 40);
+        assert_eq!(segment_label(1), "拇指掌骨段");
+        assert_eq!(segment_label(19), "小指末节");
+    }
 }

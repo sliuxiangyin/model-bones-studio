@@ -16,12 +16,14 @@ use anyhow::{Context as _, Result, bail};
 use glam::{Vec3, Vec4};
 use mediapipe::{Confidence, FaceLandmarker, Image, ModelSource, NormalizedLandmark, Size};
 
-use crate::face_shot::{FaceFrame, FaceShotOptions, render_face_frame};
+use crate::face_shot::{FaceFrame, FaceShotOptions, make_renderer, render_face_frame_with};
+use crate::render::backend::GpuRenderer;
 
 /// MediaPipe canonical indices that land on the subject's RIGHT eye (SHA -X).
 const MP_IRIS_RIGHT_EYE: [usize; 5] = [468, 469, 470, 471, 472];
-const MP_RING_RIGHT_EYE: [usize; 16] =
-    [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+const MP_RING_RIGHT_EYE: [usize; 16] = [
+    33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246,
+];
 const MP_BROW_RIGHT_EYE: [usize; 10] = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
 
 /// MediaPipe canonical indices that land on the subject's LEFT eye (SHA +X).
@@ -129,18 +131,18 @@ fn backproject(frame: &FaceFrame, landmark: &NormalizedLandmark) -> Option<Vec3>
     Some(Vec3::new(world.x, -world.z, world.y))
 }
 
-fn group(
-    frame: &FaceFrame,
-    landmarks: &[NormalizedLandmark],
-    indices: &[usize],
-) -> Vec<Vec3> {
+fn group(frame: &FaceFrame, landmarks: &[NormalizedLandmark], indices: &[usize]) -> Vec<Vec3> {
     indices
         .iter()
         .filter_map(|index| landmarks.get(*index).and_then(|lm| backproject(frame, lm)))
         .collect()
 }
 
-fn centroid(frame: &FaceFrame, landmarks: &[NormalizedLandmark], indices: &[usize]) -> Option<Vec3> {
+fn centroid(
+    frame: &FaceFrame,
+    landmarks: &[NormalizedLandmark],
+    indices: &[usize],
+) -> Option<Vec3> {
     let points = group(frame, landmarks, indices);
     if points.is_empty() {
         return None;
@@ -196,24 +198,32 @@ fn sha_to_glb(point: Vec3) -> Vec3 {
     Vec3::new(point.x, point.z, -point.y)
 }
 
-/// Frame the head instead of the whole model.
-///
-/// A face snapshot has to be face-sized. The SHA asset set ships the head as
-/// its own shell, so framing by part bounds is enough there. An exported
-/// model often merges head and body into one mesh (role-1's `HG_Body`), and
-/// framing by that mesh's bounds puts the whole body in the picture: the face
-/// shrinks to a few dozen pixels and MediaPipe reports "no face".
-///
-/// So the head is located in this order:
-///   1. the `head` / `neck` landmarks of the body annotation -- these come
-///      from MediaPipe and are the most accurate;
-///   2. the face parts' bounds plus the top of the body mesh -- geometric, but
-///      self-scaling, no hard-coded body proportions;
-///   3. nothing at all -> the caller falls back to framing by part bounds.
-fn head_framing(
-    loaded: &crate::loader::LoadedCharacter,
+/// Fit the active head labels in rest space, including on a merged body mesh.
+fn head_framing(loaded: &GpuRenderer) -> Option<(Vec3, f32)> {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for p in loaded.region_points(crate::loader::BodyRegion::Head) {
+        if p.is_finite() {
+            let p = sha_to_glb(p);
+            min = min.min(p);
+            max = max.max(p);
+        }
+    }
+    let span = max - min;
+    if !span.is_finite() || span.x <= 0.0 || span.y <= 0.0 {
+        return None;
+    }
+    // Fit both axes in the square image, leaving room for perspective and the jaw.
+    let half = span.x.max(span.y).max(span.z) * 0.78;
+    Some((
+        (min + max) * 0.5,
+        crate::face_shot::radius_for_half_height(half),
+    ))
+}
+
+fn landmark_framing(
+    loaded: &GpuRenderer,
     sources: &std::collections::HashMap<String, String>,
-    with_hair: bool,
 ) -> Option<(Vec3, f32)> {
     // 1. Body annotation landmarks -- but only the measured ones. A head
     //    landmark that came from the T-pose proportions is exactly what this
@@ -225,24 +235,14 @@ fn head_framing(
             .map(|source| source != "geometry_t_pose")
             .unwrap_or(false)
     };
-    let head = measured("head")
-        .then(|| {
-            loaded
-                .landmarks
-                .iter()
-                .find(|item| item.id == "head")
-                .map(|item| sha_to_glb(item.position))
-        })
-        .flatten();
-    let neck = measured("neck")
-        .then(|| {
-            loaded
-                .landmarks
-                .iter()
-                .find(|item| item.id == "neck")
-                .map(|item| sha_to_glb(item.position))
-        })
-        .flatten();
+    let point = |id| {
+        measured(id)
+            .then(|| loaded.rest_landmark(id))
+            .flatten()
+            .map(sha_to_glb)
+    };
+    let head = point("head");
+    let neck = point("neck");
     if let (Some(head), Some(neck)) = (head, neck) {
         let span = (head - neck).length();
         // Head to neck is a hand's width on a human; anything outside this
@@ -251,18 +251,19 @@ fn head_framing(
             // The head landmark sits on the face's mid-line, a little below
             // the eye line, so the centre is lifted a quarter of the span.
             let center = head + Vec3::Y * (span * 0.25);
-            return Some((
-                center,
-                crate::face_shot::radius_for_half_height(span * 1.4),
-            ));
+            return Some((center, crate::face_shot::radius_for_half_height(span * 1.4)));
         }
     }
 
-    // 2. Face parts' bounds plus the top of the body mesh.
-    let selected = crate::face_shot::select_face_parts(&loaded.parts, with_hair);
+    None
+}
+
+fn geometry_framing(loaded: &GpuRenderer, with_hair: bool) -> Option<(Vec3, f32)> {
+    // Face parts' bounds plus the top of the body mesh.
+    let selected = crate::face_shot::select_face_parts(loaded.parts(), with_hair);
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
-    for part in &loaded.parts {
+    for part in loaded.parts() {
         let chosen = selected
             .iter()
             .any(|(node, primitive)| node == &part.node && *primitive == part.primitive);
@@ -275,7 +276,7 @@ fn head_framing(
     if min.is_finite() && max.is_finite() {
         let face_center = (min + max) * 0.5;
         let skull_top = loaded
-            .parts
+            .parts()
             .iter()
             .filter(|part| part.is_body)
             .map(|part| part.max.y)
@@ -295,16 +296,15 @@ fn head_framing(
     //    top of the body mesh -- a head and neck take about an eighth of a
     //    standing body. This only decides where the camera looks; no
     //    skeleton coordinate is taken from it.
-    let body_bounds = loaded
-        .parts
-        .iter()
-        .filter(|part| part.is_body)
-        .fold(None, |acc: Option<(Vec3, Vec3)>, part| {
+    let body_bounds = loaded.parts().iter().filter(|part| part.is_body).fold(
+        None,
+        |acc: Option<(Vec3, Vec3)>, part| {
             Some(match acc {
                 None => (part.min, part.max),
                 Some((min, max)) => (min.min(part.min), max.max(part.max)),
             })
-        });
+        },
+    );
     let Some((min, max)) = body_bounds else {
         return None;
     };
@@ -315,7 +315,10 @@ fn head_framing(
         max.y - half_height,
         (min.z + max.z) * 0.5,
     );
-    Some((center, crate::face_shot::radius_for_half_height(half_height)))
+    Some((
+        center,
+        crate::face_shot::radius_for_half_height(half_height),
+    ))
 }
 
 /// Annotate one character: render the face, run the landmark model, and
@@ -330,14 +333,12 @@ pub fn annotate_face(character: &Path, model: &Path) -> Result<FaceAnchors> {
 /// depth: the fringe sits in front of the forehead skin, so the forehead
 /// landmarks (MediaPipe 9/10/151) back-project onto hair instead of skin.
 /// Callers that need skin depth (the FaceIt landmark map) pass `false`.
-pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) -> Result<FaceAnchors> {
-    // Frame the head when the model gives us a way to find it; otherwise
-    // fall back to the part bounds.
-    let sources = crate::loader::body_landmark_sources(character);
-    let framing = crate::loader::load_glb(character)
-        .ok()
-        .and_then(|loaded| head_framing(&loaded, &sources, with_hair));
-    let options = FaceShotOptions {
+pub fn annotate_face_with_hair(
+    character: &Path,
+    model: &Path,
+    with_hair: bool,
+) -> Result<FaceAnchors> {
+    let mut options = FaceShotOptions {
         width: 1024,
         height: 1024,
         with_hair,
@@ -345,27 +346,47 @@ pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) 
         // 1.15 只按包围盒算，透视会把突前的下巴放大，实测下巴被切出画面，
         // MediaPipe 的下颌点（148/152/175/176/377/400）全落在画面外或背景上。
         margin: 1.45,
-        frame_center: framing.map(|(center, _)| center),
-        frame_radius: framing.map(|(_, radius)| radius),
         ..FaceShotOptions::default()
     };
-    let frame = render_face_frame(character, &options, None)?;
-
-    let size = Size { width: frame.width, height: frame.height };
-    let image = Image::from_rgba(size, &frame.color)
-        .context("failed to hand the rendered frame to MediaPipe")?;
+    let mut renderer = make_renderer(character, options.width, options.height)?;
+    let head = head_framing(&renderer);
+    let geometry = geometry_framing(&renderer, with_hair);
+    let landmarks = landmark_framing(&renderer, &crate::loader::body_landmark_sources(character));
     let mut landmarker = FaceLandmarker::builder(ModelSource::path(model))
         .num_faces(NonZeroU32::new(1).expect("1 is not zero"))
         .min_face_detection_confidence(Confidence::new(0.5)?)
         .build()
         .context("failed to create the MediaPipe face landmarker")?;
-    let result = landmarker
-        .detect(&image)
-        .context("MediaPipe face landmark inference failed")?;
-    let Some(landmarks) = result.landmarks.first() else {
-        bail!("MediaPipe found no face in the rendered frame");
-    };
+    let mut shots: Vec<_> = [head, geometry, landmarks]
+        .into_iter()
+        .flatten()
+        .map(Some)
+        .collect();
+    shots.dedup();
+    if shots.is_empty() {
+        shots.push(None);
+    }
+    for shot in shots {
+        options.frame_center = shot.map(|(center, _)| center);
+        options.frame_radius = shot.map(|(_, radius)| radius);
+        let frame = render_face_frame_with(&mut renderer, character, &options, None)?;
+        let size = Size {
+            width: frame.width,
+            height: frame.height,
+        };
+        let image = Image::from_rgba(size, &frame.color)
+            .context("failed to hand the rendered frame to MediaPipe")?;
+        let result = landmarker
+            .detect(&image)
+            .context("MediaPipe face landmark inference failed")?;
+        if let Some(points) = result.landmarks.first() {
+            return anchors_from_frame(&frame, points);
+        }
+    }
+    bail!("MediaPipe 未识别到人脸，请检查头部分区、模型朝向及五官是否被遮挡")
+}
 
+fn anchors_from_frame(frame: &FaceFrame, landmarks: &[NormalizedLandmark]) -> Result<FaceAnchors> {
     let (pivot_left, pivot_right) = eyeball_pivots(&frame);
     let ring_left = group(&frame, landmarks, &MP_RING_LEFT_EYE);
     let ring_right = group(&frame, landmarks, &MP_RING_RIGHT_EYE);
@@ -377,7 +398,8 @@ pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) 
     let pivot_of = |geometry: Option<Vec3>, ring: &[Vec3], iris: Option<Vec3>| {
         geometry
             .or_else(|| {
-                (!ring.is_empty()).then(|| ring.iter().fold(Vec3::ZERO, |sum, p| sum + *p) / ring.len() as f32)
+                (!ring.is_empty())
+                    .then(|| ring.iter().fold(Vec3::ZERO, |sum, p| sum + *p) / ring.len() as f32)
             })
             .or(iris)
     };
@@ -395,8 +417,12 @@ pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) 
             iris_model: iris_right,
         },
         lips: group(&frame, landmarks, &MP_LIPS),
-        nose: landmarks.get(MP_NOSE_TIP).and_then(|lm| backproject(&frame, lm)),
-        chin: landmarks.get(MP_CHIN).and_then(|lm| backproject(&frame, lm)),
+        nose: landmarks
+            .get(MP_NOSE_TIP)
+            .and_then(|lm| backproject(&frame, lm)),
+        chin: landmarks
+            .get(MP_CHIN)
+            .and_then(|lm| backproject(&frame, lm)),
         landmark_count: landmarks.len(),
         all: landmarks.iter().map(|lm| backproject(&frame, lm)).collect(),
     })
@@ -406,7 +432,10 @@ pub fn annotate_face_with_hair(character: &Path, model: &Path, with_hair: bool) 
 pub fn format_report(anchors: &FaceAnchors) -> String {
     let mut out = String::new();
     out.push_str(&format!("landmarks: {}\n", anchors.landmark_count));
-    for (label, side) in [("LEFT  (SHA +X)", &anchors.left), ("RIGHT (SHA -X)", &anchors.right)] {
+    for (label, side) in [
+        ("LEFT  (SHA +X)", &anchors.left),
+        ("RIGHT (SHA -X)", &anchors.right),
+    ] {
         out.push_str(&format!("{label}\n"));
         match side.eye_pivot {
             Some(pivot) => out.push_str(&format!(
@@ -441,9 +470,8 @@ pub fn format_report(anchors: &FaceAnchors) -> String {
         let mid = z_values.len() / 2;
         let lower_half = &z_values[..mid];
         let upper_half = &z_values[mid..];
-        let mean = |values: &[f32]| -> f32 {
-            values.iter().sum::<f32>() / values.len().max(1) as f32
-        };
+        let mean =
+            |values: &[f32]| -> f32 { values.iter().sum::<f32>() / values.len().max(1) as f32 };
         out.push_str(&format!(
             "  lip z: min={:+.4} lower_mean={:+.4} upper_mean={:+.4} max={:+.4}\n",
             z_values.first().copied().unwrap_or(0.0),

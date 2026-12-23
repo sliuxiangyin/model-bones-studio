@@ -1,0 +1,176 @@
+//! 口腔部件（上下牙、舌头）的几何提取。
+//!
+//! 牙齿与舌头是**独立图元**，不在头壳里，所以头壳的形态键 CSR 不会覆盖到它们。
+//! 这里把它们的 GPU 顶点区间与静止几何取出来，供两处使用：
+//!
+//! * **FaceIt 参考求值**：把同一份几何送进 FaceIt，建 `faceit_upper_teeth` /
+//!   `faceit_lower_teeth` / `faceit_tongue` 顶点组，拿到牙舌的真实位移。
+//!   FaceIt 没有这些顶点组时会把对应骨整组删掉，参考侧就没有牙舌数据。
+//! * **运行时联动**：下牙与舌头按颌骨的刚体变换跟随嘴部形态键。
+//!
+//! 静止位置用 SHA 空间（`glb_point_to_sha`），与 FaceIt 参考求值、形态键 delta
+//! 完全同一空间——着色器里 `scene_to_sha(position) + delta` 的 delta 就是这个空间的量。
+
+use crate::face::bones::glb_point_to_sha;
+use crate::face::parts::PartKind;
+use crate::loader::{LoadedCharacter, MeshPart};
+use glam::Vec3;
+
+/// 口腔部件的类别。与 `PartKind` 的牙/舌分类一一对应。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum MouthKind {
+    TeethUpper,
+    TeethLower,
+    Tongue,
+}
+
+impl MouthKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TeethUpper => "teeth-upper",
+            Self::TeethLower => "teeth-lower",
+            Self::Tongue => "tongue",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        Some(match label {
+            "teeth-upper" => Self::TeethUpper,
+            "teeth-lower" => Self::TeethLower,
+            "tongue" => Self::Tongue,
+            _ => return None,
+        })
+    }
+
+    /// FaceIt 认牙/舌的顶点组名。参考脚本必须用同名，否则 FaceIt 不建对应骨。
+    pub fn faceit_group(self) -> &'static str {
+        match self {
+            Self::TeethUpper => "faceit_upper_teeth",
+            Self::TeethLower => "faceit_lower_teeth",
+            Self::Tongue => "faceit_tongue",
+        }
+    }
+
+    fn of(kind: PartKind) -> Option<Self> {
+        match kind {
+            PartKind::TeethUpper => Some(Self::TeethUpper),
+            PartKind::TeethLower => Some(Self::TeethLower),
+            PartKind::Tongue => Some(Self::Tongue),
+            _ => None,
+        }
+    }
+}
+
+/// 一个口腔部件在共享顶点缓冲里的落点与静止几何。
+#[derive(Clone, Debug)]
+pub struct MouthPart {
+    pub kind: MouthKind,
+    pub node: String,
+    pub primitive: usize,
+    /// 在共享顶点缓冲里的起点。
+    pub gpu_base: usize,
+    pub vertex_count: usize,
+    /// SHA 空间静止位置，与 GPU 顶点一一对应。
+    pub positions: Vec<Vec3>,
+    /// 局部索引三角形。
+    pub triangles: Vec<[u32; 3]>,
+}
+
+impl MouthPart {
+    pub fn end(&self) -> usize {
+        self.gpu_base + self.vertex_count
+    }
+
+    /// 该部件在 GPU 顶点缓冲里的第 `index` 个顶点（SHA 空间静止位置）。
+    pub fn position(&self, index: usize) -> Option<Vec3> {
+        self.positions.get(index).copied()
+    }
+}
+
+/// 按部件分类取出牙与舌头。
+///
+/// 只认已经分出上下牙的分类：`PartKind::Teeth`（分不出高低）不猜——FaceIt 那边
+/// 也是按上/下两张嘴分别绑定的，混成一块就没法复刻它的联动语义。
+pub fn mouth_parts(loaded: &LoadedCharacter) -> Vec<MouthPart> {
+    let mut out = Vec::new();
+    for entry in &loaded.classifications {
+        let Some(kind) = MouthKind::of(entry.kind) else {
+            continue;
+        };
+        let Some(part) = loaded
+            .parts
+            .iter()
+            .find(|part| part.node == entry.node && part.primitive == entry.primitive)
+        else {
+            continue;
+        };
+        if let Some(found) = build(kind, part, loaded) {
+            out.push(found);
+        }
+    }
+    out.sort_by_key(|part| part.kind);
+    out
+}
+
+fn build(kind: MouthKind, part: &MeshPart, loaded: &LoadedCharacter) -> Option<MouthPart> {
+    let end = part.vertex_start + part.vertex_count;
+    if end > loaded.vertices.len() {
+        return None;
+    }
+    let positions: Vec<Vec3> = loaded.vertices[part.vertex_start..end]
+        .iter()
+        .map(|vertex| glb_point_to_sha(Vec3::from_array(vertex.position)))
+        .collect();
+    let triangles: Vec<[u32; 3]> = loaded.indices
+        [part.index_start..part.index_start + part.index_count]
+        .chunks_exact(3)
+        .filter_map(|tri| {
+            let mut local = [0u32; 3];
+            for (slot, value) in local.iter_mut().zip(tri) {
+                let index = *value as usize;
+                if index < part.vertex_start || index >= end {
+                    return None;
+                }
+                *slot = (index - part.vertex_start) as u32;
+            }
+            Some(local)
+        })
+        .collect();
+    Some(MouthPart {
+        kind,
+        node: part.node.clone(),
+        primitive: part.primitive,
+        gpu_base: part.vertex_start,
+        vertex_count: part.vertex_count,
+        positions,
+        triangles,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouth_kind_labels_round_trip() {
+        for kind in [
+            MouthKind::TeethUpper,
+            MouthKind::TeethLower,
+            MouthKind::Tongue,
+        ] {
+            assert_eq!(MouthKind::from_label(kind.label()), Some(kind));
+            assert!(kind.faceit_group().starts_with("faceit_"));
+        }
+        assert_eq!(MouthKind::from_label("teeth"), None);
+        assert_eq!(MouthKind::from_label("body"), None);
+    }
+
+    /// 未分出上下的牙不算口腔部件：FaceIt 那边也是分开两张嘴绑的。
+    #[test]
+    fn unresolved_teeth_are_not_mouth_parts() {
+        assert_eq!(MouthKind::of(PartKind::Teeth), None);
+        assert_eq!(MouthKind::of(PartKind::Body), None);
+        assert_eq!(MouthKind::of(PartKind::TeethLower), Some(MouthKind::TeethLower));
+        assert_eq!(MouthKind::of(PartKind::Tongue), Some(MouthKind::Tongue));
+    }
+}

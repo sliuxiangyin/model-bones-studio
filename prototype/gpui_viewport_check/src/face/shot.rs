@@ -32,8 +32,8 @@ use crate::render::camera::CameraState;
 /// silently lose its face parts -- an exported body with no matching face
 /// node would otherwise render a head with no eyes and no teeth.
 pub(crate) const FACE_KEYWORDS: [&str; 19] = [
-    "眼", "眉", "睫", "牙", "舌", "嘴", "唇", "鼻", "耳",
-    "eye", "brow", "lash", "tooth", "teeth", "tongue", "mouth", "lip", "nose", "ear",
+    "眼", "眉", "睫", "牙", "舌", "嘴", "唇", "鼻", "耳", "eye", "brow", "lash", "tooth", "teeth",
+    "tongue", "mouth", "lip", "nose", "ear",
 ];
 
 /// Keywords that mark the hair meshes.
@@ -141,8 +141,8 @@ struct ShotMeta {
 
 /// Print the primitive inventory of the asset.
 pub fn list_parts(model_path: &Path) -> Result<()> {
-    let loaded = load_glb(model_path)
-        .with_context(|| format!("failed to load {}", model_path.display()))?;
+    let loaded =
+        load_glb(model_path).with_context(|| format!("failed to load {}", model_path.display()))?;
     println!("parts in {}", model_path.display());
     for part in &loaded.parts {
         println!(
@@ -150,7 +150,12 @@ pub fn list_parts(model_path: &Path) -> Result<()> {
             part.node,
             part.primitive,
             part.index_count / 3,
-            part.min.x, part.max.x, part.min.y, part.max.y, part.min.z, part.max.z
+            part.min.x,
+            part.max.x,
+            part.min.y,
+            part.max.y,
+            part.min.z,
+            part.max.z
         );
     }
     println!("{} parts total", loaded.parts.len());
@@ -250,7 +255,12 @@ pub fn render_face_frame_with(
                 part.node,
                 part.primitive,
                 part.index_count / 3,
-                part.min.x, part.max.x, part.min.y, part.max.y, part.min.z, part.max.z
+                part.min.x,
+                part.max.x,
+                part.min.y,
+                part.max.y,
+                part.min.z,
+                part.max.z
             );
         }
     }
@@ -363,6 +373,11 @@ pub fn run_with_morph(
     ))
     .context("failed to create the WGPU renderer for the morph snapshot")?;
 
+    if std::env::var_os("MODEL_BONES_FACEIT_SERIES").is_some()
+        && matches!(shapes, [(name, _)] if name == model_core::face::morph::jaw_preview::SLOT)
+    {
+        return jaw_series(&mut renderer, model_path, options);
+    }
     let names = renderer.morph_names().to_vec();
     if names.is_empty() {
         bail!("模型没有形态键 sidecar，先跑 --faceit-bake");
@@ -414,14 +429,56 @@ pub fn run_with_morph(
     Ok(())
 }
 
+/// Fixed framing for skin-only jaw comparisons, including combined head/body meshes.
+fn jaw_series(renderer: &mut GpuRenderer, path: &Path, options: &FaceShotOptions) -> Result<()> {
+    use model_core::face::morph::jaw_preview::SLOT;
+    let marks = model_core::face::faceit::load(path)?.context("missing face landmarks")?;
+    let point = |i: usize| marks.get(i).copied().flatten().context("missing mouth corner");
+    let (a, b) = (point(7)?, point(8)?);
+    let width = a.distance(b);
+    let mid = (a + b) * 0.5;
+    // Only the camera target uses scene axes. Morph deltas stay in SHA.
+    let center = Vec3::new(mid.x, mid.z - 0.28 * width, -mid.y - 0.27 * width);
+    let radius = width * 1.04 / (3.2 * (FOV_Y.to_radians() * 0.5).tan());
+    let skin: Vec<_> = renderer.parts().iter().filter(|p| p.is_body)
+        .map(|p| (p.node.clone(), p.primitive)).collect();
+    renderer.set_visible_parts(&|n, i| skin.iter().any(|(name, id)| name == n && *id == i));
+    write_parent_dir(&options.out_png)?;
+    if std::env::var_os("MODEL_BONES_PIVOT_COMPARE").is_some() {
+        let camera = CameraState { orthographic: false, yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0., zoom: 1., pan_x: 0., pan_y: 0. };
+        for index in 0..=9 {
+            renderer.clear_morph_weights();
+            let name = if index==0 { SLOT.to_string() } else { format!("__pivot{index}") };
+            if !renderer.set_morph_weight(&name,1.) { bail!("missing {name}"); }
+            let frame = renderer.render_raw(camera, &PoseState::rest(JOINT_COUNT), Some((center, radius)))?;
+            image::RgbaImage::from_raw(options.width,options.height,frame.color)
+                .context("invalid pivot image")?.save(options.out_png.with_file_name(format!("pivot-{index}.png")))?;
+        }
+        return Ok(());
+    }
+    for angle in [0, 45, 90] {
+        let camera = CameraState { orthographic: false, yaw: (angle as f32).to_radians(),
+            pitch: 0., zoom: 1., pan_x: 0., pan_y: 0. };
+        for step in 0..=4 {
+            let amount = step as f32 / 4.;
+            if std::env::var_os("MODEL_BONES_AUTO_JAW").is_some() {
+                let slider = std::env::var_os("MODEL_BONES_JAW_SLIDER").is_some();
+                if !renderer.set_auto_jaw_snapshot(amount, slider) { bail!("automatic jaw samples unavailable"); }
+            } else if !renderer.set_morph_weight(SLOT, amount) { bail!("missing FaceIt preview"); }
+            let frame = renderer.render_raw(camera, &PoseState::rest(JOINT_COUNT), Some((center, radius)))?;
+            image::RgbaImage::from_raw(options.width, options.height, frame.color)
+                .context("invalid jaw frame size")?
+                .save(options.out_png.with_file_name(format!("skin-{angle}-{step}.png")))?;
+        }
+    }
+    Ok(())
+}
+
 /// Render one face snapshot with an explicit pose and write the PNG.
 ///
 /// 姿态验收专用：图和测量用同一个姿态，出图与判定不会各说各话。
-pub fn run_with_pose(
-    model_path: &Path,
-    options: &FaceShotOptions,
-    pose: &PoseState,
-) -> Result<()> {
+pub fn run_with_pose(model_path: &Path, options: &FaceShotOptions, pose: &PoseState) -> Result<()> {
     let frame = render_face_frame(model_path, options, Some(pose))?;
     write_parent_dir(&options.out_png)?;
     let image = image::RgbaImage::from_raw(options.width, options.height, frame.color)

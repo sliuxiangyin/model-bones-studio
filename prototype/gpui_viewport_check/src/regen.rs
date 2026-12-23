@@ -25,15 +25,23 @@ use crate::{faceit_landmarks, loader, runtime};
 
 pub(crate) type LiveSculpt = Arc<Mutex<StudioSculpt>>;
 
-fn stem_of(model: &Path) -> String {
-    model
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default()
+
+/// 面部链路产物，全部落在工作目录的工程里。
+pub(crate) fn face_artifact(model: &Path, suffix: &str) -> Result<PathBuf> {
+    use crate::project::{Group, files};
+    let (group, name) = match suffix {
+        "rig" => (Group::Rig, files::FACEIT_RIG),
+        "weights" => (Group::Skin, files::FACEIT_WEIGHTS),
+        "pose_reanchored" => (Group::Rig, files::FACEIT_POSE_REANCHORED),
+        "morphs" => (Group::Morphs, files::FACEIT_MORPHS),
+        other => anyhow::bail!("未知的面部产物 {other}"),
+    };
+    crate::project::data_path(model, group, name)
 }
 
-fn face_artifact(model: &Path, suffix: &str) -> PathBuf {
-    model.with_file_name(format!("{}_faceit_{suffix}.json", stem_of(model)))
+/// 手动修形工程文件。
+fn sculpt_artifact(model: &Path) -> Result<PathBuf> {
+    crate::project::data_path(model, crate::project::Group::Morphs, crate::project::files::SCULPT)
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -129,7 +137,7 @@ fn save_body(
     draft: &Draft,
     snapshot: &mut rollback::Snapshot,
 ) -> Result<()> {
-    let hands = crate::hand_bones::sidecar_path(model);
+    let hands = crate::hand_bones::sidecar_path(model)?;
     snapshot.track_atomic(&hands)?;
     save_hand_changes(model, next, points, &draft.baseline)
         .with_context(|| format!("写回手部关节 {}", hands.display()))?;
@@ -148,7 +156,7 @@ fn save_body(
     } else {
         Vec::new()
     };
-    let path = model.with_extension("body-landmarks.json");
+    let path = crate::project::data_path(model, crate::project::Group::Annotations, crate::project::files::BODY_LANDMARKS)?;
     snapshot.track_sidecar(&path)?;
     loader::write_body_annotations_with_sources(model, next, points, &refreshed)
         .with_context(|| format!("写回身体标注 {}", path.display()))?;
@@ -178,7 +186,7 @@ fn save_face(
             lm.confirmed = point.confirmed;
         }
     }
-    let path = faceit_landmarks::sidecar_path(model);
+    let path = faceit_landmarks::sidecar_path(model)?;
     snapshot.track_sidecar(&path)?;
     faceit_landmarks::save(model, &set)
         .with_context(|| format!("写回面部标注 {}", path.display()))?;
@@ -206,12 +214,26 @@ pub(crate) fn save_and_rebuild(
     if let Some(plan) = &draft.parts {
         plan.validate_model(model)?;
     }
+    use model_core::annotation::lip_sides;
+    let changed = |p: &AnnotationPoint| !draft.baseline.contains(p);
+    let sides_dirty = face_dirty && points.iter().any(|p| lip_sides::is_side(p) && changed(p));
+    let face_dirty = face_dirty && (!sides_dirty || draft.face.is_some() || points.iter().any(|p| {
+        p.set == AnnotationSet::Face && !lip_sides::is_side(p) && changed(p)
+    }));
     let mut snapshot = rollback::Snapshot::default();
     let mut reload_attempted = false;
     let outcome = (|| -> Result<String> {
+        if sides_dirty {
+            let file = lip_sides::path(model)?;
+            snapshot.track_atomic(&file)?;
+            lip_sides::write(&file, points).context("保存下唇侧点")?;
+            if !face_dirty && !body_dirty && draft.parts.is_none() && !draft.notes.dirty {
+                return Ok("已保存下唇侧点，保留原绑定和形态键".into());
+            }
+        }
         let next = if let Some(plan) = &draft.parts {
             status("写回部件绑定".into());
-            let path = model.with_extension("part-classification.json");
+            let path = crate::project::data_path(model, crate::project::Group::Annotations, crate::project::files::PART_CLASSIFICATION)?;
             snapshot.track(&path)?;
             plan.write(model, body_signature)
                 .with_context(|| format!("写回部件绑定 {}", path.display()))?
@@ -221,7 +243,7 @@ pub(crate) fn save_and_rebuild(
         if draft.notes.dirty
             || (next != body_signature && draft.notes.sides.iter().any(|v| !v.is_empty()))
         {
-            let path = model.with_extension("finger-draft.json");
+            let path = crate::project::data_path(model, crate::project::Group::Annotations, crate::project::files::FINGER_DRAFT)?;
             snapshot.track_atomic(&path)?;
             draft
                 .notes
@@ -275,9 +297,9 @@ pub(crate) fn rebuild_face_chain(
     live: Option<LiveSculpt>,
     mut status: impl FnMut(String),
 ) -> Result<String> {
-    let rig_path = face_artifact(model, "rig");
-    let weights_path = face_artifact(model, "weights");
-    let pose_path = face_artifact(model, "pose_reanchored");
+    let rig_path = face_artifact(model, "rig")?;
+    let weights_path = face_artifact(model, "weights")?;
+    let pose_path = face_artifact(model, "pose_reanchored")?;
 
     status("按 72 地标重摆 FaceIt 骨网".into());
     let loaded = loader::load_glb(model)?;

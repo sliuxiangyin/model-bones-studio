@@ -47,20 +47,35 @@ impl GpuRenderer {
         let mut tick = LoadTick::start();
         let model = crate::loader::load_glb_with_images(model_path)?;
         tick.mark("mesh+rig");
-        self.install_model(model_path,model,false)
+        self.install_model(model_path, model, false)
     }
 
-    pub fn reload_progressive(&mut self, model_path:&Path)->Result<String>{
+    pub fn reload_progressive(&mut self, model_path: &Path) -> Result<String> {
         let model = crate::loader::load_glb_with_images(model_path)?;
-        self.install_model(model_path,model,true)
+        self.install_model(model_path, model, true)
     }
 
-    pub(crate) fn install_model(&mut self, model_path:&Path, model:progressive::Model,defer:bool)->Result<String>{
+    pub(crate) fn install_model(
+        &mut self,
+        model_path: &Path,
+        model: progressive::Model,
+        defer: bool,
+    ) -> Result<String> {
+        self.install_candidate(model_path, model, defer, None)
+    }
+
+    pub(crate) fn install_candidate(
+        &mut self,
+        model_path: &Path,
+        model: progressive::Model,
+        defer: bool,
+        draft: Option<&model_core::loader::partition::Record>,
+    ) -> Result<String> {
         let mut load_tick = crate::backend::LoadTick::start();
-        let (loaded,file,images)=model;
+        let (loaded, file, images) = model;
         // Morph sidecar next to the GLB, same naming rule as the first load.
         let snapshot = defer.then(|| loaded.clone());
-        let (sculpt,morph_runtime) = progressive::prepare(&loaded,model_path,defer)?;
+        let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
         let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
             Arc::new(crate::service::FaceSnapMesh {
                 positions: shell
@@ -72,6 +87,7 @@ impl GpuRenderer {
                 triangles: shell.mesh.triangles.clone(),
             })
         });
+        let region_bits = skin_view::region_bits(&loaded.display_regions);
         let LoadedCharacter {
             vertices,
             indices,
@@ -100,9 +116,14 @@ impl GpuRenderer {
         // --- GPU resources, rebuilt on the same device ---------------------
         load_tick.mark("sculpt+snap");
         let ((texture_array, texture_group, light), streaming) = progressive::TextureJob::new(
-            &self.device, &self.queue, &self.texture_layout, &self.mip_chain,
-        ).initial((file, images), &vertices, snapshot, model_path)?;
-        let weight_heat_buffer = skin_view::heat_buffer(&self.device, &parts, vertices.len());
+            &self.device,
+            &self.queue,
+            &self.texture_layout,
+            &self.mip_chain,
+        )
+        .initial((file, images), &vertices, snapshot, model_path)?;
+        let weight_heat_buffer =
+            skin_view::heat_buffer(&self.device, &parts, vertices.len(), &region_bits);
         let (morph_offsets_buffer, morph_entries_buffer, morph_group) =
             resources::create_morph_resources(
                 &self.device,
@@ -114,6 +135,26 @@ impl GpuRenderer {
                 &weight_heat_buffer,
             )?;
         // Commit only after all fallible resource preparation succeeded.
+        if let Some(record) = draft {
+            if self.model_path != model_path {
+                // A new file may have failed automatic binding. Never mix the old model's weights into its backup.
+                record.publish(model_path, &[], &[], &[])?;
+            } else {
+                let names: Vec<_> = self
+                    .skeleton
+                    .bones
+                    .iter()
+                    .map(|b| b.name.to_string())
+                    .collect();
+                let ranges: Vec<_> = self
+                    .parts()
+                    .iter()
+                    .filter(|p| p.is_body)
+                    .map(|p| (p.vertex_start, p.vertex_count))
+                    .collect();
+                record.publish(model_path, &self.body_slots, &names, &ranges)?;
+            }
+        }
         self.streaming = streaming;
         self._texture_array = texture_array;
         self.light = light;
@@ -122,7 +163,9 @@ impl GpuRenderer {
         let vertex_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-vertices"),
             size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         self.queue
@@ -132,7 +175,9 @@ impl GpuRenderer {
         let index_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-indices"),
             size: (indices.len() * std::mem::size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::INDEX
+                | wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         self.queue
@@ -157,6 +202,8 @@ impl GpuRenderer {
         self.weights = weights;
         self.rig_bind = RigBind::build(&self.skeleton);
         self.body_slots = crate::service::inspection::body_slots(&parts, &vertices);
+        self.region_bits = region_bits;
+        self.region_masks = [0; 2];
         self.weight_heat_buffer = weight_heat_buffer;
         self.skin.reload();
         self.parts = parts;

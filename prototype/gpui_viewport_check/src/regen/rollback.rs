@@ -1,6 +1,6 @@
 use super::{
     LiveSculpt, RenderCommand, StudioSculpt, face_artifact, loader, request_body_reload,
-    write_atomic,
+    sculpt_artifact, write_atomic,
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use std::{
@@ -45,12 +45,12 @@ impl Snapshot {
 
     pub(super) fn track_face_chain(&mut self, model: &Path) -> Result<()> {
         for suffix in ["rig", "weights", "pose_reanchored"] {
-            self.track_atomic(&face_artifact(model, suffix))?;
+            self.track_atomic(&face_artifact(model, suffix)?)?;
         }
         // generate::run stages in a unique backup directory. Keep that recovery copy.
-        let morphs = face_artifact(model, "morphs");
+        let morphs = face_artifact(model, "morphs")?;
         self.track(&morphs)?;
-        self.track(&morphs.with_extension("sculpt.json"))
+        self.track(&sculpt_artifact(model)?)
     }
 
     pub(super) fn rollback(
@@ -80,7 +80,9 @@ impl Snapshot {
             if let Err(e) = restore_sculpt(model, live) {
                 errors.push(format!(
                     "恢复内存修形 {}：{e:#}",
-                    face_artifact(model, "morphs").display()
+                    face_artifact(model, "morphs")
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_else(|error| format!("<{error}>"))
                 ));
             }
         }
@@ -114,7 +116,7 @@ fn restore(path: &Path, original: Option<&[u8]>) -> Result<()> {
 }
 
 fn restore_sculpt(model: &Path, live: &LiveSculpt) -> Result<()> {
-    let path = face_artifact(model, "morphs");
+    let path = face_artifact(model, "morphs")?;
     let loaded = loader::load_glb(model)?;
     let mut previous = StudioSculpt::load(&loaded, &path)?.context("找不到原头壳")?;
     previous.runtime()?;
@@ -133,22 +135,42 @@ mod tests {
     use std::time::Duration;
 
     fn fixture(name: &str) -> Result<PathBuf> {
-        let dir = std::env::current_dir()?.join(format!("regen-{name}-{}", std::process::id()));
-        fs::create_dir(&dir)?;
+        let dir = crate::project::workdir()?.join(format!("regen-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        // 工程按模型路径索引，模型文件必须真实存在。
+        fs::write(dir.join("fixture.glb"), b"glb")?;
         Ok(dir)
+    }
+
+    fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+        fs::create_dir_all(path.parent().context("缺少父目录")?)?;
+        fs::write(path, bytes)?;
+        Ok(())
+    }
+
+    fn body_path(model: &Path) -> Result<PathBuf> {
+        crate::project::data_path(
+            model,
+            crate::project::Group::Annotations,
+            crate::project::files::BODY_LANDMARKS,
+        )
     }
 
     #[test]
     fn reload_failure_restores_body_backup_and_deleted_notes_before_retry() -> Result<()> {
         let dir = fixture("reload")?;
         let model = dir.join("fixture.glb");
-        let body = model.with_extension("body-landmarks.json");
+        let body = body_path(&model)?;
         let backup = body.with_extension("json.bak");
-        let notes = model.with_extension("finger-draft.json");
+        let notes = crate::project::data_path(
+            &model,
+            crate::project::Group::Annotations,
+            crate::project::files::FINGER_DRAFT,
+        )?;
         loader::write_body_annotations(&model, "01", &[])?;
         let before = fs::read(&body)?;
-        fs::write(&backup, b"previous backup")?;
-        fs::write(&notes, b"draft")?;
+        write(&backup, b"previous backup")?;
+        write(&notes, b"draft")?;
         let mut draft = Draft::default();
         draft.notes.dirty = true;
         let (tx, rx) = mpsc::channel();
@@ -186,19 +208,20 @@ mod tests {
     fn rollback_collects_restore_and_delete_errors_and_continues() -> Result<()> {
         let dir = fixture("errors")?;
         let model = dir.join("fixture.glb");
-        let rig = face_artifact(&model, "rig");
-        let weights = face_artifact(&model, "weights");
-        let morphs = face_artifact(&model, "morphs");
-        let sculpt = morphs.with_extension("sculpt.json");
-        fs::write(&rig, b"rig")?;
-        fs::write(&morphs, b"before")?;
+        let rig = face_artifact(&model, "rig")?;
+        let weights = face_artifact(&model, "weights")?;
+        let morphs = face_artifact(&model, "morphs")?;
+        let sculpt = sculpt_artifact(&model)?;
+        write(&rig, b"rig")?;
+        write(&morphs, b"before")?;
         let mut snapshot = Snapshot::default();
         snapshot.track_face_chain(&model)?;
         fs::remove_file(&rig)?;
         fs::create_dir(&rig)?;
+        fs::create_dir_all(weights.parent().context("缺少父目录")?)?;
         fs::create_dir(&weights)?;
-        fs::write(&morphs, b"changed")?;
-        fs::write(&sculpt, b"new")?;
+        write(&morphs, b"changed")?;
+        write(&sculpt, b"new")?;
         let error = snapshot
             .rollback(anyhow!("original"), &model, None, None)
             .to_string();
@@ -223,9 +246,9 @@ mod tests {
     fn failed_sidecar_restore_keeps_the_recovery_copy() -> Result<()> {
         let dir = fixture("backup")?;
         let model = dir.join("fixture.glb");
-        let body = model.with_extension("body-landmarks.json");
+        let body = body_path(&model)?;
         let backup = body.with_extension("json.bak");
-        fs::write(&body, b"original")?;
+        write(&body, b"original")?;
         let mut snapshot = Snapshot::default();
         snapshot.track_sidecar(&body)?;
         fs::rename(&body, &backup)?;
@@ -242,7 +265,7 @@ mod tests {
         let dir = fixture("missing")?;
         let model = dir.join("fixture.glb");
         let mut snapshot = Snapshot::default();
-        snapshot.track_sidecar(&model.with_extension("body-landmarks.json"))?;
+        snapshot.track_sidecar(&body_path(&model)?)?;
         let error = snapshot.rollback(anyhow!("original"), &model, None, None);
         assert_eq!(error.to_string(), "original");
         fs::remove_dir_all(dir)?;

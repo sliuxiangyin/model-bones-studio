@@ -10,6 +10,14 @@
 //! verify pipeline correctness: weights are structurally valid, and they
 //! actually drive the right bones per body region.
 
+mod hands;
+pub(crate) use hands::HandRegion;
+
+pub mod brush;
+
+/// 渲染层最终上传的顶点影响槽（joint ids + weights），与 GPU 顶点缓冲同序。
+pub type Slots = ([u32; 4], [f32; 4]);
+
 use std::collections::HashMap;
 
 use glam::Vec3;
@@ -235,9 +243,16 @@ impl WeightSolver for NearestSegmentSolver {
         }
 
         // Project after smoothing so edges cannot reintroduce forbidden influences.
-        if let Some(legs) = LegBands::new(&deform_bones) {
-            for (&p, row) in mesh.positions.iter().zip(dense.chunks_exact_mut(n_bones)) {
-                legs.constrain(p, &segments, row);
+        let hands: Vec<_> = [true, false].into_iter()
+            .filter_map(|left| HandRegion::new(mesh, skeleton, &adjacency, left))
+            .collect();
+        let legs = LegBands::new(&deform_bones);
+        for (v, row) in dense.chunks_exact_mut(n_bones).enumerate() {
+            if hands.iter().any(|hand| hand.constrain(v, row)) {
+                continue;
+            }
+            if let Some(legs) = &legs {
+                legs.constrain(mesh.positions[v], &segments, row);
             }
         }
         // Pack: normalize, keep the top `keep` influences, renormalize.
@@ -286,7 +301,7 @@ impl WeightSolver for NearestSegmentSolver {
     }
 }
 
-fn point_segment_distance(point: Vec3, head: Vec3, tail: Vec3) -> f32 {
+pub(crate) fn point_segment_distance(point: Vec3, head: Vec3, tail: Vec3) -> f32 {
     let segment = tail - head;
     let length_squared = segment.length_squared();
     if length_squared <= 1e-12 {
@@ -296,7 +311,7 @@ fn point_segment_distance(point: Vec3, head: Vec3, tail: Vec3) -> f32 {
     (head + segment * t).distance(point)
 }
 
-fn build_adjacency(mesh: &BodyMesh, vertex_count: usize) -> Vec<Vec<u32>> {
+pub(crate) fn build_adjacency(mesh: &BodyMesh, vertex_count: usize) -> Vec<Vec<u32>> {
     let mut adjacency = vec![Vec::new(); vertex_count];
     for [a, b, c] in &mesh.triangles {
         let edges = [(*a, *b), (*b, *c), (*c, *a)];

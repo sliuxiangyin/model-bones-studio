@@ -12,6 +12,7 @@ use model_core::face::sculpt::eyelid::{Lashes, Rim, Solution};
 mod blink;
 pub use blink::{Blink, BlinkSnapshot};
 pub struct StudioSculpt {
+    pub(crate) jaw_preview: Option<model_core::face::morph::jaw_preview::Preview>,
     lashes: Vec<Lashes>,
     rims: Vec<Rim>,
     pub blink: Option<Blink>,
@@ -19,6 +20,8 @@ pub struct StudioSculpt {
     base: usize,
     map: Vec<u32>,
     rest: Vec<Vertex>,
+    /// 口腔部件（上下牙、舌头）在共享顶点缓冲里的落点。
+    mouth: Vec<model_core::loader::MouthPart>,
     shell_indices: Vec<u32>,
     total: usize,
     front: bool,
@@ -82,6 +85,13 @@ impl StudioSculpt {
         } else {
             Project::blank(path, shell.positions, shell.triangles)?
         };
+        let mouth = model_core::loader::mouth_parts(l);
+        let jaw_preview = model_core::face::morph::jaw_preview::Preview::load(
+            path,
+            &project.positions,
+            &map,
+            &mouth,
+        );
         let rest = l.vertices[base..base + map.len()].to_vec();
         let part = l
             .parts
@@ -108,6 +118,7 @@ impl StudioSculpt {
             _ => false,
         };
         Ok(Some(Self {
+            jaw_preview,
             lashes: Lashes::bind(l, &project),
             rims,
             blink: None,
@@ -115,6 +126,7 @@ impl StudioSculpt {
             base,
             map,
             rest,
+            mouth,
             shell_indices,
             total: l.vertices.len(),
             front,
@@ -232,6 +244,10 @@ impl StudioSculpt {
     }
     pub fn activate(&mut self, path: &Path) {
         self.project.relocate(path);
+        // The staged morph file lives outside the model tree. Resolve its preview again.
+        self.jaw_preview = model_core::face::morph::jaw_preview::Preview::load(
+            path, &self.project.positions, &self.map, &self.mouth,
+        );
         self.dirty = true;
         self.rebuild = true;
     }
@@ -357,6 +373,9 @@ impl StudioSculpt {
                 prev = next;
             }
         }
+        if let Some(preview) = &self.jaw_preview {
+            preview.append(&mut rt, self.base, &self.map, &self.mouth);
+        }
         Ok(rt)
     }
     pub fn start(&mut self, i: usize, c: &mut CameraState, aspect: f32) {
@@ -440,6 +459,12 @@ impl GpuRenderer {
             return false;
         };
         let mut s = shared.lock().unwrap();
+        let range_changed = s.jaw_preview.as_ref().and_then(|p| p.2.as_ref())
+            .is_some_and(|pivot| pivot.take_range_change());
+        if range_changed {
+            s.rebuild = true;
+            s.dirty = true;
+        }
         let changed = s.dirty;
         if self.sculpt_active != s.edit.is_some() {
             self.cached_camera = None;
@@ -545,7 +570,7 @@ impl GpuRenderer {
                 self.queue
                     .write_buffer(&self._morph_entries_buffer, 0, bytes);
             }
-            if self.morph_names() != runtime.names.as_slice() {
+            if self.morph_runtime.as_ref().map(|r| &r.names) != Some(&runtime.names) {
                 self.morph_state = MorphState::with_shape_count(runtime.names.len());
             }
             self.morph_runtime = Some(runtime);

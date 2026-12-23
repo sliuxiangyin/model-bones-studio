@@ -23,6 +23,17 @@ impl GpuRenderer {
     }
 
     /// Inventory of the primitives in the loaded file.
+    /// Rest-space points from the same loaded snapshot as the offscreen draw.
+    pub fn region_points(&self, region: crate::loader::BodyRegion) -> impl Iterator<Item = glam::Vec3> + '_ {
+        let bit = region.bit();
+        self.body_mesh.positions.iter().zip(&self.region_bits)
+            .filter_map(move |(&point, &label)| (label == bit).then_some(point))
+    }
+
+    pub fn rest_landmark(&self, id: &str) -> Option<glam::Vec3> {
+        self.landmarks.iter().find(|p| p.id == id).map(|p| p.position)
+    }
+
     pub fn parts(&self) -> &[MeshPart] {
         &self.parts
     }
@@ -30,13 +41,54 @@ impl GpuRenderer {
     /// Baked ARKit BlendShape names, in sidecar order. Empty when the model has
     /// no morph sidecar.
     pub fn morph_names(&self) -> &[String] {
-        self.morph_runtime.as_ref().map_or(&[], |runtime| runtime.names.as_slice())
+        self.morph_runtime
+            .as_ref()
+            .map_or(&[], |runtime| {
+                let names = runtime.names.as_slice();
+                if names.last().map(String::as_str) == Some(model_core::face::morph::jaw_preview::SLOT) {
+                    &names[..model_core::face::morph::jaw_preview::visible(names)]
+                } else {
+                    names
+                }
+            })
+    }
+
+    /// Exercise the same jaw routing as interactive drags for isolated skin snapshots.
+    pub fn set_auto_jaw_snapshot(&mut self, amount: f32, slider: bool) -> bool {
+        use model_core::face::morph::jaw_preview;
+        let Some(pivot) = self.sculpt.as_ref().and_then(|s| s.lock().ok()?.jaw_preview.as_ref()?.2.clone()) else {return false};
+        if let Ok(value) = std::env::var("MODEL_BONES_JAW_RANGE") {
+            let Ok(level) = value.parse::<usize>() else { return false };
+            if !pivot.set_range(level) { return false; }
+            self.sync_sculpt();
+        }
+        let Some(rt) = self.morph_runtime.as_ref() else {return false};
+        if pivot.automatic.is_none() || pivot.automatic!=Some(pivot.selected()) || jaw_preview::visible(&rt.names)+12!=rt.names.len() {return false;}
+        let mut weights = vec![0.; jaw_preview::visible(&rt.names)];
+        let control = if slider {
+            let Some(i) = rt.index_of("jawOpen") else { return false };
+            weights[i] = amount;
+            0.
+        } else {
+            amount
+        };
+        let mut angles = [-20. * control, 0., 0.];
+        let mut translation = glam::Vec3::new(0., -0.05, -0.01) * control;
+        if jaw_preview::route(&mut angles, &mut translation, &rt.names, &mut weights) {
+            pivot.apply(&rt.names, &mut weights);
+        } else if amount != 0. {
+            return false;
+        }
+        self.clear_morph_weights();
+        weights.into_iter().enumerate().all(|(i,w)|self.morph_state.set(i,w))
     }
 
     /// Set one shape's weight (0..=1) by name. Unknown names are ignored and
     /// reported by returning `false`.
     pub fn set_morph_weight(&mut self, name: &str, weight: f32) -> bool {
-        let Some(runtime) = self.morph_runtime.as_ref() else { return false };
+        let Some(runtime) = self.morph_runtime.as_ref() else {
+            return false;
+        };
         match runtime.index_of(name) {
             Some(index) => self.morph_state.set(index, weight),
             None => false,
@@ -58,11 +110,14 @@ impl GpuRenderer {
         if self.cached_morph.as_ref() == Some(&self.morph_state) {
             return;
         }
-        let mut uniform = MorphWeightsUniform { weights: [[0.0; 4]; MORPH_WEIGHT_SLOTS / 4] };
+        let mut uniform = MorphWeightsUniform {
+            weights: [[0.0; 4]; MORPH_WEIGHT_SLOTS / 4],
+        };
         for (index, weight) in self.morph_state.weights().iter().enumerate() {
             uniform.weights[index / 4][index % 4] = *weight;
         }
-        self.queue.write_buffer(&self.morph_weights_buffer, 0, bytemuck::bytes_of(&uniform));
+        self.queue
+            .write_buffer(&self.morph_weights_buffer, 0, bytemuck::bytes_of(&uniform));
         self.cached_morph = Some(self.morph_state.clone());
     }
 
@@ -86,7 +141,8 @@ impl GpuRenderer {
             }
         }
         self.index_count = visible.len() as u32;
-        self.queue.write_buffer(&self.index_buffer, 0, bytemuck::cast_slice(&visible));
+        self.queue
+            .write_buffer(&self.index_buffer, 0, bytemuck::cast_slice(&visible));
     }
 
     /// Interactive render: GPU mesh pass -> GPU overlays -> FXAA -> output.
@@ -141,7 +197,11 @@ impl GpuRenderer {
         surface_view: Option<&wgpu::TextureView>,
     ) -> Result<InteractiveFrame> {
         let started = Instant::now();
-        let shading = if self.loading_textures() { ShadingMode::Solid } else { shading };
+        let shading = if self.loading_textures() {
+            ShadingMode::Solid
+        } else {
+            shading
+        };
         // P1: nothing below is recomputed or re-uploaded unless the pose,
         // camera or selection actually changed since the previous frame.
         let pose_changed = self.cached_pose.as_ref() != Some(pose)
@@ -150,7 +210,8 @@ impl GpuRenderer {
         let shading_changed = self.cached_shading != Some(shading);
         let selection_changed = self.cached_selected_bone != Some(selected_bone);
         let view = compute_view(camera, self.center, self.radius);
-        let view_projection = compute_view_projection_aspect(camera, self.center, self.radius, self.aspect);
+        let view_projection =
+            compute_view_projection_aspect(camera, self.center, self.radius, self.aspect);
         // Pose-mode controller overlay: CPU-built instances, only rebuilt when
         // pose/camera/aspect/overlay state changed.
         self.sync_controller_overlay(pose, camera, view_projection);
@@ -161,25 +222,40 @@ impl GpuRenderer {
                 shading_mode: [shading.as_u32() as f32, 0.0, 0.0, 0.0],
                 view: view.to_cols_array_2d(),
             };
-            self.queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+            self.queue
+                .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
             self.cached_shading = Some(shading);
         }
 
         if pose_changed {
-            let joints = model_core::pose::facial_joints(&self.rig_bind, pose, self.morph_names(), self.morph_weights());
-            let mut joints_uniform = JointsUniform { matrices: [[[0.0; 4]; 4]; JOINT_COUNT] };
+            let joints = model_core::pose::facial_joints(
+                &self.rig_bind,
+                pose,
+                self.morph_names(),
+                self.morph_weights(),
+            );
+            let mut joints_uniform = JointsUniform {
+                matrices: [[[0.0; 4]; 4]; JOINT_COUNT],
+            };
             for (index, matrix) in joints.iter().take(JOINT_COUNT).enumerate() {
                 joints_uniform.matrices[index] = matrix.to_cols_array_2d();
             }
-            self.queue.write_buffer(&self.joints_buffer, 0, bytemuck::bytes_of(&joints_uniform));
+            self.queue
+                .write_buffer(&self.joints_buffer, 0, bytemuck::bytes_of(&joints_uniform));
         }
         self.upload_morph_weights();
 
         if self.cached_selected_part != Some(selected_part) {
             let outline = OutlineParams {
-                data: [selected_part.unwrap_or(0) as f32, 1.0 / self.width as f32, 1.0 / self.height as f32, 0.0],
+                data: [
+                    selected_part.unwrap_or(0) as f32,
+                    1.0 / self.width as f32,
+                    1.0 / self.height as f32,
+                    0.0,
+                ],
             };
-            self.queue.write_buffer(&self.outline_buffer, 0, bytemuck::bytes_of(&outline));
+            self.queue
+                .write_buffer(&self.outline_buffer, 0, bytemuck::bytes_of(&outline));
         }
 
         // P2: the GPU projection pass (dispatched below) reads the same joint
@@ -194,9 +270,18 @@ impl GpuRenderer {
                 selected: selected_bone.map_or(u32::MAX, |index| index as u32),
                 count: self.overlay_instance_count,
                 pad: self.hidden_bone_mask,
-                viewport: [self.width as f32, self.height as f32, self.width as f32 / WIDTH as f32, 0.0],
+                viewport: [
+                    self.width as f32,
+                    self.height as f32,
+                    self.width as f32 / WIDTH as f32,
+                    0.0,
+                ],
             };
-            self.queue.write_buffer(&self.overlay_compute_params_buffer, 0, bytemuck::bytes_of(&params));
+            self.queue.write_buffer(
+                &self.overlay_compute_params_buffer,
+                0,
+                bytemuck::bytes_of(&params),
+            );
         }
         self.upload_skin_view(selected_bone, self.skin.mode);
 
@@ -204,23 +289,46 @@ impl GpuRenderer {
         // pass and the mesh pass that fills `part_texture` share one submit.
         let pick_count = pick.map_or(0, |points| points.len().min(MAX_PICK_POINTS));
         if let Some(points) = pick {
-            let mut params = PickParams { points: [[0; 4]; MAX_PICK_POINTS] };
+            let mut params = PickParams {
+                points: [[0; 4]; MAX_PICK_POINTS],
+            };
             for (slot, (x, y)) in points.iter().take(MAX_PICK_POINTS).enumerate() {
                 params.points[slot] = [*x, *y, 1, 0];
             }
-            self.queue.write_buffer(&self.pick_params_buffer, 0, bytemuck::bytes_of(&params));
+            self.queue
+                .write_buffer(&self.pick_params_buffer, 0, bytemuck::bytes_of(&params));
             // Clear first so a point the shader rejects can never read back a
             // stale id from a previous request.
-            self.queue.write_buffer(&self.pick_result_buffer, 0, &[0u8; PICK_RESULT_BYTES as usize]);
+            self.queue.write_buffer(
+                &self.pick_result_buffer,
+                0,
+                &[0u8; PICK_RESULT_BYTES as usize],
+            );
         }
 
-        let scene_view = self.scene.create_view(&wgpu::TextureViewDescriptor::default());
-        let scene_msaa_view = self.scene_msaa.create_view(&wgpu::TextureViewDescriptor::default());
-        let depth_msaa_view = self.depth_msaa.create_view(&wgpu::TextureViewDescriptor::default());
-        let output_view = self.output.create_view(&wgpu::TextureViewDescriptor::default());
-        let depth_view = self.depth.create_view(&wgpu::TextureViewDescriptor::default());
-        let part_view = self.part_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("character-interactive-encoder") });
+        let scene_view = self
+            .scene
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let scene_msaa_view = self
+            .scene_msaa
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_msaa_view = self
+            .depth_msaa
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let output_view = self
+            .output
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_view = self
+            .depth
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let part_view = self
+            .part_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("character-interactive-encoder"),
+            });
         // P3: real 4x MSAA for the visible colour. The pass renders into the
         // multisampled attachment and resolves straight into `scene`, which
         // the overlay/outline/FXAA passes continue to read unchanged.
@@ -231,11 +339,22 @@ impl GpuRenderer {
                     view: &scene_msaa_view,
                     depth_slice: None,
                     resolve_target: Some(&scene_view),
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.075, g: 0.085, b: 0.105, a: 1.0 }), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.075,
+                            g: 0.085,
+                            b: 0.105,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth_msaa_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -254,11 +373,17 @@ impl GpuRenderer {
                     view: &part_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -300,7 +425,13 @@ impl GpuRenderer {
             pass.set_bind_group(0, &self.pick_group, &[]);
             pass.dispatch_workgroups(1, 1, 1);
             drop(pass);
-            encoder.copy_buffer_to_buffer(&self.pick_result_buffer, 0, &self.pick_readback, 0, PICK_RESULT_BYTES);
+            encoder.copy_buffer_to_buffer(
+                &self.pick_result_buffer,
+                0,
+                &self.pick_readback,
+                0,
+                PICK_RESULT_BYTES,
+            );
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -309,7 +440,10 @@ impl GpuRenderer {
                     view: &scene_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -319,7 +453,12 @@ impl GpuRenderer {
             pass.set_pipeline(&self.overlay_pipeline);
             pass.set_bind_group(2, &self.overlay_params_group, &[]);
             pass.set_bind_group(3, &self.overlay_depth_group, &[]);
-            if !self.sculpt_active {
+            if let Some(lines)=&self.partition_lines {
+                if !lines.is_empty(){
+                    pass.set_vertex_buffer(0,self.gizmo_buffer.slice(..));
+                    pass.draw(0..6,0..lines.len() as u32);
+                }
+            } else if !self.sculpt_active {
                 if !self.annotation_overlay.visible {
                     pass.set_vertex_buffer(0, self.overlay_buffer.slice(..));
                     pass.draw(0..6, 0..self.overlay_instance_count);
@@ -334,20 +473,50 @@ impl GpuRenderer {
                     pass.set_vertex_buffer(0, self.annotation_buffer.slice(..));
                     pass.draw(0..6, 0..self.annotation_count);
                 }
+                // 权重涂抹的笔刷圆圈叠在最上层。它复用 gizmo_buffer：雕刻标记只在
+                // sculpt_active 分支绘制，两条通路互斥，不会互相覆盖。
+                let brush_count = self.sync_brush_ring();
+                if brush_count > 0 {
+                    pass.set_vertex_buffer(0, self.gizmo_buffer.slice(..));
+                    pass.draw(0..6, 0..brush_count);
+                }
             }
             // Sculpt blink marks reuse the old gizmo instance buffer: same
             // overlay shader/pipeline, drawn last so they sit above the bone
             // overlay. The view-axis gizmo itself is drawn by GPUI now.
             if self.sculpt_active && !self.blink_marks.is_empty() {
                 // Viewport data: red paired points, teal target seam, gold selection.
-                let project=|p|view_projection.project_point3(p).truncate().to_array();
-                let marks:Vec<_>=self.blink_marks.iter().take(256).map(|&(a,b,k)|{
-                    let color=match k {0=>[1.,1.,1.,0.65],1=>[0.,0.85,0.8,1.],2=>[1.,0.16,0.18,1.],3=>[1.,0.8,0.1,1.],_=>[1.;4]};
-                    OverlayInstance{p0:project(a),p1:project(b),color,occluded_color:color,meta:[-1.,[1.5,3.,7.,11.,4.][k],if k>=2{1.}else{0.},0.]}
-                }).collect();
-                self.queue.write_buffer(&self.gizmo_buffer,0,bytemuck::cast_slice(&marks));
-                pass.set_vertex_buffer(0,self.gizmo_buffer.slice(..));
-                pass.draw(0..6,0..marks.len() as u32);
+                let project = |p| view_projection.project_point3(p).truncate().to_array();
+                let marks: Vec<_> = self
+                    .blink_marks
+                    .iter()
+                    .take(256)
+                    .map(|&(a, b, k)| {
+                        let color = match k {
+                            0 => [1., 1., 1., 0.65],
+                            1 => [0., 0.85, 0.8, 1.],
+                            2 => [1., 0.16, 0.18, 1.],
+                            3 => [1., 0.8, 0.1, 1.],
+                            _ => [1.; 4],
+                        };
+                        OverlayInstance {
+                            p0: project(a),
+                            p1: project(b),
+                            color,
+                            occluded_color: color,
+                            meta: [
+                                -1.,
+                                [1.5, 3., 7., 11., 4.][k],
+                                if k >= 2 { 1. } else { 0. },
+                                0.,
+                            ],
+                        }
+                    })
+                    .collect();
+                self.queue
+                    .write_buffer(&self.gizmo_buffer, 0, bytemuck::cast_slice(&marks));
+                pass.set_vertex_buffer(0, self.gizmo_buffer.slice(..));
+                pass.draw(0..6, 0..marks.len() as u32);
             }
         }
         if selected_part.is_some_and(|id| id != 0) {
@@ -357,7 +526,10 @@ impl GpuRenderer {
                     view: &scene_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -372,7 +544,9 @@ impl GpuRenderer {
             match self.active_surface_format {
                 Some(wgpu::TextureFormat::Rgba8Unorm) => &self.surface_fxaa_rgba_pipeline,
                 Some(wgpu::TextureFormat::Bgra8Unorm) => &self.surface_fxaa_bgra_pipeline,
-                _ => anyhow::bail!("surface FXAA pipeline was not prepared for this swapchain format"),
+                _ => anyhow::bail!(
+                    "surface FXAA pipeline was not prepared for this swapchain format"
+                ),
             }
         } else {
             &self.fxaa_pipeline
@@ -385,7 +559,10 @@ impl GpuRenderer {
                     view: fxaa_target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -402,9 +579,25 @@ impl GpuRenderer {
         let wants_color = surface_view.is_none();
         if wants_color {
             encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo { texture: &self.output, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                wgpu::TexelCopyBufferInfo { buffer: &self.readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.row_bytes), rows_per_image: Some(self.height) } },
-                wgpu::Extent3d { width: self.width, height: self.height, depth_or_array_layers: 1 },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.output,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &self.readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.row_bytes),
+                        rows_per_image: Some(self.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                },
             );
         }
         self.queue.submit([encoder.finish()]);
@@ -414,7 +607,9 @@ impl GpuRenderer {
         let color_map = if wants_color {
             let slice = self.readback.slice(..);
             let (tx, rx) = mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
             Some((slice, rx))
         } else {
             None
@@ -422,19 +617,27 @@ impl GpuRenderer {
         let pick_map = if pick.is_some() {
             let pick_slice = self.pick_readback.slice(..);
             let (pick_tx, pick_rx) = mpsc::channel();
-            pick_slice.map_async(wgpu::MapMode::Read, move |result| { let _ = pick_tx.send(result); });
+            pick_slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = pick_tx.send(result);
+            });
             Some((pick_slice, pick_rx))
         } else {
             None
         };
         if wants_color || pick_map.is_some() {
-            self.device.poll(wgpu::PollType::wait_indefinitely()).context("GPU polling failed during readback")?;
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .context("GPU polling failed during readback")?;
         }
 
         let mut color = Vec::new();
         if let Some((slice, rx)) = color_map {
-            rx.recv().context("colour readback callback was not delivered")?.context("colour readback mapping failed")?;
-            let mapped = slice.get_mapped_range().context("failed to access mapped colour buffer")?;
+            rx.recv()
+                .context("colour readback callback was not delivered")?
+                .context("colour readback mapping failed")?;
+            let mapped = slice
+                .get_mapped_range()
+                .context("failed to access mapped colour buffer")?;
             color = mapped.to_vec();
             drop(mapped);
             self.readback.unmap();
@@ -442,8 +645,13 @@ impl GpuRenderer {
 
         let mut pick_ids = None;
         if let Some((pick_slice, pick_rx)) = pick_map {
-            pick_rx.recv().context("pick readback callback was not delivered")?.context("pick readback mapping failed")?;
-            let mapped_pick = pick_slice.get_mapped_range().context("failed to access mapped pick buffer")?;
+            pick_rx
+                .recv()
+                .context("pick readback callback was not delivered")?
+                .context("pick readback mapping failed")?;
+            let mapped_pick = pick_slice
+                .get_mapped_range()
+                .context("failed to access mapped pick buffer")?;
             pick_ids = Some(
                 mapped_pick
                     .chunks_exact(4)
@@ -459,7 +667,10 @@ impl GpuRenderer {
         self.cached_camera = Some(camera);
         self.cached_selected_bone = Some(selected_bone);
         self.cached_selected_part = Some(selected_part);
-        Ok(InteractiveFrame { color, pick_ids, elapsed_ms: started.elapsed().as_secs_f32() * 1000.0 })
+        Ok(InteractiveFrame {
+            color,
+            pick_ids,
+            elapsed_ms: started.elapsed().as_secs_f32() * 1000.0,
+        })
     }
-
 }

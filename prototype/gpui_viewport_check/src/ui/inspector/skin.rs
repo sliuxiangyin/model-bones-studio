@@ -105,7 +105,11 @@ pub(super) fn panel(app: &StudioPrototype, cx: &Cx) -> AnyElement {
     }
     out = out.child(inspector_note(
         cx,
-        "Ctrl + 单击主体查询顶点。点击骨名查看权重热图。",
+        if app.weight_brush.open {
+            "Ctrl + 左键涂抹或擦除。收起权重面板后可查询顶点。"
+        } else {
+            "Ctrl + 单击主体查询顶点。点击骨名查看权重热图。"
+        },
         true,
     ));
     if let Some(seq) = app.vertex_query {

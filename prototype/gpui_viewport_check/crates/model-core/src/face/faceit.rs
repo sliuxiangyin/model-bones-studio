@@ -717,10 +717,13 @@ struct SidecarLandmark {
     confirmed: bool,
 }
 
-/// `<glb 同目录>/<stem>_faceit_landmarks.json`。
-pub fn sidecar_path(glb: &Path) -> PathBuf {
-    let stem = glb.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    glb.with_file_name(format!("{stem}_faceit_landmarks.json"))
+/// 工作目录里的面部特征点数据文件。
+pub fn sidecar_path(glb: &Path) -> Result<PathBuf> {
+    crate::project::data_path(
+        glb,
+        crate::project::Group::Annotations,
+        crate::project::files::FACEIT_LANDMARKS,
+    )
 }
 
 pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
@@ -753,7 +756,7 @@ pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
             })
             .collect(),
     };
-    let path = sidecar_path(glb);
+    let path = sidecar_path(glb)?;
     if path.try_exists()? {
         let backup = path.with_extension("json.bak");
         std::fs::copy(&path, &backup).with_context(|| format!("failed to back up {}", path.display()))?;
@@ -766,7 +769,7 @@ pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
 }
 
 fn read_sidecar(glb: &Path) -> Result<Option<SidecarFile>> {
-    let path = sidecar_path(glb);
+    let path = sidecar_path(glb)?;
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(None);
     };
@@ -1051,6 +1054,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("model-core-faceit-annot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let glb = dir.join("sample.glb");
+        std::fs::write(&glb, b"fixture").unwrap();
         let path = save(&glb, &set).expect("save sidecar");
         let loaded = load_document(&glb).expect("load document").expect("document");
         let lm = loaded.landmarks.iter().find(|lm| lm.index == 0).unwrap();

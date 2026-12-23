@@ -84,7 +84,35 @@ pub(super) fn has_hand(points: &[AnnotationPoint], left: bool) -> bool {
         })
 }
 
+// UI order: body, face, left fingers, right fingers. Both hands save as body data.
+fn changed_groups(points: &[AnnotationPoint], saved: &[AnnotationPoint]) -> [bool; 4] {
+    let mut changed = [false; 4];
+    for (i, p) in points.iter().enumerate() {
+        if saved.get(i) == Some(p) || saved.contains(p) {
+            continue;
+        }
+        let group = if p.set == AnnotationSet::Face {
+            1
+        } else if let Some(chain) = FINGER_CHAINS
+            .iter()
+            .position(|c| c[1..].contains(&p.name.as_str()))
+        {
+            if chain < 5 { 2 } else { 3 }
+        } else {
+            0
+        };
+        changed[group] = true;
+    }
+    changed
+}
+
 impl StudioPrototype {
+    pub(super) fn changed_groups(&self, points: &[AnnotationPoint]) -> [bool; 4] {
+        self.annotation_saved
+            .as_deref()
+            .map_or([false; 4], |saved| changed_groups(points, saved))
+    }
+
     pub(crate) fn toggle_fingers(&mut self) {
         if let Ok(mut state) = self.annotation_overlay.lock() {
             state.show_fingers = !state.show_fingers;
@@ -93,6 +121,16 @@ impl StudioPrototype {
             state.touch();
         }
     }
+    pub(crate) fn hand_binding_pending(&self, points: &[AnnotationPoint]) -> [bool; 2] {
+        let [body, _, left, right] = self.changed_groups(points);
+        let both = body || !self.part_pending.is_empty();
+        [both || left, both || right]
+    }
+
+    pub(crate) fn hand_complete(&self, points: &[AnnotationPoint], side: usize) -> bool {
+        self.hand_notes.sides[side].is_empty() && has_hand(points, side == 0)
+    }
+
     pub(crate) fn annotation_statuses(&self) -> [String; 4] {
         let state = self.annotation_state();
         let mut labels = self.detection_labels.clone();
@@ -128,15 +166,42 @@ impl StudioPrototype {
                 continue;
             }
             if labels[2 + i].is_empty() {
-                labels[2 + i] = match state.weighted_fingers[i] {
-                    0 => "待调整".into(),
-                    15 => "已识别".into(),
-                    _ => "待调整".into(),
-                };
+                labels[2 + i] = "已识别".into();
+            }
+        }
+        for (label, changed) in labels.iter_mut().zip(self.changed_groups(&state.points)) {
+            if changed
+                && label != "识别中…"
+                && !label.starts_with("待补")
+                && !label.starts_with("待确认")
+            {
+                *label = "待保存".into();
             }
         }
         labels
     }
+
+    fn finish_detection(&mut self, group: usize, scope: Scope, correct: bool, message: String) {
+        self.annotation_note.clear();
+        self.correct_scope(scope, correct);
+        if self.annotation_note.is_empty() || self.annotation_note.starts_with(" · ") {
+            let state = self.annotation_state();
+            let changed = self.changed_groups(&state.points);
+            let note = if changed[group] {
+                message
+            } else if group >= 2 && !state.finger_issues[group - 2].is_empty() {
+                let side = if group == 2 { "左" } else { "右" };
+                format!("{side}手标注无变化，绑定仍有异常。请定位核对相关关节")
+            } else {
+                format!(
+                    "{}识别完成，结果无变化",
+                    ["身体", "面部", "左手", "右手"][group]
+                )
+            };
+            self.annotation_note.insert_str(0, &note);
+        }
+    }
+
     pub(crate) fn apply_hand_points(&mut self, left: bool, points: [Vec3; 21], manual: bool) {
         if !self.annotation_adjust_active || points.iter().any(|p| !p.is_finite()) {
             return;
@@ -151,12 +216,17 @@ impl StudioPrototype {
             state.show_fingers = true;
             state.touch();
         }
-        self.detection_labels[if left { 2 } else { 3 }] = "待保存".into();
-        self.annotation_note = format!(
-            "{}手已更新 · 保存后重算指骨及权重",
-            if left { "左" } else { "右" }
+        let group = if left { 2 } else { 3 };
+        self.detection_labels[group].clear();
+        self.finish_detection(
+            group,
+            Scope::Hand(left),
+            !manual,
+            format!(
+                "{}手已更新 · 保存后重算指骨及权重",
+                if left { "左" } else { "右" }
+            ),
         );
-        self.correct_scope(Scope::Hand(left), !manual);
         self.record_annotations();
     }
     pub(super) fn apply_preview(&mut self, result: Preview) {
@@ -177,16 +247,15 @@ impl StudioPrototype {
                     state.touch();
                 }
                 self.detection_labels[0] = if weak.is_empty() {
-                    "待保存".into()
+                    "已识别".into()
                 } else {
                     format!("待确认 {}", weak.len())
                 };
-                self.annotation_note = if weak.is_empty() {
-                    "身体已识别 · 保留人工点".into()
-                } else {
-                    format!("请核对 {}", weak.join("、"))
-                };
-                self.correct_scope(Scope::Body, true);
+                self.finish_detection(0, Scope::Body, true, "身体已识别 · 保留人工点".into());
+                if !weak.is_empty() {
+                    self.annotation_note
+                        .push_str(&format!(" · 请核对 {}", weak.join("、")));
+                }
             }
             Preview::Face(set, pivots) => {
                 if let Ok(mut state) = self.annotation_overlay.lock() {
@@ -200,13 +269,14 @@ impl StudioPrototype {
                             state.points.push(p);
                         }
                     }
+                    model_core::annotation::lip_sides::estimate(&mut state.points);
                     state.show_face = true;
                     state.touch();
                 }
-                self.face_draft = Some(set);
-                self.detection_labels[1] = "待保存".into();
-                self.annotation_note = "面部已识别 · 保存后重算形态键".into();
-                self.correct_scope(Scope::Face, true);
+                self.detection_labels[1].clear();
+                self.finish_detection(1, Scope::Face, true, "面部已识别 · 保存后重算形态键".into());
+                self.face_draft =
+                    self.changed_groups(&self.annotation_state().points)[1].then_some(set);
             }
         }
         self.record_annotations();
@@ -216,6 +286,41 @@ impl StudioPrototype {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retry_and_restore_use_saved_groups() {
+        let mut points = vec![];
+        merge_hand(&mut points, true, [Vec3::X; 21], false);
+        merge_hand(&mut points, false, [Vec3::Y; 21], false);
+        let saved = points.clone();
+        merge_hand(&mut points, true, [Vec3::X; 21], false);
+        assert_eq!(changed_groups(&points, &saved), [false; 4]);
+        merge_hand(&mut points, true, [Vec3::Z; 21], false);
+        assert_eq!(changed_groups(&points, &saved), [false, false, true, false]);
+        merge_hand(&mut points, true, [Vec3::X; 21], false);
+        points[20].edited = true;
+        assert_eq!(changed_groups(&points, &saved), [false, false, false, true]);
+        points[20].edited = false;
+        assert_eq!(changed_groups(&points, &saved), [false; 4]);
+        for p in &mut points[..20] {
+            p.confirmed = true;
+        }
+        let protected = points.clone();
+        merge_hand(&mut points, true, [Vec3::Z; 21], false);
+        assert_eq!(changed_groups(&points, &protected), [false; 4]);
+    }
+
+    #[test]
+    fn face_and_body_changes_are_independent() {
+        let mut points = face_annotation_points(&crate::faceit_landmarks::map(&[]));
+        merge_hand(&mut points, true, [Vec3::X; 21], false);
+        points.last_mut().unwrap().name = FINGER_CHAINS[0][0].into();
+        let saved = points.clone();
+        points[0].edited = !points[0].edited;
+        assert_eq!(changed_groups(&points, &saved), [false, true, false, false]);
+        points.last_mut().unwrap().edited = true;
+        assert_eq!(changed_groups(&points, &saved), [true, true, false, false]);
+    }
+
     #[test]
     fn retry_does_not_replace_manual_or_opposite_side() {
         let mut points = vec![];

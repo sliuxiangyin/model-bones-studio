@@ -257,7 +257,7 @@ fn detection_controls(
             match target {
                 Target::Body => this.start_auto_detect(cx),
                 Target::Face => this.start_face_detect(cx),
-                Target::Fingers => this.start_hand_detect(cx),
+                Target::Fingers => this.start_hand_detect([true, true], cx),
             };
         }));
     let verb = if visible { "隐藏" } else { "显示" };
@@ -322,6 +322,18 @@ fn hand_row(
         .text_size(px(palette::text::DETAIL))
         .child(side)
         .child(status_badge(status, cx))
+        .child(
+            Button::new(if left { "retry-left" } else { "retry-right" })
+                .xsmall()
+                .label("重试")
+                .tooltip(format!("仅重新识别{side}"))
+                .disabled(blocked)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.detection_blocked() {
+                        this.start_hand_detect([left, !left], cx);
+                    }
+                })),
+        )
         .child(
             Button::new(label)
                 .xsmall()
@@ -421,6 +433,26 @@ fn drawer_toolbar(
         _ => "双手待处理",
     };
     section("自动识别", Some("显示标注"), cx)
+        .child(
+            Button::new("rebuild-saved-binding")
+                .xsmall()
+                .label("重算骨架与权重")
+                .tooltip("按已保存标注重新加载绑定，清空权重撤销记录；请先保存标注和笔刷修改")
+                .disabled(blocked || !app.can_rebuild_binding())
+                .on_click(cx.listener(|this, _, _, cx| this.rebuild_binding(cx))),
+        )
+        .child(
+            Button::new("detect-missing")
+                .xsmall()
+                .label("仅识别缺失")
+                .tooltip("只补缺失分组，保留手工待补点，保存后生效")
+                .disabled(blocked)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !this.detection_blocked() {
+                        this.detect_missing(cx);
+                    }
+                })),
+        )
         .child(detection_row(
             detection_controls(Target::Body, body_visible, blocked, cx),
             status_badge(body, cx),
@@ -446,12 +478,15 @@ fn drawer_body(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEleme
     } else {
         annotation_content(app, cx)
     };
+    if let Some(binding) = correction::finger_binding(app, cx) {
+        children.insert(usize::from(!app.correction.open), binding);
+    }
     let busy = app.annotation_busy();
     if let Some(progress) = &app.auto_detect_progress {
         children.push(inspector_note(cx, progress.clone(), false));
     }
     if busy && app.auto_detect_rx.is_none() {
-        children.push(inspector_note(cx, "正在保存标注并更新绑定…", true));
+        children.push(inspector_note(cx, "正在处理标注或更新绑定…", true));
     }
     if !app.annotation_note.is_empty() {
         children.push(inspector_note(cx, app.annotation_note.clone(), false));
@@ -532,7 +567,7 @@ fn drawer_footer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEle
                 } else {
                     "保存"
                 })
-                .disabled(blocked || app.auto_detect_rx.is_some())
+                .disabled(blocked || !app.annotation_dirty())
                 .on_click(cx.listener(|this, _, _, cx| this.annotation_save(cx))),
         )
         .into_any_element()

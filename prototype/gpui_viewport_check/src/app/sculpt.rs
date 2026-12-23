@@ -1,6 +1,11 @@
 use super::*;
 impl StudioPrototype {
     pub(crate) fn begin_bake(&mut self, keep: bool) {
+        if self.partition.is_some() {
+            self.status = "请先关闭身体分区工具，确认或放弃草稿".into();
+            self.mode_menu_open=false;
+            return;
+        }
         if self.model_open_rx.is_some() || self.bake_rx.is_some() || self.sculpt_camera.is_some() || !self.bake_confirm {
             return;
         }
@@ -51,6 +56,11 @@ impl StudioPrototype {
         }
     }
     pub(crate) fn start_sculpt(&mut self, index: usize) {
+        if self.partition.is_some() {
+            self.status = "请先关闭身体分区工具，确认或放弃草稿".into();
+            self.mode_menu_open=false;
+            return;
+        }
         if self.annotation_session_open() || self.sculpt_camera.is_some() || self.bake_rx.is_some() || self.bake_confirm {
             return;
         }

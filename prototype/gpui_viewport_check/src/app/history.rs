@@ -78,17 +78,80 @@ fn stable_labels(labels: &[String; 4]) -> [&str; 4] {
     })
 }
 
+/// 权重涂抹的逐步历史。
+///
+/// 与 `Timeline` 的「整份状态快照」不同，这里存的是每笔的增量
+/// `(顶点, 涂抹前, 涂抹后)`：撤销写回「涂抹前」，重做写回「涂抹后」。
+/// 全模型两万多个顶点只在被刷到时才占内存，100 步历史也不会撑爆。
+#[derive(Default)]
+struct WeightHistory {
+    undo: Vec<Vec<model_core::skinning::brush::WeightChange>>,
+    redo: Vec<Vec<model_core::skinning::brush::WeightChange>>,
+}
+
+impl WeightHistory {
+    const CAP: usize = 100;
+
+    fn record(&mut self, step: Vec<model_core::skinning::brush::WeightChange>) {
+        if step.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        self.undo.push(step);
+        if self.undo.len() > Self::CAP {
+            self.undo.remove(0);
+        }
+    }
+
+    /// 取出下一步要恢复的增量。`redo=false` 撤销，`true` 重做。
+    fn step(&mut self, redo: bool) -> Option<Vec<model_core::skinning::brush::WeightChange>> {
+        let (from, to) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        let step = from.pop()?;
+        to.push(step.clone());
+        Some(step)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct EditHistory {
     scene: Timeline<Scene>,
     annotations: Timeline<Annotations>,
     blink: Timeline<BlinkSnapshot>,
+    weights: WeightHistory,
     update_sliders: bool,
 }
 
 impl EditHistory {
+    pub(super) fn clear_weights(&mut self) {
+        self.weights = WeightHistory::default();
+    }
+
     pub(super) fn clear_annotations(&mut self) {
         self.annotations = Timeline::default();
+    }
+
+    /// 记录一次完整涂抹（按下→抬起合并后的一步）。
+    pub(super) fn record_weights(
+        &mut self,
+        changes: Vec<model_core::skinning::brush::WeightChange>,
+    ) {
+        self.weights.record(changes);
+    }
+
+    pub(super) fn weight_counts(&self) -> (usize, usize) {
+        (self.weights.undo.len(), self.weights.redo.len())
+    }
+
+    /// 返回下一步要恢复的增量；调用方按 `redo` 决定写回涂抹前还是涂抹后。
+    pub(super) fn step_weights(
+        &mut self,
+        redo: bool,
+    ) -> Option<Vec<model_core::skinning::brush::WeightChange>> {
+        self.weights.step(redo)
     }
 }
 
@@ -214,11 +277,22 @@ impl StudioPrototype {
         alt: bool,
         held: bool,
     ) -> bool {
+        if self.weight_brush.open && control && !alt && !shift && key.eq_ignore_ascii_case("s") {
+            if !held {
+                self.save_painted_weights();
+            }
+            return true;
+        }
         if !control || alt || !key.eq_ignore_ascii_case("z") {
             return false;
         }
         if held || self.annotation_busy() || self.bake_rx.is_some() {
             return true;
+        }
+        // 权重涂抹面板打开时，撤销/重做先走本工具自己的逐步历史
+        // （一次连续涂抹 = 一步）。面板收起后回到形态键/姿态/标注原有通道。
+        if self.weight_brush.open {
+            return self.step_weight_history(shift);
         }
         if self.sculpt_camera.is_some() {
             if let Some(s) = self.shared_rig.get().and_then(|r| r.sculpt.clone())

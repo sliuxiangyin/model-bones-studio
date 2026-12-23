@@ -12,18 +12,19 @@ use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
+use crate::camera::{CameraState, ShadingMode, compute_view, compute_view_projection_aspect};
 use crate::config::{BoneName, HEIGHT, JOINT_COUNT, WIDTH};
-use model_core::face::morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};
-use model_core::face::parts::PartClassification;use crate::landmarks::LandmarkCandidate;
-use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, Vertex};
+use crate::landmarks::LandmarkCandidate;
 #[cfg(test)]
 use crate::loader::load_glb;
-use crate::pose::{PoseOverlayState, PoseState, RigBind};
+use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, Vertex};
 #[cfg(test)]
 use crate::pose::compute_joint_matrices;
-use crate::camera::{CameraState, ShadingMode, compute_view, compute_view_projection_aspect};
+use crate::pose::{PoseOverlayState, PoseState, RigBind};
 use crate::skeleton::DraftSkeleton;
 use crate::skinning::{BodyMesh, SkinWeights};
+use model_core::face::morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};
+use model_core::face::parts::PartClassification;
 
 /// One raw frame straight out of the GPU: colour bytes, depth samples and
 /// the exact camera matrix that produced them, so a consumer can back-project
@@ -80,7 +81,7 @@ struct OverlayParams {
 /// One instanced quad for a bone segment (shape 0) or landmark dot (shape 1).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct OverlayInstance {
+pub(crate) struct OverlayInstance {
     p0: [f32; 2],
     p1: [f32; 2],
     color: [f32; 4],
@@ -188,8 +189,8 @@ struct WeightHeatUniform {
 }
 
 pub struct GpuRenderer {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
     vertex_buffer: wgpu::Buffer,
@@ -230,6 +231,8 @@ pub struct GpuRenderer {
     pub(crate) landmarks: Vec<LandmarkCandidate>,
     pub(crate) skeleton: Arc<DraftSkeleton>,
     pub(crate) body_mesh: Arc<BodyMesh>,
+    pub(crate) region_bits: Vec<u32>,
+    pub(crate) region_masks: [u32; 2],
     pub(crate) weights: Arc<SkinWeights>,
     /// Final GPU influences in body vertex order, including eyelid overrides.
     pub(crate) body_slots: Vec<([u32; 4], [f32; 4])>,
@@ -257,7 +260,7 @@ pub struct GpuRenderer {
     morph_layout: wgpu::BindGroupLayout,
     pub(crate) sculpt: Option<Arc<std::sync::Mutex<sculpt::StudioSculpt>>>,
     pub(crate) sculpt_active: bool,
-    blink_marks:Vec<(Vec3,Vec3,usize)>,
+    blink_marks: Vec<(Vec3, Vec3, usize)>,
     morph_state: MorphState,
     /// Kept alive: referenced only by `morph_group`.
     _morph_offsets_buffer: wgpu::Buffer,
@@ -296,6 +299,10 @@ pub struct GpuRenderer {
     /// pass after the skeleton instances.
     controller_buffer: wgpu::Buffer,
     controller_count: u32,
+    /// 权重涂抹的笔刷光标（参考帧像素 x/y、半径、是否擦除）。变化即触发重绘，
+    /// 圆圈实例复用 `gizmo_buffer`，在非雕刻分支的最后绘制。
+    pub(crate) partition_lines:Option<Vec<OverlayInstance>>,
+    pub(crate) brush_cursor: Option<crate::BrushCursor>,
     pose_overlay: PoseOverlayState,
     cached_controller_overlay: Option<ControllerOverlayKey>,
     /// Editable body/face annotation markers (CPU-assembled, depth-tested).
@@ -377,7 +384,8 @@ impl GpuRenderer {
         let params = OverlayParams {
             viewport: [self.width as f32, self.height as f32, aspect, 0.0],
         };
-        self.queue.write_buffer(&self.overlay_params_buffer, 0, bytemuck::bytes_of(&params));
+        self.queue
+            .write_buffer(&self.overlay_params_buffer, 0, bytemuck::bytes_of(&params));
         // Forces the projection uniform, gizmo instances and overlay compute
         // params to be rebuilt with the new aspect on the next frame.
         self.cached_camera = None;
@@ -427,19 +435,20 @@ impl GpuRenderer {
             device: self.device.clone(),
         }
     }
-
 }
 
-pub mod sculpt;
 mod annotations;
 mod controllers;
 mod draw;
-mod skin_view;
 mod init;
+mod progressive;
 mod raw;
 mod reload;
 mod resources;
-mod progressive;
+pub mod sculpt;
+mod partition_view;
+mod skin_view;
+mod weight_brush;
 pub(crate) use progressive::Model;
 mod illumination;
 
@@ -479,17 +488,28 @@ mod tests {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("test-overlay-readback-encoder"),
-        });
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test-overlay-readback-encoder"),
+            });
         encoder.copy_buffer_to_buffer(&renderer.overlay_buffer, 0, &staging, 0, size);
         renderer.queue.submit([encoder.finish()]);
         let slice = staging.slice(..);
         let (tx, rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
-        renderer.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll must succeed");
-        rx.recv().expect("overlay callback must arrive").expect("overlay mapping must succeed");
-        let mapped = slice.get_mapped_range().expect("overlay range must be mapped");
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        renderer
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll must succeed");
+        rx.recv()
+            .expect("overlay callback must arrive")
+            .expect("overlay mapping must succeed");
+        let mapped = slice
+            .get_mapped_range()
+            .expect("overlay range must be mapped");
         let instances = bytemuck::cast_slice::<u8, OverlayInstance>(&mapped[..]).to_vec();
         drop(mapped);
         staging.unmap();
@@ -503,20 +523,42 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn gpu_overlay_projection_matches_cpu_and_msaa_is_active() {
-        let model_path = crate::runtime::model_path()
-            .expect("model asset must resolve");
-        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
-            .expect("renderer must initialise");
-        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let mut renderer =
+            pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
+        let camera = CameraState {
+            orthographic: false,
+            yaw: 0.0,
+            pitch: 0.12,
+            zoom: 0.70,
+            pan_x: 0.0,
+            pan_y: 0.0,
+        };
         let pose = PoseState::rest(JOINT_COUNT);
         renderer
             .render_interactive(camera, &pose, None, None, None, None)
             .expect("interactive frame must render");
 
-        assert_eq!(renderer.scene_msaa.sample_count(), 4, "interactive colour must be real 4x MSAA");
-        assert_eq!(renderer.depth_msaa.sample_count(), 4, "MSAA depth must share the 4x sample count");
-        assert_eq!(renderer.scene.sample_count(), 1, "resolved scene stays single-sample for FXAA");
-        assert_eq!(renderer.part_texture.sample_count(), 1, "integer part ids must not be multisampled");
+        assert_eq!(
+            renderer.scene_msaa.sample_count(),
+            4,
+            "interactive colour must be real 4x MSAA"
+        );
+        assert_eq!(
+            renderer.depth_msaa.sample_count(),
+            4,
+            "MSAA depth must share the 4x sample count"
+        );
+        assert_eq!(
+            renderer.scene.sample_count(),
+            1,
+            "resolved scene stays single-sample for FXAA"
+        );
+        assert_eq!(
+            renderer.part_texture.sample_count(),
+            1,
+            "integer part ids must not be multisampled"
+        );
 
         let chest = renderer
             .skeleton
@@ -526,24 +568,44 @@ mod tests {
             .expect("the draft skeleton must contain the chest bone");
         let instances = read_overlay_instances(&renderer);
         let line = instances[chest * 2];
-        assert_eq!(line.meta[2], 0.0, "the first baked entry per bone is the segment");
+        assert_eq!(
+            line.meta[2], 0.0,
+            "the first baked entry per bone is the segment"
+        );
 
         let view_projection = compute_view_projection_aspect(
-            camera, renderer.center, renderer.radius, renderer.width as f32 / renderer.height as f32,
+            camera,
+            renderer.center,
+            renderer.radius,
+            renderer.width as f32 / renderer.height as f32,
         );
         let joints = compute_joint_matrices(&renderer.rig_bind, &pose);
         let joint = joints[chest];
         let bone = &renderer.skeleton.bones[chest];
         let head = joint.transform_point3(bone.head);
         let tail = joint.transform_point3(bone.tail);
-        let expected_head = crate::camera::project_to_ndc(Vec3::new(head.x, head.z, -head.y), view_projection)
-            .expect("chest head must be on screen");
-        let expected_tail = crate::camera::project_to_ndc(Vec3::new(tail.x, tail.z, -tail.y), view_projection)
-            .expect("chest tail must be on screen");
-        for (actual, expected, label) in [(line.p0, expected_head, "head"), (line.p1, expected_tail, "tail")] {
-            assert!((actual[0] - expected.0).abs() < 1e-4, "{label} x must match CPU projection");
-            assert!((actual[1] - expected.1).abs() < 1e-4, "{label} y must match CPU projection");
-            assert!((line.meta[0] - expected.2).abs() < 1e-4, "depth must match CPU projection");
+        let expected_head =
+            crate::camera::project_to_ndc(Vec3::new(head.x, head.z, -head.y), view_projection)
+                .expect("chest head must be on screen");
+        let expected_tail =
+            crate::camera::project_to_ndc(Vec3::new(tail.x, tail.z, -tail.y), view_projection)
+                .expect("chest tail must be on screen");
+        for (actual, expected, label) in [
+            (line.p0, expected_head, "head"),
+            (line.p1, expected_tail, "tail"),
+        ] {
+            assert!(
+                (actual[0] - expected.0).abs() < 1e-4,
+                "{label} x must match CPU projection"
+            );
+            assert!(
+                (actual[1] - expected.1).abs() < 1e-4,
+                "{label} y must match CPU projection"
+            );
+            assert!(
+                (line.meta[0] - expected.2).abs() < 1e-4,
+                "depth must match CPU projection"
+            );
         }
 
         // Selecting the bone must recolour its GPU-written instances even
@@ -553,7 +615,10 @@ mod tests {
             .render_interactive(camera, &pose, Some(chest), None, None, None)
             .expect("selection frame must render");
         let selected = read_overlay_instances(&renderer)[chest * 2].color;
-        assert_ne!(plain, selected, "selection must reach the projected instance");
+        assert_ne!(
+            plain, selected,
+            "selection must reach the projected instance"
+        );
     }
 
     /// GPU smoke test for the point-pick compute pass: every id it samples
@@ -569,11 +634,17 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn point_pick_matches_full_mask_readback() {
-        let model_path = crate::runtime::model_path()
-            .expect("model asset must resolve");
-        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
-            .expect("renderer must initialise");
-        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let mut renderer =
+            pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
+        let camera = CameraState {
+            orthographic: false,
+            yaw: 0.0,
+            pitch: 0.12,
+            zoom: 0.70,
+            pan_x: 0.0,
+            pan_y: 0.0,
+        };
         let pose = PoseState::rest(JOINT_COUNT);
         // Centre of the character, a background corner, and both edges.
         let points = [(640_u32, 640_u32), (4, 4), (1279, 1279), (640, 200)];
@@ -592,18 +663,43 @@ mod tests {
         });
         let mut encoder = renderer
             .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("test-mask-encoder") });
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("test-mask-encoder"),
+            });
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &renderer.part_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(renderer.row_bytes), rows_per_image: Some(renderer.height) } },
-            wgpu::Extent3d { width: renderer.width, height: renderer.height, depth_or_array_layers: 1 },
+            wgpu::TexelCopyTextureInfo {
+                texture: &renderer.part_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(renderer.row_bytes),
+                    rows_per_image: Some(renderer.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: renderer.width,
+                height: renderer.height,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.queue.submit([encoder.finish()]);
         let slice = buffer.slice(..);
         let (tx, rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| { let _ = tx.send(result); });
-        renderer.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll must succeed");
-        rx.recv().expect("mask callback must arrive").expect("mask mapping must succeed");
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        renderer
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll must succeed");
+        rx.recv()
+            .expect("mask callback must arrive")
+            .expect("mask mapping must succeed");
         let mapped = slice.get_mapped_range().expect("mask range must be mapped");
         for (index, (x, y)) in points.iter().enumerate() {
             let offset = *y as usize * renderer.row_bytes as usize + *x as usize * 4;
@@ -613,7 +709,10 @@ mod tests {
                 mapped[offset + 2],
                 mapped[offset + 3],
             ]);
-            assert_eq!(picked[index], expected, "point {index} ({x},{y}) must match the full mask");
+            assert_eq!(
+                picked[index], expected,
+                "point {index} ({x},{y}) must match the full mask"
+            );
         }
     }
 
@@ -625,11 +724,17 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn cached_frame_matches_fresh_frame_and_tracks_changes() {
-        let model_path = crate::runtime::model_path()
-            .expect("model asset must resolve");
-        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
-            .expect("renderer must initialise");
-        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let mut renderer =
+            pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
+        let camera = CameraState {
+            orthographic: false,
+            yaw: 0.0,
+            pitch: 0.12,
+            zoom: 0.70,
+            pan_x: 0.0,
+            pan_y: 0.0,
+        };
         let pose = PoseState::rest(JOINT_COUNT);
 
         let first = renderer
@@ -638,8 +743,14 @@ mod tests {
         let cached = renderer
             .render_interactive(camera, &pose, None, None, None, None)
             .expect("cached frame must render");
-        assert!(!first.color.is_empty(), "the readback path must return colour bytes");
-        assert_eq!(first.color, cached.color, "an unchanged frame must be pixel-identical");
+        assert!(
+            !first.color.is_empty(),
+            "the readback path must return colour bytes"
+        );
+        assert_eq!(
+            first.color, cached.color,
+            "an unchanged frame must be pixel-identical"
+        );
 
         // Pick a bone that is actually on screen: the root segment projects
         // out of the framed view, so selecting it would not change a pixel.
@@ -652,19 +763,39 @@ mod tests {
         let selected = renderer
             .render_interactive(camera, &pose, Some(chest), None, None, None)
             .expect("selection frame must render");
-        assert_ne!(first.color, selected.color, "a bone selection must recolour the overlay");
+        assert_ne!(
+            first.color, selected.color,
+            "a bone selection must recolour the overlay"
+        );
 
         let mut posed = pose.clone();
         posed.add_axis_delta(chest, 0, 30.0);
         let reposed = renderer
             .render_interactive(camera, &posed, None, None, None, None)
             .expect("posed frame must render");
-        assert_ne!(first.color, reposed.color, "a pose change must reach the picture");
+        assert_ne!(
+            first.color, reposed.color,
+            "a pose change must reach the picture"
+        );
 
         let orbited = renderer
-            .render_interactive(CameraState { orthographic: false, yaw: 0.6, ..camera }, &pose, None, None, None, None)
+            .render_interactive(
+                CameraState {
+                    orthographic: false,
+                    yaw: 0.6,
+                    ..camera
+                },
+                &pose,
+                None,
+                None,
+                None,
+                None,
+            )
             .expect("orbited frame must render");
-        assert_ne!(first.color, orbited.color, "a camera change must reach the picture");
+        assert_ne!(
+            first.color, orbited.color,
+            "a camera change must reach the picture"
+        );
     }
 
     /// A model swap must rebuild the model-dependent resources on the same
@@ -673,11 +804,17 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn reload_model_rebuilds_the_model_on_the_same_device() {
-        let model_path = crate::runtime::model_path()
-            .expect("model asset must resolve");
-        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
-            .expect("renderer must initialise");
-        let camera = CameraState { orthographic: false, yaw: 0.0, pitch: 0.12, zoom: 0.70, pan_x: 0.0, pan_y: 0.0 };
+        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let mut renderer =
+            pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
+        let camera = CameraState {
+            orthographic: false,
+            yaw: 0.0,
+            pitch: 0.12,
+            zoom: 0.70,
+            pan_x: 0.0,
+            pan_y: 0.0,
+        };
         let pose = PoseState::rest(JOINT_COUNT);
         let first = renderer
             .render_interactive(camera, &pose, None, None, None, None)
@@ -686,8 +823,15 @@ mod tests {
         let note = renderer
             .reload_model(&model_path)
             .expect("the same model must load again");
-        assert!(note.contains("已加载"), "the reload must report what it loaded");
-        assert_eq!(renderer.skeleton.bones.len(), bones, "the rig of the same file must match");
+        assert!(
+            note.contains("已加载"),
+            "the reload must report what it loaded"
+        );
+        assert_eq!(
+            renderer.skeleton.bones.len(),
+            bones,
+            "the rig of the same file must match"
+        );
         let again = renderer
             .render_interactive(camera, &pose, None, None, None, None)
             .expect("frame must render");
@@ -702,10 +846,9 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn reload_model_rejects_a_file_without_a_binary_chunk() {
-        let model_path = crate::runtime::model_path()
-            .expect("model asset must resolve");
-        let mut renderer = pollster::block_on(GpuRenderer::new(&model_path))
-            .expect("renderer must initialise");
+        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let mut renderer =
+            pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
         let bones = renderer.skeleton.bones.len();
         // A glTF container with a JSON chunk and no BIN chunk: the geometry
         // lives nowhere, so the loader has to refuse it.

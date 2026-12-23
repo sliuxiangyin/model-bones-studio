@@ -6,6 +6,10 @@
 
 | 文件 | 职责 |
 |---|---|
+| `crates/model-core/tests/probe_arm_joints.rs` | 旧手臂探针占位，未注册测试 |
+| `crates/model-core/tests/probe_edit_hand.rs` | 旧编辑探针占位，未注册测试 |
+| `crates/model-core/tests/probe_finger_follow.rs` | 旧手指探针占位，未注册测试 |
+| `src/probe_overlay_tests.rs` | 旧覆盖层探针占位，未注册测试 |
 | `src/app/pose_controls.rs` | 姿态交互、角度输入与控制器操作 |
 | `crates/model-core/src/rig/pose.rs` | 姿态子模块与探针调度 |
 | `crates/model-core/src/rig/pose/state.rs` | 姿态状态、绑定矩阵、关节求值和 CPU 蒙皮 |

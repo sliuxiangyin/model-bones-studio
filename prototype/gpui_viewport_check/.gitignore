@@ -1,3 +1,4 @@
 /target/
 /tools/ai-index/target/
 /.ai/generated/
+/.tools/

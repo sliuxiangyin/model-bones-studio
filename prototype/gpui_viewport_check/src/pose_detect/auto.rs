@@ -9,8 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::loader;
 
-use super::candidates::build_candidates;
-use super::pipeline::{body_height, detect_pose};
+use super::pipeline::{checked_candidates, detect_pose};
 use super::sanity::{self, Verdict};
 use super::shot::BodyShotOptions;
 
@@ -47,13 +46,35 @@ pub(crate) fn preview(
 )> {
     progress(STAGES[0]);
     let options = BodyShotOptions::default();
-    let (frame, detections) = detect_pose(model_path, &options)?;
+    let (frame, detections, loaded) = detect_pose(model_path, &options)?;
     let detection = detections
         .first()
         .context("没有检测到人体：确认模型是人体、朝向相机，或改用标注抽屉手动放置")?;
 
     progress(STAGES[1]);
-    let candidates = build_candidates(&frame, detection, body_height(&frame));
+    let mut candidates = checked_candidates(&frame, detection, &loaded.coarse_regions);
+    for i in 0..candidates.len() {
+        let point = &candidates[i];
+        if point.confidence >= super::candidates::MIN_VISIBILITY
+            || loaded
+                .landmarks
+                .iter()
+                .any(|p| p.id == point.id && p.edited)
+        {
+            continue;
+        }
+        let original = point.position;
+        if let Some(hint) =
+            loaded
+                .coarse_regions
+                .joint_hint(&loaded.body_mesh.positions, point.id, original)
+        {
+            candidates[i].position = hint;
+            if !matches!(sanity::check(&candidates), Verdict::Ok) {
+                candidates[i].position = original;
+            }
+        }
+    }
 
     progress(STAGES[2]);
     match sanity::check(&candidates) {

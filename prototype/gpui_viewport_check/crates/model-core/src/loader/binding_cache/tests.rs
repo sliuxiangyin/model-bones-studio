@@ -19,6 +19,7 @@ fn rig() -> DraftSkeleton {
 
 fn inputs<'a>(mesh: &'a BodyMesh, skeleton: &'a DraftSkeleton) -> BindingInputs<'a> {
     BindingInputs {
+        regions: None,
         mesh,
         skeleton,
         geometry: &[],

@@ -18,6 +18,7 @@ pub mod hand;
 pub mod loader;
 pub mod export;
 pub mod pipeline;
+pub mod project;
 pub mod report;
 pub mod rig;
 pub mod runtime;

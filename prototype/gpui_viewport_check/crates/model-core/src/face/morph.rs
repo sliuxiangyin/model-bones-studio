@@ -31,6 +31,9 @@ use anyhow::{Context as _, Result};
 
 use super::morph_bake::MorphSet;
 
+#[path = "jaw_preview.rs"]
+pub mod jaw_preview;
+
 #[path = "morph_normals.rs"]
 mod morph_normals;
 pub use morph_normals::surface_rotations;

@@ -226,6 +226,9 @@ fn face_side(side: Side) -> AnnotationSide {
     }
 }
 
+#[path = "lip_sides.rs"]
+pub mod lip_sides;
+
 pub fn face_annotation_points(set: &FaceItLandmarks) -> Vec<AnnotationPoint> {
     set.landmarks
         .iter()

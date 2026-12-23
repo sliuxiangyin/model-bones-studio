@@ -1,9 +1,0 @@
-{
-  "provider": "siliconflow",
-  "model": "deepseek-ai/DeepSeek-V3",
-  "base_url": "https://api.siliconflow.cn/v1",
-  "api_key_env": "SILICONFLOW_API_KEY",
-  "max_tokens": 512,
-  "temperature": 0.7,
-  "timeout_s": 60
-}

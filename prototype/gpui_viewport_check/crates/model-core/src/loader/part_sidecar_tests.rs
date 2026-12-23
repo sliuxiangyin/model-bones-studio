@@ -55,12 +55,14 @@ fn auto_classifications() -> Vec<PartClassification> {
     ]
 }
 
-/// 一个临时目录里的假模型路径：sidecar 写在它旁边，文件本身不用存在。
 fn scratch_model(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mbs-part-sidecar-{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("临时目录建不出来");
-    dir.join("model.glb")
+    let dir = crate::project::workdir()
+        .unwrap()
+        .join(format!("mbs-part-sidecar-{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("model.glb");
+    std::fs::write(&path, b"glb").unwrap();
+    path
 }
 
 #[test]
@@ -80,11 +82,21 @@ fn manual_confirmation_overrides_the_automatic_classification() {
 
     let eyes = &classifications[0];
     assert_eq!(eyes.kind, PartKind::Eyeball, "人工确认的类别要盖掉自动分类");
-    assert!(eyes.confirmed && eyes.manual, "人工确认的部件必须是已确认且标记人工");
-    assert!((eyes.confidence - 1.0).abs() < f32::EPSILON, "人工确认的置信度记为 1.0");
+    assert!(
+        eyes.confirmed && eyes.manual,
+        "人工确认的部件必须是已确认且标记人工"
+    );
+    assert!(
+        (eyes.confidence - 1.0).abs() < f32::EPSILON,
+        "人工确认的置信度记为 1.0"
+    );
 
     let teeth = &classifications[1];
-    assert_eq!(teeth.kind, PartKind::Unknown, "sidecar 里没有的部件保持自动分类");
+    assert_eq!(
+        teeth.kind,
+        PartKind::Unknown,
+        "sidecar 里没有的部件保持自动分类"
+    );
     assert!(!teeth.manual && !teeth.confirmed);
 
     let _ = std::fs::remove_dir_all(model.parent().unwrap());
@@ -113,7 +125,9 @@ fn a_changed_part_geometry_drops_every_manual_entry() {
     );
 
     assert!(
-        classifications.iter().all(|entry| !entry.manual && !entry.confirmed),
+        classifications
+            .iter()
+            .all(|entry| !entry.manual && !entry.confirmed),
         "签名不符时整份 sidecar 作废，不能留半份人工结论"
     );
     assert!(
@@ -136,7 +150,12 @@ fn an_empty_manual_list_removes_the_sidecar() {
         &[("HG_Eyes".to_string(), 0, PartKind::Eyeball)],
     )
     .expect("写 sidecar 失败");
-    let sidecar = model.with_extension("part-classification.json");
+    let sidecar = crate::project::data_path(
+        &model,
+        crate::project::Group::Annotations,
+        crate::project::files::PART_CLASSIFICATION,
+    )
+    .unwrap();
     assert!(sidecar.exists(), "有人工确认时 sidecar 必须存在");
 
     write_part_classifications(&model, &signature, &[]).expect("清空 sidecar 失败");
@@ -161,8 +180,16 @@ fn a_missing_or_broken_sidecar_falls_back_to_the_automatic_classification() {
     assert!(classifications.iter().all(|entry| !entry.manual));
 
     // 坏掉的 sidecar：同样不能让模型加载失败。
-    std::fs::write(model.with_extension("part-classification.json"), b"{ not json")
-        .expect("写坏 sidecar 失败");
+    std::fs::write(
+        crate::project::data_path(
+            &model,
+            crate::project::Group::Annotations,
+            crate::project::files::PART_CLASSIFICATION,
+        )
+        .unwrap(),
+        b"{ not json",
+    )
+    .expect("写坏 sidecar 失败");
     let mut classifications = auto_classifications();
     restore_part_classifications(&model, &signature, &mut classifications);
     assert!(classifications.iter().all(|entry| !entry.manual));
@@ -190,8 +217,7 @@ fn same_name_nodes_have_distinct_persistent_keys() {
         entry.node.clone_from(name);
         entry.primitive = 0;
     }
-    let path = std::env::current_dir().unwrap().join(format!("target/same-name-{}.glb", std::process::id()));
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let path = scratch_model("same-name");
     let selection = [(registry.names[1].clone(), 0, PartKind::Tongue)];
     write_part_classifications(&path, "signature", &selection).unwrap();
     restore_part_classifications(&path, "signature", &mut entries);

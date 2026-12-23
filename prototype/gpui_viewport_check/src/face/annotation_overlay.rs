@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 use image::RgbaImage;
-use model_core::annotation::{face_annotation_points, face_connections, AnnotationPoint, FaceRegion};
+use model_core::annotation::{face_annotation_points, lip_sides, AnnotationPoint, FaceRegion};
 
 use super::shot::{render_face_frame, FaceShotOptions};
 
@@ -54,7 +54,8 @@ pub fn render(model_path: &Path, options: &AnnotationOverlayOptions) -> Result<(
     let set = model_core::face::faceit::load_document(model_path)
         .context("读面部标注 sidecar 失败")?
         .context("没有面部标注 sidecar：先跑 --faceit-landmarks")?;
-    let points = face_annotation_points(&set);
+    let mut points = face_annotation_points(&set);
+    lip_sides::append(model_path, &mut points)?;
 
     let shot = FaceShotOptions {
         out_png: options.out_png.clone(),
@@ -85,7 +86,7 @@ pub fn render(model_path: &Path, options: &AnnotationOverlayOptions) -> Result<(
         .collect();
 
     // 地标下标 -> 点下标（连线按地标下标给）。
-    let mut by_index: Vec<Option<usize>> = vec![None; 72];
+    let mut by_index: Vec<Option<usize>> = vec![None; lip_sides::COUNT];
     for (slot, point) in points.iter().enumerate() {
         if point.index < by_index.len() {
             by_index[point.index] = Some(slot);
@@ -93,7 +94,7 @@ pub fn render(model_path: &Path, options: &AnnotationOverlayOptions) -> Result<(
     }
 
     // 连线先画，点压在上面（与视口一致）。
-    for (a, b) in face_connections() {
+    for (a, b) in lip_sides::connections(&by_index) {
         let (Some(ia), Some(ib)) = (
             by_index.get(a as usize).copied().flatten(),
             by_index.get(b as usize).copied().flatten(),
@@ -218,11 +219,11 @@ fn draw_rig(
 }
 
 fn load_rig(model_path: &Path) -> Result<RigFile> {
-    let stem = model_path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let path = model_path.with_file_name(format!("{stem}_faceit_rig.json"));
+    let path = crate::project::data_path(
+        model_path,
+        crate::project::Group::Rig,
+        crate::project::files::FACEIT_RIG,
+    )?;
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("读不到摆骨结果 {}：先跑 --faceit-rig", path.display()))?;
     serde_json::from_str(&text).with_context(|| format!("摆骨结果解析失败 {}", path.display()))

@@ -9,26 +9,79 @@ pub(super) struct SkinView {
     group: Option<wgpu::BindGroup>,
 }
 
-// The first two words change with selection and mode. The rest is immutable
-// across pose, visibility and sculpt changes, even for multiple body nodes.
-pub(super) fn heat_words(parts: &[MeshPart], count: usize) -> Vec<u32> {
-    let mut words = vec![0u32; 2 + count.div_ceil(32).max(1)];
+pub(super) fn region_bits(map: &crate::loader::BodyRegionMap) -> Vec<u32> {
+    map.labels.iter().map(|r| r.bit()).collect()
+}
+
+// Header: heat selection, mode, hidden mask, flash mask. GPU vertices use scene
+// order, while the labels follow only the concatenated body primitives.
+pub(super) fn heat_words(parts: &[MeshPart], count: usize, bits: &[u32]) -> Vec<u32> {
+    let mut words = vec![0u32; 4 + count.max(1)];
+    let mut labels = bits.iter().copied();
     for part in parts.iter().filter(|part| part.is_body) {
         for i in part.vertex_start..part.vertex_start + part.vertex_count {
-            words[2 + i / 32] |= 1 << (i % 32);
+            words[4 + i] = 1 | (labels.next().unwrap_or(0) << 1);
         }
     }
     words
 }
 
-pub(super) fn heat_buffer(device: &wgpu::Device, parts: &[MeshPart], count: usize) -> wgpu::Buffer {
+pub(super) fn heat_buffer(
+    device: &wgpu::Device,
+    parts: &[MeshPart],
+    count: usize,
+    bits: &[u32],
+) -> wgpu::Buffer {
     use wgpu::util::DeviceExt;
-    let words = heat_words(parts, count);
+    let words = heat_words(parts, count, bits);
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("character-weight-heat"),
         contents: bytemuck::cast_slice(&words),
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     })
+}
+
+impl GpuRenderer {
+    /// Dedicated offscreen renderer only. Restore fine labels even on a failed shot.
+    pub fn with_body_crop<T>(
+        &mut self,
+        parts: &[MeshPart],
+        count: usize,
+        keep: &[bool],
+        shot: impl FnOnce(&mut Self) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        anyhow::ensure!(
+            keep.len() == self.region_bits.len()
+                && count.max(1) as u64 * 4 + 16 == self.weight_heat_buffer.size(),
+            "取景网格与渲染器不匹配"
+        );
+        let bits: Vec<_> = keep.iter().map(|&yes| u32::from(!yes)).collect();
+        let mut words = heat_words(parts, count, &bits);
+        words[2] = 1;
+        self.queue.write_buffer(
+            &self.weight_heat_buffer,
+            8,
+            bytemuck::cast_slice(&words[2..]),
+        );
+        let result = shot(self);
+        let mut original = heat_words(parts, count, &self.region_bits);
+        original[2..4].copy_from_slice(&self.region_masks);
+        self.queue.write_buffer(
+            &self.weight_heat_buffer,
+            8,
+            bytemuck::cast_slice(&original[2..]),
+        );
+        result
+    }
+
+    pub(crate) fn set_region_masks(&mut self, hidden: u32, flash: u32) {
+        self.region_masks = [hidden, flash];
+        self.queue.write_buffer(
+            &self.weight_heat_buffer,
+            8,
+            bytemuck::cast_slice(&self.region_masks),
+        );
+    }
 }
 
 impl SkinView {

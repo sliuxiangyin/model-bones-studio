@@ -1,9 +1,12 @@
 # 标注与重算
 
+首查 `src/app/annotations.rs` 中的 `annotation_state`。
+
+下唇侧点单独存储。`crates/model-core/src/lip_sides.rs` 通过 `annotation::lip_sides` 加载 72 左、73 右，优先读取 `annotations/lip-sides.json`，其次用原标注签名匹配 `workspace/tests/lip-guides/<模型>/optional.json`，缺失时用 6 到 8、7 插值。`service.rs` 和 `src/face/annotation_overlay.rs` 共用加载与连线。`src/regen.rs` 仅侧点变化时跳过绑定重算。回归测试 `lip_sides_save_roundtrip` 仅使用全新 editor-* 副本。
+
 点位拖动从 app 查起，覆盖层看后端，保存与重算看 regen。视口抽屉与原生裁切共用 drawer_rect。
 
-首查 `src/app/annotations.rs` 中的 `annotation_state`。
-| `src/app/detection_draft.rs` | 分组预览、单侧候选合并和指骨权重状态 |
+| `src/app/detection_draft.rs` | 分组预览、单侧候选合并；changed_groups 对比保存基线，统一身体、面部、左右手状态与保存判断。主动重算入口见 annotations/session.rs 的 rebuild_binding |
 | `src/app/hand_editor.rs` | 单手取景会话、框选和逐点补录 |
 | `src/ui/hand_editor.rs` | 抽屉内局部图、框选及点位预览 |
 | `src/app/auto_detect.rs` | 启动补缺和抽屉内三项独立识别调度 |
@@ -23,7 +26,7 @@
 | `crates/model-core/src/correction/quality.rs` | 中轴顺序、折弯、重合与左右骨段差异 |
 | `crates/model-core/src/correction/tests.rs` | 居中、贴肤、多层歧义与结构回归 |
 | `src/ui/annotation_groups.rs` | 按对象计数与展示、来源选择、更换及解除，含 nren 主体单行回归 |
-| `src/face/annotate.rs` | 面部自动检测与地标回投影 |
+| `src/face/annotate.rs` | `head_framing` 以正式头部顶点取景，几何与标注依次重试，`anchors_from_frame` 使用命中帧回投影 |
 | `src/regen.rs` | 先核验部件草稿对应模型，再备份、写入标注并重算，失败回滚 |
 | `src/annotation_tests.rs` | 真实资源标注、GPU 与保存集成测试 |
 | `crates/model-core/src/loader/hand_markers.rs` | 双手关节标注、手部缓存缺失时保留已编辑点 |

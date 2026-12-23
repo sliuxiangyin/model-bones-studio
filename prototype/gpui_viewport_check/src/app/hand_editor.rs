@@ -25,7 +25,11 @@ pub(crate) struct Notes {
 }
 impl Notes {
     pub(crate) fn read(model: &std::path::Path, signature: &str) -> anyhow::Result<Self> {
-        let file = model.with_extension("finger-draft.json");
+        let file = crate::project::data_path(
+            model,
+            crate::project::Group::Annotations,
+            crate::project::files::FINGER_DRAFT,
+        )?;
         if !file.try_exists()? {
             return Ok(Self::default());
         }
@@ -42,7 +46,11 @@ impl Notes {
     }
     pub(crate) fn save(&mut self, model: &std::path::Path, signature: &str) -> anyhow::Result<()> {
         self.signature = signature.to_owned();
-        let file = model.with_extension("finger-draft.json");
+        let file = crate::project::data_path(
+            model,
+            crate::project::Group::Annotations,
+            crate::project::files::FINGER_DRAFT,
+        )?;
         if self.sides.iter().all(Vec::is_empty) {
             if file.try_exists()? {
                 std::fs::remove_file(file)?;

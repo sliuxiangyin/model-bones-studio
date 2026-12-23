@@ -11,8 +11,7 @@
 //! owned by the GPUI thread for its whole lifetime.
 
 use std::{
-    env,
-    mem,
+    env, mem,
     num::NonZeroIsize,
     ptr,
     sync::{
@@ -22,7 +21,9 @@ use std::{
 };
 
 use gpui_kit::*;
-use raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
+use raw_window_handle::{
+    HasWindowHandle, RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
+};
 
 use crate::render::{GpuContext, SurfaceHost};
 
@@ -41,7 +42,11 @@ pub(crate) enum NativeViewportEvent {
         x: f32,
         y: f32,
     },
+    BrushModifier(bool),
+    BrushInterrupted,
     MouseMove {
+        ready: bool,
+        left: bool,
         x: f32,
         y: f32,
     },
@@ -55,6 +60,8 @@ pub(crate) enum NativeViewportEvent {
         delta_y: f32,
         shift: bool,
     },
+    KeyUp(char),
+    CaptureLost,
     KeyDown {
         key: char,
         is_held: bool,
@@ -119,7 +126,9 @@ impl NativeViewport {
         event_tx: std::sync::mpsc::Sender<NativeViewportEvent>,
         event_rx: Receiver<NativeViewportEvent>,
     ) -> Self {
-        *event_sender().lock().expect("viewport event sender mutex poisoned") = Some(event_tx);
+        *event_sender()
+            .lock()
+            .expect("viewport event sender mutex poisoned") = Some(event_tx);
         let enabled = native_viewport_enabled();
         Self {
             enabled,
@@ -151,7 +160,9 @@ impl NativeViewport {
         if !self.enabled || self.failure.is_some() || self.context.is_some() {
             return false;
         }
-        let Ok(context) = self.context_rx.try_recv() else { return false };
+        let Ok(context) = self.context_rx.try_recv() else {
+            return false;
+        };
         self.context = Some(context);
         true
     }
@@ -197,10 +208,10 @@ impl NativeViewport {
             for cutout in &self.overlay_cutouts {
                 let left = ((cutout.x * dpi).round() as i32).clamp(0, width_px as i32);
                 let top = ((cutout.y * dpi).round() as i32).clamp(0, height_px as i32);
-                let right = (((cutout.x + cutout.width) * dpi).round() as i32)
-                    .clamp(0, width_px as i32);
-                let bottom = (((cutout.y + cutout.height) * dpi).round() as i32)
-                    .clamp(0, height_px as i32);
+                let right =
+                    (((cutout.x + cutout.width) * dpi).round() as i32).clamp(0, width_px as i32);
+                let bottom =
+                    (((cutout.y + cutout.height) * dpi).round() as i32).clamp(0, height_px as i32);
                 if right <= left || bottom <= top {
                     continue;
                 }
@@ -256,9 +267,10 @@ impl NativeViewport {
             // gpui::Window has an inherent `window_handle()` returning an
             // opaque AnyWindowHandle; call the raw-window-handle trait method
             // explicitly to get the real HWND wrapper.
-            let handle = <gpui_kit::Window as HasWindowHandle>::window_handle(window).map_err(|error| {
-                self.fail(format!("parent window handle unavailable: {error:?}"))
-            })?;
+            let handle =
+                <gpui_kit::Window as HasWindowHandle>::window_handle(window).map_err(|error| {
+                    self.fail(format!("parent window handle unavailable: {error:?}"))
+                })?;
             let RawWindowHandle::Win32(parent) = handle.as_raw() else {
                 return Err(self.fail("parent GPUI window is not a Win32 window".to_string()));
             };
@@ -299,7 +311,9 @@ impl NativeViewport {
         let Some(context) = self.context.clone() else {
             return Ok(()); // renderer has not published its WGPU handles yet
         };
-        let mut raw = Win32WindowHandle::new(NonZeroIsize::new(hwnd).ok_or_else(|| "null child HWND".to_string())?);
+        let mut raw = Win32WindowHandle::new(
+            NonZeroIsize::new(hwnd).ok_or_else(|| "null child HWND".to_string())?,
+        );
         raw.hinstance = NonZeroIsize::new(unsafe { GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) });
         match unsafe {
             SurfaceHost::new(
@@ -327,7 +341,9 @@ impl NativeViewport {
             return Ok(()); // previous frame may still be presented
         }
         let allow_configure = !self.texture_in_flight;
-        let Some(surface) = self.surface.as_mut() else { return Ok(()) };
+        let Some(surface) = self.surface.as_mut() else {
+            return Ok(());
+        };
         let texture = match surface.acquire(allow_configure) {
             Ok(Some(texture)) => texture,
             Ok(None) => return Ok(()),
@@ -369,7 +385,10 @@ impl NativeViewport {
     /// expected by the existing viewport input handlers.
     pub(crate) fn window_point(&self, x: f32, y: f32) -> Option<gpui_kit::Point<Pixels>> {
         let rect = self.rect?;
-        Some(Point::new(px(rect.x + x / rect.dpi), px(rect.y + y / rect.dpi)))
+        Some(Point::new(
+            px(rect.x + x / rect.dpi),
+            px(rect.y + y / rect.dpi),
+        ))
     }
 
     fn fail(&mut self, message: String) -> String {
@@ -411,14 +430,24 @@ fn native_viewport_enabled() -> bool {
     fn disabled(value: Option<std::ffi::OsString>) -> bool {
         value
             .and_then(|value| value.into_string().ok())
-            .is_some_and(|text| matches!(text.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no"))
+            .is_some_and(|text| {
+                matches!(
+                    text.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "no"
+                )
+            })
     }
     if disabled(env::var_os("MODEL_BONES_STUDIO_NATIVE_VIEWPORT")) {
         return false;
     }
     !env::var_os("MODEL_BONES_STUDIO_LEGACY_VIEWPORT")
         .and_then(|value| value.into_string().ok())
-        .is_some_and(|text| matches!(text.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .is_some_and(|text| {
+            matches!(
+                text.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes"
+            )
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -462,8 +491,9 @@ const RGN_DIFF: i32 = 4;
 const VK_SHIFT: i32 = 0x10;
 const VK_CONTROL: i32 = 0x11;
 const VK_MENU: i32 = 0x12;
-const MK_SHIFT: usize = 0x0008;
-const MK_CONTROL: usize = 0x0010;
+// Win32 鼠标消息低位标志。0x0010 是中键，不能用作 Ctrl。
+const MK_SHIFT: usize = 0x0004;
+const MK_CONTROL: usize = 0x0008;
 
 unsafe extern "system" {
     fn RegisterClassExW(class: *const WndClassExW) -> u16;
@@ -483,7 +513,15 @@ unsafe extern "system" {
     ) -> isize;
     fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn DestroyWindow(hwnd: isize) -> i32;
-    fn SetWindowPos(hwnd: isize, insert_after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    fn SetWindowPos(
+        hwnd: isize,
+        insert_after: isize,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
     fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
     fn SetFocus(hwnd: isize) -> isize;
     fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> isize;
@@ -530,7 +568,13 @@ fn register_class() -> Result<Vec<u16>, String> {
     Ok(class_name)
 }
 
-fn create_child_window(parent: isize, x: i32, y: i32, width: u32, height: u32) -> Result<isize, String> {
+fn create_child_window(
+    parent: isize,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<isize, String> {
     let class_name = register_class()?;
     let window_name: Vec<u16> = "viewport\0".encode_utf16().collect();
     let instance = unsafe { GetModuleHandleW(ptr::null()) };
@@ -557,17 +601,15 @@ fn create_child_window(parent: isize, x: i32, y: i32, width: u32, height: u32) -
     }
 }
 
-static EVENT_TX: OnceLock<Mutex<Option<std::sync::mpsc::Sender<NativeViewportEvent>>>> = OnceLock::new();
+static EVENT_TX: OnceLock<Mutex<Option<std::sync::mpsc::Sender<NativeViewportEvent>>>> =
+    OnceLock::new();
 
 fn event_sender() -> &'static Mutex<Option<std::sync::mpsc::Sender<NativeViewportEvent>>> {
     EVENT_TX.get_or_init(|| Mutex::new(None))
 }
 
 fn post_event(event: NativeViewportEvent) {
-    let sender = event_sender()
-        .lock()
-        .ok()
-        .and_then(|guard| guard.clone());
+    let sender = event_sender().lock().ok().and_then(|guard| guard.clone());
     if let Some(sender) = sender {
         let _ = sender.send(event);
     }
@@ -581,6 +623,18 @@ fn high_i16(value: isize) -> i16 {
     ((value as u64 >> 16) as u16) as i16
 }
 
+#[cfg(test)]
+mod mouse_tests {
+    use super::{MK_CONTROL, MK_SHIFT};
+
+    #[test]
+    fn weight_brush_win32_mouse_flags_do_not_overlap() {
+        assert_eq!(0x0009 & (MK_CONTROL | MK_SHIFT), MK_CONTROL);
+        assert_eq!(0x0005 & (MK_CONTROL | MK_SHIFT), MK_SHIFT);
+        assert_eq!(0x0011 & (MK_CONTROL | MK_SHIFT), 0);
+    }
+}
+
 fn modifiers(wparam: usize) -> (bool, bool, bool) {
     let shift = wparam & MK_SHIFT != 0 || unsafe { GetKeyState(VK_SHIFT) } < 0;
     let control = wparam & MK_CONTROL != 0 || unsafe { GetKeyState(VK_CONTROL) } < 0;
@@ -589,7 +643,10 @@ fn modifiers(wparam: usize) -> (bool, bool, bool) {
 }
 
 fn wheel_point(hwnd: isize, lparam: isize) -> (f32, f32) {
-    let mut point = Win32Point { x: low_i16(lparam) as i32, y: high_i16(lparam) as i32 };
+    let mut point = Win32Point {
+        x: low_i16(lparam) as i32,
+        y: high_i16(lparam) as i32,
+    };
     unsafe {
         ScreenToClient(hwnd, &mut point);
     }
@@ -600,14 +657,14 @@ fn key_char(vkey: usize) -> Option<char> {
     match vkey {
         0x09 => Some('\t'), // VK_TAB
         0x1b => Some('\u{1b}'),
-        0x0d => Some('\n'),       // VK_RETURN: confirm modal
-        0x08 => Some('\u{8}'),    // VK_BACK: numeric input backspace
+        0x0d => Some('\n'),    // VK_RETURN: confirm modal
+        0x08 => Some('\u{8}'), // VK_BACK: numeric input backspace
         0x30..=0x39 => char::from_digit((vkey - 0x30) as u32, 10),
         0x41..=0x5a => Some(char::from_u32((vkey - 0x41) as u32 + 'a' as u32)?),
         0x60..=0x69 => char::from_digit((vkey - 0x60) as u32, 10),
-        0x6e => Some('.'),         // VK_DECIMAL (numpad .)
-        0xbe => Some('.'),         // VK_OEM_PERIOD
-        0xbd => Some('-'),         // VK_OEM_MINUS
+        0x6e => Some('.'), // VK_DECIMAL (numpad .)
+        0xbe => Some('.'), // VK_OEM_PERIOD
+        0xbd => Some('-'), // VK_OEM_MINUS
         _ => None,
     }
 }
@@ -618,6 +675,17 @@ unsafe extern "system" fn child_wnd_proc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    // 失焦、取消模式、丢失鼠标捕获。保留默认窗口处理。
+    if msg==0x0215 {post_event(NativeViewportEvent::CaptureLost);}
+    if matches!(msg, 0x0008 | 0x001f) {
+        post_event(NativeViewportEvent::BrushInterrupted);
+    }
+    if matches!(msg, 0x0100 | 0x0101 | 0x0104 | 0x0105) && matches!(wparam, 0x10..=0x12) {
+        let (shift, control, alt) = modifiers(0);
+        post_event(NativeViewportEvent::BrushModifier(
+            control && !shift && !alt,
+        ));
+    }
     match msg {
         0x0201 => {
             // WM_LBUTTONDOWN
@@ -639,21 +707,22 @@ unsafe extern "system" fn child_wnd_proc(
         }
         0x0200 => {
             // WM_MOUSEMOVE
+            let (shift, control, alt) = modifiers(wparam);
             post_event(NativeViewportEvent::MouseMove {
+                ready: control && !shift && !alt,
+                left: wparam & 1 != 0,
                 x: low_i16(lparam) as f32,
                 y: high_i16(lparam) as f32,
             });
             0
         }
         0x0202 => {
-            // WM_LBUTTONUP
-            unsafe {
-                ReleaseCapture();
-            }
+            // ReleaseCapture synchronously emits WM_CAPTURECHANGED. Commit first.
             post_event(NativeViewportEvent::MouseUp {
                 x: low_i16(lparam) as f32,
                 y: high_i16(lparam) as f32,
             });
+            unsafe {ReleaseCapture();}
             0
         }
         0x0204 => {
@@ -674,7 +743,16 @@ unsafe extern "system" fn child_wnd_proc(
             // word is the wheel delta (positive = up = zoom in).
             let (x, y) = wheel_point(hwnd, lparam);
             let delta_y = high_i16(wparam as isize) as f32;
-            post_event(NativeViewportEvent::Wheel { x, y, delta_y, shift: modifiers(wparam).0 });
+            post_event(NativeViewportEvent::Wheel {
+                x,
+                y,
+                delta_y,
+                shift: modifiers(wparam).0,
+            });
+            0
+        }
+        0x0101 | 0x0105 => {
+            if let Some(key)=key_char(wparam){post_event(NativeViewportEvent::KeyUp(key));}
             0
         }
         0x0100 | 0x0104 => {

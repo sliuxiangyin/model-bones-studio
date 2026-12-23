@@ -14,6 +14,76 @@ use crate::{
     },
 };
 
+fn pivot_picker(pivot: Arc<model_core::face::morph::jaw_preview::Pivot>, cx: &mut Context<StudioPrototype>) -> AnyElement {
+    let selected = pivot.selected();
+    let reset = pivot.clone();
+    let label = if selected == 0 { "上一版".to_string() } else if pivot.automatic == Some(selected) {
+        format!("自动 {selected}")
+    } else { format!("点 {selected}") };
+    let mut side = div().relative().w(px(200.)).h(px(144.)).flex_shrink_0()
+        .child(img(pivot.image.clone()).size_full());
+    for index in 1usize..=9 {
+        let choice = pivot.clone();
+        side = side.child(div().id(("jaw-site",index)).absolute()
+            .left(px(56. + 32. * ((index-1)%3) as f32))
+            .top(px(28. + 32. * ((index-1)/3) as f32))
+            .size(px(24.)).rounded_full().flex().items_center().justify_center()
+            .border_1().border_color(if index==selected {palette::accent()} else {palette::muted()})
+            .bg(palette::input()).text_color(if index==selected {palette::accent()} else {palette::fg()})
+            .cursor_pointer().hover(|s|s.bg(palette::hover())).child(index.to_string())
+            .on_mouse_down(MouseButton::Left,cx.listener(move |_,_:&MouseDownEvent,_,cx| {
+                choice.choose(index);
+                cx.notify();
+            })));
+    }
+    div().flex().flex_col().items_center().gap_1().text_size(px(11.)).text_color(palette::fg())
+        .child(format!("下颌支点 · {label}   左前 / 右后"))
+        .child(side)
+        .children(pivot.automatic.map(|index| {
+            let auto = pivot.clone();
+            div().id("jaw-automatic").cursor_pointer().text_color(palette::accent())
+                .child(format!("自动匹配幅度 · {index} 号"))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_,_:&MouseDownEvent,_,cx| {
+                    auto.choose(index); cx.notify();
+                }))
+        }))
+        .children(pivot.range().filter(|_| pivot.automatic == Some(selected)).map(|level| {
+            let restore = pivot.clone();
+            let mut row = div().flex().gap_1();
+            for value in model_core::face::morph::jaw_preview::LEVELS {
+                let target = pivot.clone();
+                row = row.child(div().id(("jaw-range", value)).cursor_pointer().p_1().rounded_md()
+                    .bg(palette::input()).hover(|s| s.bg(palette::hover()))
+                    .text_color(if value == level { palette::accent() } else { palette::fg() })
+                    .child(format!("{value}%"))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                        target.set_range(value); cx.notify();
+                    })));
+            }
+            div().flex().flex_col().gap_1().items_center().flex_shrink_0()
+                .child(div().flex().gap_2().child(format!("最大张口 · {level}%"))
+                    .child(div().id("jaw-range-reset").cursor_pointer().text_color(palette::accent())
+                        .child("恢复默认").on_mouse_down(MouseButton::Left, cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                            restore.set_range(100); cx.notify();
+                        }))))
+                .child(row)
+        }))
+        .child(div().flex().gap_2()
+            .child(div().id("jaw-previous").cursor_pointer().p_1().child("恢复上一版")
+                .on_mouse_down(MouseButton::Left,cx.listener(move |_,_:&MouseDownEvent,_,cx| {
+                    reset.choose(0); cx.notify();
+                })))
+            .child(div().id("jaw-remember").cursor_pointer().p_1().text_color(palette::accent()).child("保存设置")
+                .on_mouse_down(MouseButton::Left,cx.listener(move |this,_:&MouseDownEvent,_,cx| {
+                    this.status = match pivot.save() {
+                        Ok(()) => "已保存本模型的张嘴预览设置".into(),
+                        Err(error) => format!("支点未保存：{error}"),
+                    };
+                    cx.notify();
+                }))))
+        .into_any_element()
+}
+
 /// Menu bar (topmost row): app title, menu words, kit tag.
 pub(crate) fn top_bar() -> AnyElement {
     div()
@@ -97,6 +167,7 @@ pub(crate) fn topbar(
     cx: &mut Context<StudioPrototype>,
     app_mode: AppMode,
     fixed_views: bool,
+    region_colors: bool,
     native_active: bool,
     menu_open: bool,
     shading_mode: ShadingMode,
@@ -242,8 +313,18 @@ pub(crate) fn topbar(
                 .gap(px(10.))
                 .flex_shrink_0()
                 .child(div().h(px(20.)).w(px(1.)).bg(palette::border()))
-                .child(fixed_toggle(cx, fixed_views))
+                .child(view_toggle(fixed_views, gpui_kit::assets::IconName::LockKeyhole,
+                    if fixed_views { "视角固定" } else { "固定视角" })
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.toggle_fixed_views();
+                        cx.notify();
+                    })))
                 .child(light_control)
+                .child(view_toggle(region_colors, gpui_kit::assets::IconName::Layers, "分区")
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.toggle_region_colors();
+                        cx.notify();
+                    })))
                 .child(
                     div()
                         .text_size(px(11.))
@@ -417,8 +498,8 @@ fn light_menu_item(
         .into_any_element()
 }
 
-/// Fixed-view toggle, now living in the topbar instead of the inspector card.
-fn fixed_toggle(cx: &mut Context<StudioPrototype>, fixed_views: bool) -> AnyElement {
+/// Shared topbar toggle for camera lock and region visualization.
+fn view_toggle(active: bool, icon: gpui_kit::assets::IconName, label: &'static str) -> gpui_kit::Div {
     div()
         .flex()
         .items_center()
@@ -427,12 +508,12 @@ fn fixed_toggle(cx: &mut Context<StudioPrototype>, fixed_views: bool) -> AnyElem
         .px(px(10.))
         .rounded(px(6.))
         .border_1()
-        .border_color(if fixed_views {
+        .border_color(if active {
             palette::toggle_on_border()
         } else {
             palette::border()
         })
-        .bg(if fixed_views {
+        .bg(if active {
             palette::toggle_on()
         } else {
             palette::control()
@@ -442,17 +523,9 @@ fn fixed_toggle(cx: &mut Context<StudioPrototype>, fixed_views: bool) -> AnyElem
         .text_color(palette::fg())
         .whitespace_nowrap()
         .cursor_pointer()
-        .child(
-            Icon::new(gpui_kit::assets::IconName::LockKeyhole)
-                .with_size(px(12.))
-                .text_color(palette::fg()),
-        )
-        .child(if fixed_views { "视角固定" } else { "固定视角" })
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
-            this.toggle_fixed_views();
-            cx.notify();
-        }))
-        .into_any_element()
+        .hover(|style| style.border_color(palette::toggle_on_border()))
+        .child(Icon::new(icon).with_size(px(12.)).text_color(palette::fg()))
+        .child(label)
 }
 
 /// Pose drawer content: view preset, skeleton-overlay toggle, controller
@@ -668,6 +741,25 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
         )
         .child(section_heading("显示"))
         .child(show_bones_row)
+        .children(this.shared_rig.heat_jaw().map(|enabled| {
+            div().id("jaw-preview-mode").flex().items_center().justify_between()
+                .p_1().rounded_md().cursor_pointer().bg(palette::input())
+                .hover(|s| s.bg(palette::hover())).text_size(px(11.))
+                .text_color(palette::fg())
+                .child(if enabled { "张嘴 · FaceIt 预览" } else { "张嘴 · 原骨骼" })
+                .child(div().text_color(palette::accent()).child("切换"))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.shared_rig.toggle_heat_jaw();
+                    cx.notify();
+                }))
+        }))
+        .children((this.shared_rig.heat_jaw() == Some(true)).then(|| {
+            div().text_size(px(11.)).text_color(palette::fg())
+                .child("下颌控制器优先，归零后使用 jawOpen 滑块")
+        }))
+        .children(this.shared_rig.get().and_then(|rig| rig.pivot.clone())
+            .filter(|_| this.shared_rig.heat_jaw() == Some(true))
+            .map(|pivot| pivot_picker(pivot, cx)))
         .child(section_heading(group_label))
         .child(
             div()
@@ -739,7 +831,7 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
 pub(crate) fn viewport_panel(
     app: &StudioPrototype,
     image: Option<Arc<RenderImage>>,
-    native_active: bool,
+    native_active: bool, drawer:Option<AnyElement>,
     cx: &mut Context<StudioPrototype>,
 ) -> AnyElement {
     div()
@@ -806,6 +898,10 @@ pub(crate) fn viewport_panel(
                 .children(crate::ui::gizmo::view_gizmo_overlay(app))
                 .children(super::annotation_window::drawer(app, cx))
                 .children(super::pose_window::drawer(app, cx))
+                .children(super::weight_window::drawer(app, cx))
+        .children(drawer)
+                // 权重涂抹的工具按钮：与姿态/标注同一个槽位，位于右侧坐标轴下方。
+                .children(super::weight_window::rail_button(app, cx))
                 // The model picker is drawn inside the viewport, so the
                 // native child window releases the same rectangle.
                 .children(super::model_picker::picker(app, cx))

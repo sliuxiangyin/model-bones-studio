@@ -8,6 +8,53 @@ use crate::{
 use std::{fs, sync::mpsc};
 
 #[test]
+#[ignore = "requires an isolated editor-* workspace with both lower lip seeds"]
+fn lip_sides_save_roundtrip() -> anyhow::Result<()> {
+    use crate::faceit_landmarks as face;
+    let dir = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?).canonicalize()?;
+    assert!(dir.file_name().unwrap().to_string_lossy().starts_with("editor-"));
+    for name in ["role-1_export", "nren-12_preview"] {
+        let model = dir.ancestors().find(|p| p.join("assets/characters").is_dir()).unwrap()
+            .join("assets/characters").join(format!("{name}.glb"));
+        let path = lip_sides::path(&model)?;
+        assert!(path.parent().unwrap().canonicalize()?.starts_with(&dir) && !path.exists());
+        let project = path.parent().unwrap().parent().unwrap();
+        let originals = || ["annotations/faceit-landmarks.json", "rig/faceit-rig.json",
+            "skin/faceit-weights.json", "skin/painted-weights.json", "morphs/faceit-morphs.json",
+            "morphs/sculpt.json"].map(|p| match fs::read(project.join(p)) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                    && matches!(p, "skin/painted-weights.json" | "morphs/sculpt.json") => None,
+                Err(e) => panic!("{name} {p} {e}"),
+            });
+        let before = originals();
+        let mut points = face_annotation_points(&face::load_document(&model)?.unwrap());
+        assert_eq!(points.len(), 72);
+        let mut fallback = points.clone();
+        lip_sides::estimate(&mut fallback);
+        lip_sides::append(&model, &mut points)?;
+        assert_eq!(points.len(), 74);
+        assert_ne!(points[72].position, fallback[72].position);
+        let links = lip_sides::connections(&[Some(0); 74]);
+        for pair in [(6,72),(72,8),(6,73),(73,7)] { assert!(links.contains(&pair)); }
+        assert!(!links.iter().any(|&(a,b)| matches!((a,b),(6,7|8)|(7|8,6))));
+        let draft = crate::regen::Draft {baseline: points.clone(), ..Default::default()};
+        points[72].position.z += 0.001;
+        points[72].edited = true;
+        points[73].confirmed = true;
+        let (tx, rx) = mpsc::channel();
+        let message = crate::regen::save_and_rebuild(&model, &points, "", false, true, draft, None, &tx, |_| {})?;
+        assert!(message.contains("下唇侧点") && rx.try_recv().is_err());
+        let mut loaded = face_annotation_points(&face::load_document(&model)?.unwrap());
+        lip_sides::append(&model, &mut loaded)?;
+        assert_eq!(loaded, points);
+        assert!(before == originals());
+        println!("{name} 72+2 roundtrip OK");
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "needs sample GLB, FaceIt assets and a GPU"]
 fn annotation_gpu_and_save() -> anyhow::Result<()> {
     let source = runtime::model_path()?;

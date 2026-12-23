@@ -11,7 +11,8 @@ use super::candidates::build_candidates;
 use super::detect::{PoseDetection, PoseLandmarker};
 use super::mapping;
 use super::sanity::{self, Verdict};
-use super::shot::{BodyShotOptions, render_body_frame};
+use super::shot::{BodyShotOptions, body_shot};
+use crate::loader::{CoarseRegions, LoadedCharacter};
 use crate::face_shot::FaceFrame;
 use crate::runtime;
 
@@ -22,19 +23,30 @@ const POSE_MODEL: &str = "runtime/models/pose_landmarker_lite.task";
 pub fn detect_pose(
     model_path: &Path,
     options: &BodyShotOptions,
-) -> Result<(FaceFrame, Vec<PoseDetection>)> {
-    let frame = render_body_frame(model_path, options)?;
+) -> Result<(FaceFrame, Vec<PoseDetection>, LoadedCharacter)> {
+    let (frame, loaded) = body_shot(model_path, options)?;
     let model = runtime::resource(POSE_MODEL)?;
     let mut landmarker = PoseLandmarker::new(&model)?;
     let detections = landmarker.detect(options.width, options.height, &frame.color)?;
-    Ok((frame, detections))
+    Ok((frame, detections, loaded))
+}
+
+pub(super) fn checked_candidates(frame: &FaceFrame, detection: &PoseDetection, coarse: &CoarseRegions) -> Vec<super::candidates::ShaCandidate> {
+    let mut candidates = build_candidates(frame, detection, body_height(frame));
+    for c in &mut candidates {
+        // A coarse disagreement warrants review, never fabricate measured landmarks.
+        if coarse.recover_anchor(c.id, c.position).is_some() {
+            c.confidence = c.confidence.min(0.25);
+        }
+    }
+    candidates
 }
 
 /// 检测结果的文字报告。
 ///
 /// 手臂高度用图像 y（向下为正）比较肩与腕：两者接近是 T-Pose，腕明显更低是
 /// A-Pose。这只是**读数**，正式的姿态判定在 `sanity.rs`。
-pub fn format_report(detections: &[PoseDetection], frame: &FaceFrame) -> String {
+pub fn format_report(detections: &[PoseDetection], frame: &FaceFrame, coarse: &CoarseRegions) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "=== pose detect · {}x{} · {} body parts ===\n",
@@ -71,7 +83,7 @@ pub fn format_report(detections: &[PoseDetection], frame: &FaceFrame) -> String 
             out.push_str(&format!("  arm: {arm}\n"));
         }
         // SHA 候选点 + 合理性校验。
-        let candidates = build_candidates(frame, detection, body_height(frame));
+        let candidates = checked_candidates(frame, detection, coarse);
         out.push_str(&format!("--- sha candidates ({}) ---\n", candidates.len()));
         for candidate in &candidates {
             out.push_str(&format!(

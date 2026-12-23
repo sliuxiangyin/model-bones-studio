@@ -9,38 +9,102 @@ impl GpuRenderer {
     /// offscreen face snapshot needs a face-sized image; the projection follows
     /// the framebuffer so the picture is never stretched.
     pub async fn new_with_size(model_path: &Path, width: u32, height: u32) -> Result<Self> {
-        Self::build(model_path,width,height,false).await
+        Self::build(model_path, width, height, false, None).await
     }
 
-    pub async fn new_progressive(model_path:&Path,width:u32,height:u32)->Result<Self>{
-        Self::build(model_path,width,height,true).await
+    pub async fn new_progressive(model_path: &Path, width: u32, height: u32) -> Result<Self> {
+        Self::build(model_path, width, height, true, None).await
     }
 
-    async fn build(model_path:&Path,width:u32,height:u32,defer:bool)->Result<Self>{
-        anyhow::ensure!(width > 0 && height > 0, "render target size must be positive");
+    pub(crate) async fn build(
+        model_path: &Path,
+        width: u32,
+        height: u32,
+        defer: bool,
+        draft: Option<model_core::loader::partition::Record>,
+    ) -> Result<Self> {
+        Self::build_snapshot(model_path, width, height, defer, draft, None).await
+    }
+
+    /// Capture geometry and GPU buffers must use the same effective partition.
+    pub async fn for_capture(model_path: &Path, size: u32) -> Result<(Self, model_core::loader::LoadedCharacter)> {
+        let mut character = None;
+        let renderer = Self::build_snapshot(model_path, size, size, false, None, Some(&mut character)).await?;
+        Ok((renderer, character.context("缺少取景模型快照")?))
+    }
+
+    async fn build_snapshot(
+        model_path: &Path,
+        width: u32,
+        height: u32,
+        defer: bool,
+        draft: Option<model_core::loader::partition::Record>,
+        capture: Option<&mut Option<model_core::loader::LoadedCharacter>>,
+    ) -> Result<Self> {
+        anyhow::ensure!(
+            width > 0 && height > 0,
+            "render target size must be positive"
+        );
         // Texture readback requires the row stride to be 256-byte aligned.
         anyhow::ensure!(
             (width * 4) % 256 == 0,
             "render target width must be a multiple of 64 pixels for texture readback"
         );
         let mut load_tick = crate::backend::LoadTick::start();
-        let (loaded, file, images) = crate::loader::load_glb_with_images(model_path)?;
+        let (loaded, file, images) = match draft {
+            Some(record) => model_core::loader::load_partition_candidate(model_path, record)?,
+            None => crate::loader::load_glb_with_images(model_path)?,
+        };
         // P2-5 S5: load the baked ARKit BlendShape sidecar if this model has
         // one. Resolved before `loaded` is destructured because the morph map
         // needs the full character.
         load_tick.mark("mesh+rig");
+        if let Some(slot) = capture {
+            *slot = Some(loaded.clone());
+        }
         let snapshot = defer.then(|| loaded.clone());
-        let (sculpt,morph_runtime) = progressive::prepare(&loaded,model_path,defer)?;
+        let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
         let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
             Arc::new(crate::service::FaceSnapMesh {
-                positions: shell.mesh.positions.iter().map(|p| Vec3::new(p.x, p.z, -p.y)).collect(),
+                positions: shell
+                    .mesh
+                    .positions
+                    .iter()
+                    .map(|p| Vec3::new(p.x, p.z, -p.y))
+                    .collect(),
                 triangles: shell.mesh.triangles.clone(),
             })
         });
         let morph_state = MorphState::with_shape_count(
-            morph_runtime.as_ref().map_or(0, |runtime| runtime.names.len()),
+            morph_runtime
+                .as_ref()
+                .map_or(0, |runtime| runtime.names.len()),
         );
-        let LoadedCharacter { vertices, indices, components, landmarks, skeleton, body_mesh, weights, center, radius, parts, classifications, part_signature, facial_bones: _, eye_pivots: _, lid_bands: _, head_shell: _, mouth_sheet: _, hands: _, hand_note: _, hand_rebuilt: _ } = loaded;
+        let LoadedCharacter {
+            vertices,
+            indices,
+            components,
+            landmarks,
+            skeleton,
+            body_mesh,
+            weights,
+            center,
+            radius,
+            parts,
+            classifications,
+            part_signature,
+            facial_bones: _,
+            eye_pivots: _,
+            lid_bands: _,
+            head_shell: _,
+            mouth_sheet: _,
+            hands: _,
+            hand_note: _,
+            hand_rebuilt: _,
+            regions: _,
+            display_regions,
+            coarse_regions: _,
+        } = loaded;
         // Root must be joint 0: non-skinned vertices are bound to it by index.
         anyhow::ensure!(
             skeleton
@@ -75,7 +139,8 @@ impl GpuRenderer {
         // panics at startup. So the size is fitted to what the adapter can
         // actually do, and the device is asked for the matching limit.
         let adapter_limits = adapter.limits();
-        let texture_size = model_core::runtime::fit_texture_size(adapter_limits.max_texture_dimension_2d);
+        let texture_size =
+            model_core::runtime::fit_texture_size(adapter_limits.max_texture_dimension_2d);
         let mut limits = wgpu::Limits::downlevel_defaults();
         limits.max_texture_dimension_1d = adapter_limits.max_texture_dimension_1d;
         limits.max_texture_dimension_2d = adapter_limits.max_texture_dimension_2d;
@@ -92,14 +157,16 @@ impl GpuRenderer {
             .context("failed to create WGPU device")?;
         println!(
             "viewport: adapter {} - texture limit {} - base-colour array {}",
-            info.name,
-            adapter_limits.max_texture_dimension_2d,
-            texture_size
+            info.name, adapter_limits.max_texture_dimension_2d, texture_size
         );
 
         let output = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-color-final"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -111,7 +178,11 @@ impl GpuRenderer {
         // Mesh, overlay and outline render here; FXAA samples it into `output`.
         let scene = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-color-scene"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -122,12 +193,18 @@ impl GpuRenderer {
         });
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-depth"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
@@ -137,7 +214,11 @@ impl GpuRenderer {
         // original single-sample `pipeline` and never touch these textures.
         let scene_msaa = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-color-scene-msaa4"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 4,
             dimension: wgpu::TextureDimension::D2,
@@ -148,7 +229,11 @@ impl GpuRenderer {
         });
         let depth_msaa = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-depth-msaa4"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 4,
             dimension: wgpu::TextureDimension::D2,
@@ -160,12 +245,18 @@ impl GpuRenderer {
         // Component-id mask: cleared to 0 (background) and written by fs_main.
         let part_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("character-preview-part-ids"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::R32Uint,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
@@ -182,7 +273,9 @@ impl GpuRenderer {
                 binding: 0,
                 // The GPU overlay projection reads the same camera uniform, and
                 // the fragment stage reads `shading_mode` from it.
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                visibility: wgpu::ShaderStages::VERTEX
+                    | wgpu::ShaderStages::FRAGMENT
+                    | wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -194,7 +287,10 @@ impl GpuRenderer {
         let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("character-preview-camera-group"),
             layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera_buffer.as_entire_binding(),
+            }],
         });
         let joints_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-preview-joints-layout"),
@@ -219,7 +315,10 @@ impl GpuRenderer {
         let joints_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("character-preview-joints-group"),
             layout: &joints_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: joints_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: joints_buffer.as_entire_binding(),
+            }],
         });
         // The base-colour texture array and the group that samples it are
         // model-dependent: the layer count follows the file, so a runtime
@@ -260,8 +359,12 @@ impl GpuRenderer {
         });
         load_tick.mark("device+setup");
         let ((texture_array, texture_group, light), streaming) = progressive::TextureJob::new(
-            &device, &queue, &texture_layout, &mip_chain,
-        ).initial((file, images), &vertices, snapshot, model_path)?;
+            &device,
+            &queue,
+            &texture_layout,
+            &mip_chain,
+        )
+        .initial((file, images), &vertices, snapshot, model_path)?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("character-preview-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../character.wgsl").into()),
@@ -279,26 +382,40 @@ impl GpuRenderer {
             mapped_at_creation: false,
         });
         let body_slots = crate::service::inspection::body_slots(&parts, &vertices);
-        let weight_heat_buffer = skin_view::heat_buffer(&device, &parts, vertices.len());
+        let region_bits = skin_view::region_bits(&display_regions);
+        let weight_heat_buffer =
+            skin_view::heat_buffer(&device, &parts, vertices.len(), &region_bits);
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-morph-layout"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 // Weight-heat overlay shares this group to stay within the
@@ -308,7 +425,11 @@ impl GpuRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -328,7 +449,12 @@ impl GpuRenderer {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("character-preview-pipeline-layout"),
-            bind_group_layouts: &[Some(&camera_layout), Some(&joints_layout), Some(&texture_layout), Some(&morph_layout)],
+            bind_group_layouts: &[
+                Some(&camera_layout),
+                Some(&joints_layout),
+                Some(&texture_layout),
+                Some(&morph_layout),
+            ],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -408,7 +534,10 @@ impl GpuRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState { count: 4, ..Default::default() },
+            multisample: wgpu::MultisampleState {
+                count: 4,
+                ..Default::default()
+            },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_msaa_color"),
@@ -424,7 +553,10 @@ impl GpuRenderer {
         };
         let pipeline_msaa = device.create_render_pipeline(&msaa_desc);
         let skin = skin_view::SkinView::new(
-            &device, &camera_layout, &texture_layout, &morph_layout,
+            &device,
+            &camera_layout,
+            &texture_layout,
+            &morph_layout,
             msaa_desc,
         );
         let pipeline_part = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -481,7 +613,9 @@ impl GpuRenderer {
         });
 
         // FXAA: scene texture -> final output texture.
-        let fxaa_params = FxaaParams { data: [1.0 / width as f32, 1.0 / height as f32, 0.0, 0.0] };
+        let fxaa_params = FxaaParams {
+            data: [1.0 / width as f32, 1.0 / height as f32, 0.0, 0.0],
+        };
         let fxaa_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-fxaa-params"),
             size: std::mem::size_of::<FxaaParams>() as u64,
@@ -495,7 +629,11 @@ impl GpuRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -507,7 +645,11 @@ impl GpuRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -517,9 +659,18 @@ impl GpuRenderer {
             label: Some("character-fxaa-group"),
             layout: &fxaa_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&scene_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&linear_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: fxaa_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&linear_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: fxaa_buffer.as_entire_binding(),
+                },
             ],
         });
         let fxaa_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -530,7 +681,12 @@ impl GpuRenderer {
         let fxaa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("character-fxaa-pipeline"),
             layout: Some(&fxaa_pipeline_layout),
-            vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_fullscreen"), compilation_options: Default::default(), buffers: &[] },
+            vertex: wgpu::VertexState {
+                module: &post_shader,
+                entry_point: Some("vs_fullscreen"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: Default::default(),
@@ -538,7 +694,11 @@ impl GpuRenderer {
                 module: &post_shader,
                 entry_point: Some("fs_fxaa"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
@@ -546,38 +706,58 @@ impl GpuRenderer {
         // Stage-C swapchain variants use the non-swizzled FXAA entry point and
         // target the surface's own format, so no CPU byte order assumption is
         // involved in direct presentation.
-        let surface_fxaa_rgba_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("character-fxaa-surface-rgba"),
-            layout: Some(&fxaa_pipeline_layout),
-            vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_fullscreen"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &post_shader,
-                entry_point: Some("fs_fxaa_surface"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let surface_fxaa_bgra_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("character-fxaa-surface-bgra"),
-            layout: Some(&fxaa_pipeline_layout),
-            vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_fullscreen"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &post_shader,
-                entry_point: Some("fs_fxaa_surface"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Bgra8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let surface_fxaa_rgba_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("character-fxaa-surface-rgba"),
+                layout: Some(&fxaa_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &post_shader,
+                    entry_point: Some("vs_fullscreen"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &post_shader,
+                    entry_point: Some("fs_fxaa_surface"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+        let surface_fxaa_bgra_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("character-fxaa-surface-bgra"),
+                layout: Some(&fxaa_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &post_shader,
+                    entry_point: Some("vs_fullscreen"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &post_shader,
+                    entry_point: Some("fs_fxaa_surface"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Bgra8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         // Selected-component outline: part-id mask -> colour scene.
         let outline_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -586,7 +766,9 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let outline_params = OutlineParams { data: [0.0, 1.0 / width as f32, 1.0 / height as f32, 0.0] };
+        let outline_params = OutlineParams {
+            data: [0.0, 1.0 / width as f32, 1.0 / height as f32, 0.0],
+        };
         queue.write_buffer(&outline_buffer, 0, bytemuck::bytes_of(&outline_params));
         let outline_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-outline-layout"),
@@ -594,13 +776,21 @@ impl GpuRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Uint, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -610,25 +800,45 @@ impl GpuRenderer {
             label: Some("character-outline-group"),
             layout: &outline_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&part_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: outline_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&part_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: outline_buffer.as_entire_binding(),
+                },
             ],
         });
-        let outline_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("character-outline-pipeline-layout"),
-            // post.wgsl declares outline resources at group 1; group 0 is
-            // reserved for the FXAA bindings in the same module.
-            bind_group_layouts: &[None, Some(&outline_layout)],
-            immediate_size: 0,
-        });
+        let outline_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("character-outline-pipeline-layout"),
+                // post.wgsl declares outline resources at group 1; group 0 is
+                // reserved for the FXAA bindings in the same module.
+                bind_group_layouts: &[None, Some(&outline_layout)],
+                immediate_size: 0,
+            });
         let alpha_blend = wgpu::BlendState {
-            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
-            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
         };
         let outline_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("character-outline-pipeline"),
             layout: Some(&outline_pipeline_layout),
-            vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_fullscreen"), compilation_options: Default::default(), buffers: &[] },
+            vertex: wgpu::VertexState {
+                module: &post_shader,
+                entry_point: Some("vs_fullscreen"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: Default::default(),
@@ -636,7 +846,11 @@ impl GpuRenderer {
                 module: &post_shader,
                 entry_point: Some("fs_outline"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(alpha_blend.clone()), write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(alpha_blend.clone()),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
@@ -646,7 +860,12 @@ impl GpuRenderer {
         // Headless snapshots render their own aspect; the interactive renderer
         // starts square and is retuned by `set_viewport_aspect` on window resize.
         let overlay_params = OverlayParams {
-            viewport: [width as f32, height as f32, width as f32 / height as f32, 0.0],
+            viewport: [
+                width as f32,
+                height as f32,
+                width as f32 / height as f32,
+                0.0,
+            ],
         };
         let overlay_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-overlay-params"),
@@ -654,35 +873,55 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(&overlay_params_buffer, 0, bytemuck::bytes_of(&overlay_params));
-        let overlay_params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-overlay-params-layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            }],
-        });
+        queue.write_buffer(
+            &overlay_params_buffer,
+            0,
+            bytemuck::bytes_of(&overlay_params),
+        );
+        let overlay_params_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("character-overlay-params-layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
         let overlay_params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("character-overlay-params-group"),
             layout: &overlay_params_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: overlay_params_buffer.as_entire_binding() }],
-        });
-        let overlay_depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-overlay-depth-layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
-                count: None,
+                resource: overlay_params_buffer.as_entire_binding(),
             }],
         });
+        let overlay_depth_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("character-overlay-depth-layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
         let overlay_depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
         let overlay_depth_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("character-overlay-depth-group"),
             layout: &overlay_depth_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&overlay_depth_view) }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&overlay_depth_view),
+            }],
         });
         // --- GPU overlay projection ------------------------------------------
         // Bake the immutable half of every overlay instance once: SHA-space
@@ -712,14 +951,20 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(&overlay_source_buffer, 0, bytemuck::cast_slice(&overlay_sources));
+        queue.write_buffer(
+            &overlay_source_buffer,
+            0,
+            bytemuck::cast_slice(&overlay_sources),
+        );
 
         // Written by the compute pass, read as an instance vertex buffer by
         // the overlay pass. COPY_SRC exists only for the GPU regression test.
         let overlay_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-overlay-instances"),
             size: std::mem::size_of::<OverlayInstance>() as u64 * MAX_OVERLAY_INSTANCES,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let overlay_compute_params = OverlayComputeParams {
@@ -734,20 +979,28 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(&overlay_compute_params_buffer, 0, bytemuck::bytes_of(&overlay_compute_params));
+        queue.write_buffer(
+            &overlay_compute_params_buffer,
+            0,
+            bytemuck::bytes_of(&overlay_compute_params),
+        );
         // Screen-space view gizmo: CPU writes 12 NDC quads whenever the camera
         // changes; the overlay pass draws them after the bone/landmark overlay.
         let gizmo_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-view-gizmo-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64 * crate::gizmo::GIZMO_INSTANCE_COUNT.max(256) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            size: std::mem::size_of::<OverlayInstance>() as u64
+                * crate::gizmo::GIZMO_INSTANCE_COUNT.max(512) as u64,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         // Pose-mode controller overlay: CPU-assembled segments/dots rebuilt only
         // when pose, camera, aspect or overlay state changes.
         let controller_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-controller-overlay-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64 * controllers::CONTROLLER_INSTANCE_CAPACITY as u64,
+            size: std::mem::size_of::<OverlayInstance>() as u64
+                * controllers::CONTROLLER_INSTANCE_CAPACITY as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -755,73 +1008,110 @@ impl GpuRenderer {
         // when the annotation working copy, camera or aspect changes.
         let annotation_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-annotation-overlay-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64 * annotations::ANNOTATION_INSTANCE_CAPACITY as u64,
+            size: std::mem::size_of::<OverlayInstance>() as u64
+                * annotations::ANNOTATION_INSTANCE_CAPACITY as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let overlay_source_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-overlay-source-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
-            ],
-        });
+        let overlay_source_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("character-overlay-source-layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: false },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            });
         let overlay_compute_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("character-overlay-source-group"),
             layout: &overlay_source_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: overlay_source_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: overlay_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: overlay_source_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: overlay_buffer.as_entire_binding(),
+                },
             ],
         });
-        let overlay_compute_params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-overlay-compute-params-layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            }],
-        });
+        let overlay_compute_params_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("character-overlay-compute-params-layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
         let overlay_compute_params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("character-overlay-compute-params-group"),
             layout: &overlay_compute_params_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: overlay_compute_params_buffer.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: overlay_compute_params_buffer.as_entire_binding(),
+            }],
         });
         let overlay_compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("character-overlay-compute-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../overlay_compute.wgsl").into()),
         });
-        let overlay_compute_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("character-overlay-compute-pipeline-layout"),
-            bind_group_layouts: &[Some(&camera_layout), Some(&joints_layout), Some(&overlay_source_layout), Some(&overlay_compute_params_layout)],
-            immediate_size: 0,
-        });
-        let overlay_compute_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("character-overlay-compute-pipeline"),
-            layout: Some(&overlay_compute_pipeline_layout),
-            module: &overlay_compute_shader,
-            entry_point: Some("cs_project_overlay"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-        let overlay_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("character-overlay-pipeline-layout"),
-            // post.wgsl declares these at groups 2 and 3; groups 0/1 belong
-            // to FXAA and outline in the same shader module.
-            bind_group_layouts: &[None, None, Some(&overlay_params_layout), Some(&overlay_depth_layout)],
-            immediate_size: 0,
-        });
+        let overlay_compute_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("character-overlay-compute-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&joints_layout),
+                    Some(&overlay_source_layout),
+                    Some(&overlay_compute_params_layout),
+                ],
+                immediate_size: 0,
+            });
+        let overlay_compute_pipeline =
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("character-overlay-compute-pipeline"),
+                layout: Some(&overlay_compute_pipeline_layout),
+                module: &overlay_compute_shader,
+                entry_point: Some("cs_project_overlay"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+        let overlay_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("character-overlay-pipeline-layout"),
+                // post.wgsl declares these at groups 2 and 3; groups 0/1 belong
+                // to FXAA and outline in the same shader module.
+                bind_group_layouts: &[
+                    None,
+                    None,
+                    Some(&overlay_params_layout),
+                    Some(&overlay_depth_layout),
+                ],
+                immediate_size: 0,
+            });
         let overlay_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("character-overlay-pipeline"),
             layout: Some(&overlay_pipeline_layout),
@@ -861,19 +1151,31 @@ impl GpuRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Uint, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -887,7 +1189,9 @@ impl GpuRenderer {
         let pick_result_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-pick-result"),
             size: PICK_RESULT_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let pick_readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -900,9 +1204,18 @@ impl GpuRenderer {
             label: Some("character-pick-group"),
             layout: &pick_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&part_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: pick_params_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: pick_result_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&part_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: pick_params_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: pick_result_buffer.as_entire_binding(),
+                },
             ],
         });
         let pick_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -922,14 +1235,18 @@ impl GpuRenderer {
         let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-vertices"),
             size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
         let index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-indices"),
             size: (indices.len() * std::mem::size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::INDEX
+                | wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
@@ -950,40 +1267,93 @@ impl GpuRenderer {
 
         load_tick.mark("textures+pipelines");
         Ok(Self {
-            device, queue, camera_buffer, camera_group, vertex_buffer, index_buffer,
+            device,
+            queue,
+            camera_buffer,
+            camera_group,
+            vertex_buffer,
+            index_buffer,
             index_count: indices.len() as u32,
-            pipeline, pipeline_msaa, pipeline_part,
-            output, scene, depth, scene_msaa, depth_msaa, part_texture, readback, depth_readback,
+            pipeline,
+            pipeline_msaa,
+            pipeline_part,
+            output,
+            scene,
+            depth,
+            scene_msaa,
+            depth_msaa,
+            part_texture,
+            readback,
+            depth_readback,
             row_bytes,
-            pick_pipeline, pick_group, pick_params_buffer, pick_result_buffer, pick_readback,
-            center, radius, face_snap, landmarks, skeleton, body_mesh, weights, body_slots, rig_bind,
-            joints_buffer, joints_group, _texture_array: texture_array, light, texture_group, texture_layout,
-            mip_chain, streaming,
-            morph_runtime, morph_state, morph_layout, sculpt, sculpt_active: false,
+            pick_pipeline,
+            pick_group,
+            pick_params_buffer,
+            pick_result_buffer,
+            pick_readback,
+            center,
+            radius,
+            face_snap,
+            landmarks,
+            skeleton,
+            body_mesh,
+            weights,
+            body_slots,
+            rig_bind,
+            joints_buffer,
+            joints_group,
+            _texture_array: texture_array,
+            light,
+            texture_group,
+            texture_layout,
+            mip_chain,
+            streaming,
+            morph_runtime,
+            morph_state,
+            morph_layout,
+            sculpt,
+            sculpt_active: false,
             _morph_offsets_buffer: morph_offsets_buffer,
             _morph_entries_buffer: morph_entries_buffer,
-            morph_weights_buffer, morph_group,
+            morph_weights_buffer,
+            morph_group,
             cached_morph: None,
             weight_heat_buffer,
             skin,
+            region_bits,
+            region_masks: [0; 2],
             cached_weight_heat: None,
             fxaa_pipeline,
             surface_fxaa_rgba_pipeline,
             surface_fxaa_bgra_pipeline,
             active_surface_format: None,
-            fxaa_group, outline_pipeline, outline_group, outline_buffer,
-            overlay_pipeline, overlay_params_buffer, overlay_params_group, overlay_depth_group,
-            overlay_buffer, gizmo_buffer, blink_marks:vec![],
-            controller_buffer, controller_count: 0,
+            fxaa_group,
+            outline_pipeline,
+            outline_group,
+            outline_buffer,
+            overlay_pipeline,
+            overlay_params_buffer,
+            overlay_params_group,
+            overlay_depth_group,
+            overlay_buffer,
+            gizmo_buffer,
+            blink_marks: vec![],
+            controller_buffer,
+            controller_count: 0,
+            partition_lines:None,
+            brush_cursor: None,
             pose_overlay: PoseOverlayState::default(),
             cached_controller_overlay: None,
-            annotation_buffer, annotation_count: 0,
+            annotation_buffer,
+            annotation_count: 0,
             annotation_overlay: AnnotationOverlayState::default(),
             cached_annotation: None,
             _overlay_source_buffer: overlay_source_buffer,
             overlay_source_layout,
-            overlay_compute_pipeline, overlay_compute_group,
-            overlay_compute_params_buffer, overlay_compute_params_group,
+            overlay_compute_pipeline,
+            overlay_compute_group,
+            overlay_compute_params_buffer,
+            overlay_compute_params_group,
             overlay_instance_count,
             cached_pose: None,
             cached_camera: None,
@@ -995,10 +1365,15 @@ impl GpuRenderer {
             adapter_name: format!("{} ({:?})", info.name, info.backend),
             instance,
             adapter,
-            all_indices: indices, parts, components, classifications, part_signature,
-            model_path: model_path.to_path_buf(), width, height,
+            all_indices: indices,
+            parts,
+            components,
+            classifications,
+            part_signature,
+            model_path: model_path.to_path_buf(),
+            width,
+            height,
             aspect: width as f32 / height as f32,
         })
     }
-
 }

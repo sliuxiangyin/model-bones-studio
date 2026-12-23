@@ -14,32 +14,36 @@ use image::{Frame, RgbaImage};
 use model_core::face::parts::PartKind;
 
 use crate::{
-    config::{self, BONE_PICK_RADIUS_PX, HEIGHT, RIGHT_PANEL_WIDTH,
-        STATUS_BAR_HEIGHT, TOP_BAR_HEIGHT, VIEWPORT_TOOLBAR_HEIGHT, WIDTH},
-    pose::{compute_joint_matrices, PoseState},
+    config::{
+        self, BONE_PICK_RADIUS_PX, HEIGHT, RIGHT_PANEL_WIDTH, STATUS_BAR_HEIGHT, TOP_BAR_HEIGHT,
+        VIEWPORT_TOOLBAR_HEIGHT, WIDTH,
+    },
+    pose::{PoseState, compute_joint_matrices},
     render::{
-        compute_view_projection_aspect, project_to_screen_size, spawn_renderer, CameraState,
-        FrameMessage, PickRequest, SharedRigHandle, ShadingMode, SurfaceBridge,
+        CameraState, FrameMessage, PickRequest, ShadingMode, SharedRigHandle, SurfaceBridge,
+        compute_view_projection_aspect, project_to_screen_size, spawn_renderer,
     },
 };
 
 pub(crate) mod controls;
-mod pose_controls;
 mod modes;
+mod pose_controls;
 pub(crate) use pose_controls::PoseView;
 pub(crate) mod annotations;
+mod auto_detect;
 mod correction;
+mod detection_draft;
+pub(crate) mod hand_editor;
 mod history;
 #[cfg(windows)]
 mod model_dialog;
 pub(crate) mod model_open;
-mod auto_detect;
-mod detection_draft;
-pub(crate) mod hand_editor;
-mod sculpt;
 pub(crate) mod parts;
-mod visibility;
+mod sculpt;
+pub(crate) mod weight_brush;
+pub(crate) use weight_brush::BrushTool;
 pub(crate) mod native_viewport;
+mod visibility;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DragMode {
@@ -47,7 +51,9 @@ pub(crate) enum DragMode {
     Pan,
     /// Rotate the selected bone around one bind-local axis
     /// (0 = +X flexion, 1 = +Y twist, 2 = +Z bend).
-    BoneRotate { axis: usize },
+    BoneRotate {
+        axis: usize,
+    },
 }
 
 /// Studio work mode switched from the topbar select. The viewport and camera
@@ -62,35 +68,12 @@ pub(crate) enum AppMode {
     Annotate,
 }
 
-/// Persist the viewport lighting preset outside the source checkout so a
-/// packaged binary never writes into the repository. Uses the OS config dir
-/// on Windows and `~/.config` elsewhere, with a temp-dir fallback.
-fn shading_prefs_path() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .or_else(|| std::env::var_os("LOCALAPPDATA"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .or_else(|| Some(std::env::temp_dir()))?;
-    Some(base.join("model-bones-studio").join("shading-mode.txt"))
-}
-
 fn load_shading_mode() -> ShadingMode {
-    shading_prefs_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| text.trim().parse::<u32>().ok())
+    crate::project::shading_mode()
         .map(ShadingMode::from_u32)
         // Material preview is the studio-lit, readable look; the standard
         // preset stays the baseline for the headless snapshots.
         .unwrap_or(ShadingMode::MaterialPreview)
-}
-
-fn save_shading_mode(mode: ShadingMode) {
-    if let Some(path) = shading_prefs_path() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(&path, mode.as_u32().to_string());
-    }
 }
 
 /// Which tab of the merged inspector card is showing. Stored on
@@ -101,7 +84,11 @@ pub(crate) enum InspectorTab {
     Object,
     /// 「骨骼」：搜索框 + 骨骼树 + 变形/控制图例。
     Bone,
+    Region,
 }
+
+mod regions;
+pub(crate) use regions::RegionView;
 
 /// A component pick waiting for the render thread's answer.
 pub(crate) struct PendingPick {
@@ -125,13 +112,24 @@ pub(crate) enum TreeSlot {
     /// The GLB file itself: one row, collapsible.
     Root { open: bool, count: usize },
     /// One GLB node. `shapes` is 0 for nodes without a morph target set.
-    Object { id: u32, name: String, hidden: bool, open: bool, shapes: usize },
+    Object {
+        id: u32,
+        name: String,
+        hidden: bool,
+        open: bool,
+        shapes: usize,
+    },
     /// The "形态键" node under the node that owns the morph sidecar.
     Shapes { open: bool, count: usize },
     /// The filter field + match counter, only while the shapes node is open.
     Search { matched: usize, total: usize },
     /// One shape key row.
-    Shape { index: usize, name: String, value: f32, editing: bool },
+    Shape {
+        index: usize,
+        name: String,
+        value: f32,
+        editing: bool,
+    },
     /// The right-click editor panel, drawn directly under its shape row.
     Editor { index: usize, name: String },
     /// "无匹配形态键" placeholder for a filter that matches nothing.
@@ -216,6 +214,9 @@ pub(crate) struct StudioPrototype {
     /// Dev-only preview: apply this pose view once the rig has loaded and the
     /// camera presets can be computed.
     pub(crate) pose_preview_pending: Option<PoseView>,
+    /// Dev-only: `STUDIO_UI_PREVIEW=weight` waits for the model, then opens the
+    /// weight brush drawer (same deferred pattern as `pose_preview_pending`).
+    pub(crate) weight_preview_pending: bool,
     /// Which hand the hand close-up preset frames (true = character left).
     pub(crate) pose_hand_side: bool,
     /// Selected bone index (whole-skeleton indexing), shared for overlay
@@ -244,6 +245,10 @@ pub(crate) struct StudioPrototype {
     /// Scroll target for the inspector's scene collection: a fresh component
     /// pick scrolls its row into view.
     pub(crate) scene_scroll: ScrollHandle,
+    pub(crate) regions: RegionView,
+    pub(crate) partition: Option<crate::ui::partition::Workspace>,
+    pub(crate) initial: Option<mpsc::Sender<crate::render::RenderCommand>>,
+    pub(crate) region_scroll: ScrollHandle,
     /// Scroll handle for the "骨骼列表" card, kept out of `scene_scroll` so a
     /// viewport component pick never scrolls the bone list.
     pub(crate) bone_scroll: ScrollHandle,
@@ -292,7 +297,7 @@ pub(crate) struct StudioPrototype {
     pub(crate) sculpt_camera: Option<CameraState>,
     pub(crate) bake_confirm: bool,
     pub(crate) bake_note: String,
-    pub(crate) bake_rx: Option<std::sync::mpsc::Receiver<(bool,String)>>,
+    pub(crate) bake_rx: Option<std::sync::mpsc::Receiver<(bool, String)>>,
     /// A reset requested from the UI, applied on the next render where a
     /// `Window` is available (`SliderState::set_value` needs one).
     pub(crate) morph_reset: Option<usize>,
@@ -334,6 +339,10 @@ pub(crate) struct StudioPrototype {
     pub(crate) annotation_flash: Option<(String, Instant)>,
     /// UI → render thread commands (body reload after sidecar write).
     pub(crate) render_command_tx: mpsc::Sender<crate::render::RenderCommand>,
+    /// 编辑模式的权重涂抹工具状态（面板开关、笔刷参数、进行中的一笔、撤销通道）。
+    pub(crate) weight_brush: weight_brush::WeightBrushState,
+    /// 权重涂抹面板的三条滑杆实体（力度/衰减/笔刷大小），打开面板时创建。
+    pub(crate) weight_sliders: Vec<Entity<SliderState>>,
     /// File the user opened in the viewport; `None` means the bundled model.
     pub(crate) model_path: Option<PathBuf>,
     /// Name of the model that is loaded, shown in the topbar.
@@ -342,6 +351,7 @@ pub(crate) struct StudioPrototype {
     pub(crate) model_open_rx: Option<mpsc::Receiver<model_open::ModelOpenEvent>>,
     /// Status line of the last open/load round.
     pub(crate) model_note: String,
+    pub(crate) project_alert: Option<String>,
     /// Result channel of the background auto-detection round.
     pub(crate) auto_detect_rx: Option<mpsc::Receiver<auto_detect::AutoDetectEvent>>,
     /// Stage line of the running auto-detection, shown at the right end of the status bar.
@@ -394,8 +404,24 @@ impl StudioPrototype {
         let pose_overlay = Arc::new(Mutex::new(crate::pose::PoseOverlayState::default()));
         let selected_bone = Arc::new(Mutex::new(None::<usize>));
         let selected_part = Arc::new(Mutex::new(None::<u32>));
-        let annotation_overlay = Arc::new(Mutex::new(crate::render::AnnotationOverlayState::default()));
+        let annotation_overlay =
+            Arc::new(Mutex::new(crate::render::AnnotationOverlayState::default()));
         let (render_command_tx, render_command_rx) = mpsc::channel();
+        // 权重涂抹通道：UI 提交笔刷请求，渲染线程应用后回传增量供撤销记账。
+        let weight_brush_channel = crate::render::WeightBrush::new();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active()
+                && let Some(w) = this.partition.as_mut()
+            {
+                w.partition_deactivated();
+                cx.notify();
+            }
+            if !window.is_window_active() && this.weight_brush.open {
+                this.end_weight_drag();
+                cx.notify();
+            }
+        })
+        .detach();
         // The bundled model stays loaded until the user opens another file.
         let model_path = crate::runtime::model_path().ok();
         let model_name = model_path
@@ -441,8 +467,9 @@ impl StudioPrototype {
         // directory to list. Enter applies the text.
         let model_picker_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("GLB 文件或目录"));
-        cx.subscribe(&model_picker_input, |this, _entity, event: &InputEvent, cx| {
-            match event {
+        cx.subscribe(
+            &model_picker_input,
+            |this, _entity, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     this.model_picker_query = this.model_picker_input.read(cx).value().to_string();
                     cx.notify();
@@ -451,8 +478,8 @@ impl StudioPrototype {
                     this.apply_model_picker_text(cx);
                 }
                 _ => {}
-            }
-        })
+            },
+        )
         .detach();
         // Stage C: the GUI thread owns the HWND/Surface; the renderer thread
         // receives swapchain textures over a bounded channel. Dropping the
@@ -470,7 +497,9 @@ impl StudioPrototype {
         let panels_state = cx.new(|_| ResizableState::default());
         cx.observe(&panels_state, |_, _, cx| cx.notify()).detach();
         let measure_first = std::env::var_os("MBS_FIRST_FRAME_ONLY").is_some();
+        let (initial, start) = mpsc::channel();
         spawn_renderer(
+            start,
             camera.clone(),
             shading_mode.clone(),
             viewport_aspect.clone(),
@@ -488,178 +517,261 @@ impl StudioPrototype {
             morph_weights.clone(),
             morph_names.clone(),
             annotation_overlay.clone(),
+            weight_brush_channel.clone(),
             render_command_rx,
-            Some(SurfaceBridge { context_tx, texture_rx }),
+            Some(SurfaceBridge {
+                context_tx,
+                texture_rx,
+            }),
         );
 
         // Frames are produced on demand; this loop only drains what the render
         // thread sent. The blocking channel send paces the renderer to this
         // cadence, so 16 ms keeps interactive dragging at ~60 fps.
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(16))
-                .await;
-            if this
-                .update(cx, |view, cx| {
-                    let mut changed = view.poll_bake();
-                    changed |= view.native_viewport.poll_context();
-                    if view.poll_annotation_job() {
-                        changed = true;
-                    }
-                    if view.poll_model_open() {
-                        changed = true;
-                    }
-
-                    #[cfg(windows)]
-                    {
-                        changed |= view.poll_model_dialog(cx);
-                    }
-                    changed |= view.poll_hand_editor();
-                    // A marker flash keeps re-rendering until its ring has
-                    // breathed four times; the overlay pulse alone makes the
-                    // renderer redraw, so no camera or data change is needed.
-                    changed |= view.tick_annotation_flash();
-                    if view.poll_auto_detect() {
-                        changed = true;
-                    }
-                    if !measure_first && view.maybe_start_auto_detect(cx) {
-                        changed = true;
-                    }
-                    if let Some(view_kind) = view.pose_preview_pending {
-                        if view.shared_rig.get().is_some() {
-                            view.pose_preview_pending = None;
-                            view.set_pose_view(view_kind);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                if this
+                    .update(cx, |view, cx| {
+                        let mut changed = view.poll_bake();
+                        // 权重涂抹：取回渲染线程应用的增量，合并进当前这一笔。
+                        changed |= view.poll_weight_brush();
+                        changed |= view.native_viewport.poll_context();
+                        if view.poll_annotation_job() {
                             changed = true;
                         }
-                    }
-                    // Native child-window input and swapchain handoff are
-                    // pumped on the GPUI UI thread, alongside frame messages.
-                    while let Some(event) = view.native_viewport.next_event() {
-                        use native_viewport::NativeViewportEvent as Event;
-                        let Some(point) = (match event {
-                            Event::MouseDown { x, y, .. }
-                            | Event::RightMouseDown { x, y }
-                            | Event::MouseMove { x, y }
-                            | Event::MouseUp { x, y } => view.native_viewport.window_point(x, y),
-                            Event::Wheel { x, y, .. } => view.native_viewport.window_point(x, y),
-                            Event::KeyDown { .. } => Some(Point::default()),
-                        }) else { continue };
-                        match event {
-                            Event::MouseDown { shift, control, alt, .. } => {
-                                view.viewport_mouse_down_at(
-                                    point,
-                                    controls::ViewportModifiers { shift, control, alt },
-                                    cx,
-                                );
-                            }
-                            Event::RightMouseDown { .. } => {
-                                view.viewport_right_mouse_down_at(point, cx);
-                            }
-                            Event::MouseMove { .. } => view.viewport_mouse_move_at(point, cx),
-                            Event::MouseUp { .. } => view.viewport_mouse_up_at(point, cx),
-                            Event::Wheel { delta_y, shift, .. } => {
-                                view.viewport_scroll_at(point, delta_y, shift, cx)
-                            }
-                            Event::KeyDown { key, is_held, shift, control, alt } => {
-                                let key_text = crate::app::pose_controls::normalize_pose_key(&key.to_string());
-                                if view.mode_key(&key_text, shift || control || alt, is_held) {
-                                    cx.notify();
-                                    continue;
-                                }
-                                if view.history_key(&key_text, control, shift, alt, is_held) {
-                                    cx.notify();
-                                    continue;
-                                }
-                                if view.sculpt_camera.is_some() {
-                                    view.sculpt_key(&key_text, control, is_held);
-                                    cx.notify();
-                                    continue;
-                                }
-                                if view.annotation_key(&key_text) {
-                                    cx.notify();
-                                    continue;
-                                }
-                                // Pose layer first (it consumes R/G/S/X/Y/Z/1/2
-                                // and modal keys); fixed-view shortcuts get the rest.
-                                if !view.handle_pose_key_named(&key_text, is_held, shift, control, alt) {
-                                    view.handle_view_key_named(
-                                        &key_text,
-                                        is_held,
-                                        shift || control || alt,
-                                    );
-                                }
-                            }
+                        if view.poll_model_open() {
+                            changed = true;
                         }
-                        changed = true;
-                    }
-                    if let Err(error) = view.native_viewport.submit_frame() {
-                        view.status = error;
-                        changed = true;
-                    }
-                    while let Ok(message) = view.frame_rx.try_recv() {
-                        match message {
-                            Ok((pixels, pick_answer, elapsed_ms, adapter)) => {
-                                if measure_first { cx.quit(); return; }
-                                // Bytes are already BGRA: the FXAA pass swizzles
-                                // them, so there is no CPU R/B pass any more.
-                                // Only frames that answered a pick request carry
-                                // ids; drop answers to requests already superseded.
-                                if let Some(answer) = pick_answer {
-                                    view.resolve_pick(answer);
-                                }
-                                // Stage-C surface frames carry no colour bytes:
-                                // the swapchain was rendered and presented on
-                                // the renderer thread. Only timing/status travel
-                                // back; keep the GPUI image untouched.
-                                if pixels.is_empty() {
-                                    view.native_viewport.note_frame_returned();
-                                    view.last_render_ms = Some(elapsed_ms);
-                                    view.status = format!("WGPU adapter: {adapter} (surface)");
-                                    changed = true;
-                                } else if let Some(image) = RgbaImage::from_raw(WIDTH, HEIGHT, pixels) {
-                                    // NOTE: RgbaImage is only used as a byte
-                                    // container here; bytes are already BGRA.
-                                    if let Some(previous) = view.frame.replace(Arc::new(
-                                        RenderImage::new(vec![Frame::new(image)]),
-                                    )) {
-                                        view.previous_frame = Some(previous);
-                                    }
-                                    view.last_render_ms = Some(elapsed_ms);
-                                    view.status = format!("WGPU adapter: {adapter}");
-                                    changed = true;
-                                }
-                            }
-                            Err(error) => {
-                                view.native_viewport.note_frame_returned();
-                                view.status = error;
+
+                        #[cfg(windows)]
+                        {
+                            changed |= view.poll_model_dialog(cx);
+                        }
+                        changed |= view.poll_hand_editor();
+                        // A marker flash keeps re-rendering until its ring has
+                        // breathed four times; the overlay pulse alone makes the
+                        // renderer redraw, so no camera or data change is needed.
+                        changed |= view.tick_annotation_flash();
+                        if view.poll_auto_detect() {
+                            changed = true;
+                        }
+                        if view.partition.is_none()
+                            && view.model_open_rx.is_none()
+                            && view.initial.is_none()
+                            && !measure_first
+                            && view.maybe_start_auto_detect(cx)
+                        {
+                            changed = true;
+                        }
+                        if let Some(view_kind) = view.pose_preview_pending {
+                            if view.shared_rig.get().is_some() {
+                                view.pose_preview_pending = None;
+                                view.set_pose_view(view_kind);
                                 changed = true;
                             }
                         }
-                    }
-                    // A scene-row flash fades out over SCENE_FLASH_DURATION;
-                    // keep re-rendering while it is active so the fade is
-                    // visible, then clear it once more so the row returns to
-                    // its normal styling.
-                    if let Some((_, at)) = view.scene_flash {
-                        if at.elapsed() >= SCENE_FLASH_DURATION {
-                            view.scene_flash = None;
-                        }
-                        changed = true;
-                    }
-                    // Expire transient controller messages after 3 s.
-                    if let Some((_, at)) = &view.pose_msg {
-                        if at.elapsed().as_secs_f32() >= 3.0 {
-                            view.pose_msg = None;
+                        if view.weight_preview_pending && view.shared_rig.get().is_some() {
+                            view.weight_preview_pending = false;
+                            view.toggle_weight_brush(cx);
                             changed = true;
                         }
-                    }
-                    if changed {
-                        cx.notify();
-                    }
-                })
-                .is_err()
-            {
-                break;
+                        // Native child-window input and swapchain handoff are
+                        // pumped on the GPUI UI thread, alongside frame messages.
+                        while let Some(event) = view.native_viewport.next_event() {
+                            use native_viewport::NativeViewportEvent as Event;
+                            if let Some(w) = view.partition.as_mut() {
+                                match &event {
+                                    Event::KeyDown {
+                                        key,
+                                        is_held: false,
+                                        ..
+                                    } if key.eq_ignore_ascii_case(&'s') => {
+                                        w.trace_input("native-s-down")
+                                    }
+                                    Event::MouseDown { .. } => w.trace_input("native-left-down"),
+                                    Event::MouseMove { left: true, .. } => {
+                                        w.trace_input("native-move-left")
+                                    }
+                                    Event::MouseUp { .. } => w.trace_input("native-left-up"),
+                                    _ => {}
+                                }
+                            }
+
+                            let Some(point) = (match event {
+                                Event::MouseDown { x, y, .. }
+                                | Event::RightMouseDown { x, y }
+                                | Event::MouseMove { x, y, .. }
+                                | Event::MouseUp { x, y } => {
+                                    view.native_viewport.window_point(x, y)
+                                }
+                                Event::Wheel { x, y, .. } => {
+                                    view.native_viewport.window_point(x, y)
+                                }
+                                Event::CaptureLost | Event::KeyUp(_) | Event::KeyDown { .. }
+                                | Event::BrushModifier(_)
+                                | Event::BrushInterrupted => Some(Point::default()),
+                            }) else {
+                                continue;
+                            };
+                            match event {
+                                Event::MouseDown {
+                                    shift,
+                                    control,
+                                    alt,
+                                    ..
+                                } => {
+                                    view.viewport_mouse_down_at(
+                                        point,
+                                        controls::ViewportModifiers {
+                                            shift,
+                                            control,
+                                            alt,
+                                        },
+                                        cx,
+                                    );
+                                }
+                                Event::RightMouseDown { .. } => {
+                                    view.viewport_right_mouse_down_at(point, cx);
+                                }
+                                Event::KeyUp(key)=>crate::ui::partition::session::release_key(view,&key.to_string()),
+                                Event::BrushModifier(ready) => if view.partition.is_none(){view.brush_modifier(ready)},
+                                Event::BrushInterrupted | Event::CaptureLost => {
+                                    if let Some(w)=view.partition.as_mut(){if w.drag_active() || matches!(event,Event::BrushInterrupted){w.partition_deactivated();}view.drag_origin=None;}else{view.weight_brush_pointer_up();}
+                                }
+                                Event::MouseMove { ready, left, .. } => {
+                                    view.viewport_mouse_move_at(point, ready, left, cx)
+                                }
+                                Event::MouseUp { .. } => view.viewport_mouse_up_at(point, cx),
+                                Event::Wheel { delta_y, shift, .. } => {
+                                    view.viewport_scroll_at(point, delta_y, shift, cx)
+                                }
+                                Event::KeyDown {
+                                    key,
+                                    is_held,
+                                    shift,
+                                    control,
+                                    alt,
+                                } => {
+                                    let key_text = crate::app::pose_controls::normalize_pose_key(
+                                        &key.to_string(),
+                                    );
+                                    if view.partition.is_some(){
+                                        crate::ui::partition::session::press_key(view,&key_text,is_held,control,shift,alt,cx);continue;
+                                    }
+                                    if view.mode_key(&key_text, shift || control || alt, is_held) {
+                                        cx.notify();
+                                        continue;
+                                    }
+                                    if view.history_key(&key_text, control, shift, alt, is_held) {
+                                        cx.notify();
+                                        continue;
+                                    }
+                                    if view.sculpt_camera.is_some() {
+                                        view.sculpt_key(&key_text, control, is_held);
+                                        cx.notify();
+                                        continue;
+                                    }
+                                    if view.annotation_key(&key_text) {
+                                        cx.notify();
+                                        continue;
+                                    }
+                                    // Pose layer first (it consumes R/G/S/X/Y/Z/1/2
+                                    // and modal keys); fixed-view shortcuts get the rest.
+                                    if !view.handle_pose_key_named(
+                                        &key_text, is_held, shift, control, alt,
+                                    ) {
+                                        view.handle_view_key_named(
+                                            &key_text,
+                                            is_held,
+                                            shift || control || alt,
+                                        );
+                                    }
+                                }
+                            }
+                            changed = true;
+                        }
+                        if let Err(error) = view.native_viewport.submit_frame() {
+                            view.status = error;
+                            changed = true;
+                        }
+                        while let Ok(message) = view.frame_rx.try_recv() {
+                            match message {
+                                Ok((pixels, pick_answer, elapsed_ms, adapter)) => {
+                                    if measure_first {
+                                        cx.quit();
+                                        return;
+                                    }
+                                    // Bytes are already BGRA: the FXAA pass swizzles
+                                    // them, so there is no CPU R/B pass any more.
+                                    // Only frames that answered a pick request carry
+                                    // ids; drop answers to requests already superseded.
+                                    if let Some(answer) = pick_answer {
+                                        view.resolve_pick(answer);
+                                    }
+                                    // Stage-C surface frames carry no colour bytes:
+                                    // the swapchain was rendered and presented on
+                                    // the renderer thread. Only timing/status travel
+                                    // back; keep the GPUI image untouched.
+                                    if pixels.is_empty() {
+                                        view.native_viewport.note_frame_returned();
+                                        view.last_render_ms = Some(elapsed_ms);
+                                        view.status = format!("WGPU adapter: {adapter} (surface)");
+                                        changed = true;
+                                    } else if let Some(image) =
+                                        RgbaImage::from_raw(WIDTH, HEIGHT, pixels)
+                                    {
+                                        // NOTE: RgbaImage is only used as a byte
+                                        // container here; bytes are already BGRA.
+                                        if let Some(previous) =
+                                            view.frame.replace(Arc::new(RenderImage::new(vec![
+                                                Frame::new(image),
+                                            ])))
+                                        {
+                                            view.previous_frame = Some(previous);
+                                        }
+                                        view.last_render_ms = Some(elapsed_ms);
+                                        view.status = format!("WGPU adapter: {adapter}");
+                                        changed = true;
+                                    }
+                                }
+                                Err(error) => {
+                                    view.native_viewport.note_frame_returned();
+                                    if error.starts_with("Model/WGPU initialization failed") {
+                                        view.project_alert = Some(error.clone());
+                                    }
+                                    view.status = error;
+                                    changed = true;
+                                }
+                            }
+                        }
+                        // A scene-row flash fades out over SCENE_FLASH_DURATION;
+                        // keep re-rendering while it is active so the fade is
+                        // visible, then clear it once more so the row returns to
+                        // its normal styling.
+                        if let Some((_, at)) = view.scene_flash {
+                            if at.elapsed() >= SCENE_FLASH_DURATION {
+                                view.scene_flash = None;
+                            }
+                            changed = true;
+                        }
+                        // Expire transient controller messages after 3 s.
+                        if let Some((_, at)) = &view.pose_msg {
+                            if at.elapsed().as_secs_f32() >= 3.0 {
+                                view.pose_msg = None;
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
             }
         })
         .detach();
@@ -668,8 +780,10 @@ impl StudioPrototype {
         // on the 骨骼 tab; any other value opens the 对象 tab.
         let preview = std::env::var_os("STUDIO_UI_PREVIEW");
         let preview_text = preview.as_deref().and_then(|value| value.to_str());
-        let annotation_preview = preview_text.is_some_and(|value| value.eq_ignore_ascii_case("annotation"));
+        let annotation_preview =
+            preview_text.is_some_and(|value| value.eq_ignore_ascii_case("annotation"));
         let initial_inspector_tab = match preview_text {
+            Some("region") => InspectorTab::Region,
             Some(value) if value.eq_ignore_ascii_case("bone") => InspectorTab::Bone,
             _ => InspectorTab::Object,
         };
@@ -677,20 +791,24 @@ impl StudioPrototype {
         // Closing the host must not interrupt a write or lose a pending edit.
         let owner = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
-            owner.update(cx, |studio, cx| {
-                if !studio.annotation_session_open() { return true; }
-                let close = studio.request_annotation_close();
+            owner
+                .update(cx, |studio, cx| {
+                    if !studio.annotation_session_open() {
+                        return true;
+                    }
+                    let close = studio.request_annotation_close();
 
-                cx.notify();
-                close
-            }).unwrap_or(true)
+                    cx.notify();
+                    close
+                })
+                .unwrap_or(true)
         });
         let mut view = Self {
             camera,
             focus: cx.focus_handle(),
             focus_initialized: false,
             drag_origin: None,
-        gizmo_hover: None,
+            gizmo_hover: None,
             fixed_views: false,
             app_mode: AppMode::Edit,
             mode_menu_open: false,
@@ -718,6 +836,7 @@ impl StudioPrototype {
             pose_cursor: None,
             pose_hand_side: true,
             pose_preview_pending: None,
+            weight_preview_pending: false,
             selected_bone,
             selected_part,
             shared_rig,
@@ -727,6 +846,10 @@ impl StudioPrototype {
             pending_pick: None,
             vertex_query: None,
             scene_scroll: ScrollHandle::new(),
+            regions: RegionView::default(),
+            initial: Some(initial),
+            partition: None,
+            region_scroll: ScrollHandle::new(),
             bone_scroll: ScrollHandle::new(),
             scene_flash: None,
             annotation_flash: None,
@@ -744,17 +867,20 @@ impl StudioPrototype {
             morph_edit: None,
             part_menu_open: None,
             part_pending: HashMap::new(),
-            part_groups_open: [PartKind::Body]
-            .into_iter()
-            .collect(),
+            part_groups_open: [PartKind::Body].into_iter().collect(),
 
             sculpt_camera: None,
-            bake_confirm: false, bake_note: String::new(), bake_rx: None,
+            bake_confirm: false,
+            bake_note: String::new(),
+            bake_rx: None,
             morph_reset: None,
             morph_search,
             bone_query: String::new(),
             bone_search,
-            bone_collapsed: ["hand_l", "hand_r", "head"].into_iter().map(str::to_string).collect(),
+            bone_collapsed: ["hand_l", "hand_r", "head"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
             // 标注预览不展开对象树，避免形态键滑杆干扰面板截图。
             ui_preview: preview.is_some() && !annotation_preview,
             annotation_overlay,
@@ -762,6 +888,8 @@ impl StudioPrototype {
             annotation_suspended: false,
             body_detected: false,
             history: Default::default(),
+            weight_brush: weight_brush::WeightBrushState::with_channel(weight_brush_channel),
+            weight_sliders: Vec::new(),
             annotation_expanded: false,
             correction: Default::default(),
             annotation_drag: None,
@@ -773,6 +901,7 @@ impl StudioPrototype {
             model_name,
             model_open_rx: None,
             model_note: String::new(),
+            project_alert: None,
             auto_detect_rx: None,
             auto_detect_progress: None,
             auto_detect_checked: false,
@@ -790,6 +919,9 @@ impl StudioPrototype {
             model_picker_error: String::new(),
             native_viewport,
         };
+        if let Some(path) = view.model_path.clone() {
+            view.prepare_partition(path, false, cx);
+        }
         // Dev-only: STUDIO_UI_PREVIEW=pose / pose-bones / pose-face /
         // pose-hand / pose-hand-r opens the app directly in pose mode for
         // screenshots and manual checks.
@@ -812,6 +944,10 @@ impl StudioPrototype {
             } else if lower == "model" {
                 // Dev-only preview of the GLB picker.
                 view.open_model_picker(window, cx);
+            } else if lower == "weight" {
+                // Dev-only preview of the weight brush drawer; opens once the
+                // model is published (pairs with `--input`).
+                view.weight_preview_pending = true;
             }
         }
         view
@@ -829,18 +965,16 @@ impl StudioPrototype {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default();
-        if names.is_empty() { self.morph_sliders.clear(); return; }
+        if names.is_empty() {
+            self.morph_sliders.clear();
+            return;
+        }
         if names.len() == self.morph_sliders.len() {
             return;
         }
         self.morph_sliders.clear();
         for (index, _name) in names.iter().enumerate() {
-            let slider = cx.new(|_| {
-                SliderState::new()
-                    .min(0.0)
-                    .max(1.0)
-                    .step(0.01)
-            });
+            let slider = cx.new(|_| SliderState::new().min(0.0).max(1.0).step(0.01));
             let weights = self.morph_weights.clone();
             cx.subscribe(&slider, move |_this, _entity, event: &SliderEvent, cx| {
                 if let SliderEvent::Change(SliderValue::Single(value)) = event {
@@ -888,13 +1022,24 @@ impl StudioPrototype {
     /// component's row up in the same list, so expansion, filtering and the
     /// inline editor can never shift the two out of step.
     pub(crate) fn tree_slots(&self) -> Vec<TreeSlot> {
-        let hidden = self.hidden_parts.lock().map(|guard| guard.clone()).unwrap_or_default();
-        let names = self.morph_names.lock().map(|guard| guard.clone()).unwrap_or_default();
+        let hidden = self
+            .hidden_parts
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let names = self
+            .morph_names
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
         let components = self.scene_objects();
         let owner = self.shapes_owner();
         let query = self.morph_query.trim().to_lowercase();
         let mut slots = Vec::with_capacity(4 + components.len() + names.len());
-        slots.push(TreeSlot::Root { open: self.tree_root_open, count: components.len() });
+        slots.push(TreeSlot::Root {
+            open: self.tree_root_open,
+            count: components.len(),
+        });
         if !self.tree_root_open {
             return slots;
         }
@@ -911,7 +1056,10 @@ impl StudioPrototype {
             if !open || shapes == 0 {
                 continue;
             }
-            slots.push(TreeSlot::Shapes { open: self.shapes_open || self.ui_preview, count: shapes });
+            slots.push(TreeSlot::Shapes {
+                open: self.shapes_open || self.ui_preview,
+                count: shapes,
+            });
             if !self.shapes_open && !self.ui_preview {
                 continue;
             }
@@ -921,7 +1069,10 @@ impl StudioPrototype {
                 .filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(&query))
                 .map(|(index, _)| index)
                 .collect();
-            slots.push(TreeSlot::Search { matched: matched.len(), total: names.len() });
+            slots.push(TreeSlot::Search {
+                matched: matched.len(),
+                total: names.len(),
+            });
             if matched.is_empty() {
                 slots.push(TreeSlot::Empty);
             }
@@ -939,7 +1090,10 @@ impl StudioPrototype {
                     editing,
                 });
                 if editing {
-                    slots.push(TreeSlot::Editor { index, name: names[index].clone() });
+                    slots.push(TreeSlot::Editor {
+                        index,
+                        name: names[index].clone(),
+                    });
                 }
             }
         }
@@ -951,9 +1105,9 @@ impl StudioPrototype {
     /// panel never opens off the bottom of the tree's own scroll area.
     pub(crate) fn open_morph_editor(&mut self, index: usize) {
         self.morph_edit = Some(index);
-        let row = self.tree_slots().iter().position(|slot| {
-            matches!(slot, TreeSlot::Editor { index: edited, .. } if *edited == index)
-        });
+        let row = self.tree_slots().iter().position(
+            |slot| matches!(slot, TreeSlot::Editor { index: edited, .. } if *edited == index),
+        );
         if let Some(row) = row {
             self.scene_scroll.scroll_to_item(row);
         }
@@ -962,8 +1116,14 @@ impl StudioPrototype {
     /// Apply a `归零` requested from the editor panel. Kept out of the click
     /// handler because `SliderState::set_value` needs a window: the render pass
     /// has one, and re-rendering is exactly when the thumb must move too.
-    pub(crate) fn apply_pending_morph_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.morph_reset.take() else { return };
+    pub(crate) fn apply_pending_morph_reset(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.morph_reset.take() else {
+            return;
+        };
         if let Ok(mut guard) = self.morph_weights.lock() {
             if let Some(slot) = guard.get_mut(index) {
                 *slot = 0.0;
@@ -980,6 +1140,9 @@ impl StudioPrototype {
     }
 
     pub(crate) fn set_selected(&mut self, index: Option<usize>) {
+        if self.weight_brush.open && self.selected() != index {
+            self.end_weight_drag();
+        }
         if let Ok(mut guard) = self.selected_bone.lock() {
             *guard = index;
         }
@@ -997,18 +1160,29 @@ impl StudioPrototype {
         if !self.bone_query.trim().is_empty() {
             return;
         }
-        let Some(rig) = self.shared_rig.get() else { return };
+        let Some(rig) = self.shared_rig.get() else {
+            return;
+        };
         let bones = &rig.skeleton.bones;
-        let index_of: std::collections::HashMap<&str, usize> =
-            bones.iter().enumerate().map(|(i, bone)| (bone.name.as_str(), i)).collect();
+        let index_of: std::collections::HashMap<&str, usize> = bones
+            .iter()
+            .enumerate()
+            .map(|(i, bone)| (bone.name.as_str(), i))
+            .collect();
         let mut cursor = bones.get(index).and_then(|bone| bone.parent.as_deref());
         while let Some(parent) = cursor {
             self.bone_collapsed.remove(parent);
-            cursor = index_of.get(parent).and_then(|&i| bones[i].parent.as_deref());
+            cursor = index_of
+                .get(parent)
+                .and_then(|&i| bones[i].parent.as_deref());
         }
-        let row = bone_tree_order(bones.len(), |i| bones[i].parent.clone(), |i| bones[i].name.clone())
-            .iter()
-            .position(|&i| i == index);
+        let row = bone_tree_order(
+            bones.len(),
+            |i| bones[i].parent.clone(),
+            |i| bones[i].name.clone(),
+        )
+        .iter()
+        .position(|&i| i == index);
         if let Some(row) = row {
             self.bone_scroll.scroll_to_item(row);
         }
@@ -1025,11 +1199,21 @@ impl StudioPrototype {
     /// sibling of `toe_l`. Rows are therefore emitted by walking the parent
     /// links (`bone_tree_order`), children keeping their relative array order.
     pub(crate) fn bone_rows(&self) -> Vec<BoneRow> {
-        let hidden = self.hidden_bones.lock().map(|guard| guard.clone()).unwrap_or_default();
-        let Some(rig) = self.shared_rig.get() else { return Vec::new() };
+        let hidden = self
+            .hidden_bones
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let Some(rig) = self.shared_rig.get() else {
+            return Vec::new();
+        };
         let bones = &rig.skeleton.bones;
         let mut rows = Vec::with_capacity(bones.len());
-        for index in bone_tree_order(bones.len(), |i| bones[i].parent.clone(), |i| bones[i].name.clone()) {
+        for index in bone_tree_order(
+            bones.len(),
+            |i| bones[i].parent.clone(),
+            |i| bones[i].name.clone(),
+        ) {
             let bone = &bones[index];
             rows.push(BoneRow {
                 index,
@@ -1038,7 +1222,9 @@ impl StudioPrototype {
                 deform: bone.deform,
                 hidden: hidden.contains(&bone.name),
                 parent: bone.parent.clone(),
-                has_children: bones.iter().any(|other| other.parent.as_deref() == Some(bone.name.as_str())),
+                has_children: bones
+                    .iter()
+                    .any(|other| other.parent.as_deref() == Some(bone.name.as_str())),
             });
         }
         rows
@@ -1056,9 +1242,10 @@ impl StudioPrototype {
             // The picked node may sit under a collapsed root; opening it keeps
             // "click in the viewport → see the row" true.
             self.tree_root_open = true;
-            let row = self.tree_slots().iter().position(|slot| {
-                matches!(slot, TreeSlot::Object { id, .. } if *id == part)
-            });
+            let row = self
+                .tree_slots()
+                .iter()
+                .position(|slot| matches!(slot, TreeSlot::Object { id, .. } if *id == part));
             if let Some(row) = row {
                 self.scene_scroll.scroll_to_item(row);
             }
@@ -1077,10 +1264,15 @@ impl StudioPrototype {
             self.set_selected_part(None);
             return;
         };
-        let Ok(mut request) = self.pick_request.lock() else { return };
+        let Ok(mut request) = self.pick_request.lock() else {
+            return;
+        };
         let sequence = request.ask((x as u32, y as u32));
         drop(request);
-        self.pending_pick = Some(PendingPick { sequence, inspect:false });
+        self.pending_pick = Some(PendingPick {
+            sequence,
+            inspect: false,
+        });
     }
 
     /// Apply a pick answer, if it belongs to the request still outstanding.
@@ -1089,7 +1281,10 @@ impl StudioPrototype {
     /// click always selects what was on screen when it landed. Answers to
     /// superseded requests are dropped rather than applied late.
     pub(crate) fn resolve_pick(&mut self, answer: crate::render::PickAnswer) {
-        let Some(pending) = self.pending_pick.take_if(|pending| pending.sequence == answer.sequence) else {
+        let Some(pending) = self
+            .pending_pick
+            .take_if(|pending| pending.sequence == answer.sequence)
+        else {
             return;
         };
         if pending.inspect {
@@ -1127,8 +1322,13 @@ impl StudioPrototype {
         let camera = *self.camera.lock().ok()?;
         let pose = self.pose.lock().ok()?.clone();
         let joints = compute_joint_matrices(&rig.bind, &pose);
-        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
-        let view_projection = compute_view_projection_aspect(camera, rig.center, rig.radius, aspect);
+        let aspect = self
+            .viewport_aspect
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or(1.0);
+        let view_projection =
+            compute_view_projection_aspect(camera, rig.center, rig.radius, aspect);
         let mut best: Option<(usize, f32)> = None;
         for (index, bone) in rig.skeleton.bones.iter().enumerate() {
             let joint = joints.get(index).copied().unwrap_or(Mat4::IDENTITY);
@@ -1137,18 +1337,39 @@ impl StudioPrototype {
             // SHA (X,Y,Z) -> GLB scene (X,Y-up,Z-forward).
             let head_scene = Vec3::new(posed_head.x, posed_head.z, -posed_head.y);
             let tail_scene = Vec3::new(posed_tail.x, posed_tail.z, -posed_tail.y);
-            let Some((hx, hy, _)) = project_to_screen_size(head_scene, view_projection, WIDTH, HEIGHT) else { continue };
-            let Some((tx, ty, _)) = project_to_screen_size(tail_scene, view_projection, WIDTH, HEIGHT) else { continue };
+            let Some((hx, hy, _)) =
+                project_to_screen_size(head_scene, view_projection, WIDTH, HEIGHT)
+            else {
+                continue;
+            };
+            let Some((tx, ty, _)) =
+                project_to_screen_size(tail_scene, view_projection, WIDTH, HEIGHT)
+            else {
+                continue;
+            };
             let hx_panel = x0 + hx as f32 / WIDTH as f32 * panel_w;
             let hy_panel = y0 + hy as f32 / HEIGHT as f32 * panel_h;
             let tx_panel = x0 + tx as f32 / WIDTH as f32 * panel_w;
             let ty_panel = y0 + ty as f32 / HEIGHT as f32 * panel_h;
-            let distance = point_segment_distance_2d(click_x, click_y, hx_panel, hy_panel, tx_panel, ty_panel);
-            if distance < pick_radius && best.map(|(_, best_distance)| distance < best_distance).unwrap_or(true) {
+            let distance =
+                point_segment_distance_2d(click_x, click_y, hx_panel, hy_panel, tx_panel, ty_panel);
+            if distance < pick_radius
+                && best
+                    .map(|(_, best_distance)| distance < best_distance)
+                    .unwrap_or(true)
+            {
                 best = Some((index, distance));
             }
         }
         best.map(|(index, _)| index)
+    }
+
+    pub(crate) fn orbit_angles(yaw: f32, pitch: f32, dx: f32, dy: f32) -> (f32, f32) {
+        (yaw - dx * 0.012, (pitch + dy * 0.012).clamp(-1.2, 1.2))
+    }
+
+    pub(crate) fn view_zoom(zoom: f32, delta_y: f32) -> f32 {
+        (zoom * (1.0 + delta_y * 0.004)).clamp(0.45, Self::VIEW_MAX_ZOOM)
     }
 
     pub(crate) fn orbit(&mut self, dx: f32, dy: f32) {
@@ -1156,8 +1377,7 @@ impl StudioPrototype {
             // Screen-space drag: dragging left (dx < 0) must turn the model left,
             // so yaw moves opposite to the pointer delta.
             camera.orthographic = false;
-            camera.yaw -= dx * 0.012;
-            camera.pitch = (camera.pitch + dy * 0.012).clamp(-1.2, 1.2);
+            (camera.yaw, camera.pitch) = Self::orbit_angles(camera.yaw, camera.pitch, dx, dy);
         }
     }
 
@@ -1168,10 +1388,14 @@ impl StudioPrototype {
         if let Ok(mut camera) = self.camera.lock() {
             // Use the displayed panel width, not the framebuffer width, so the
             // drag-to-pan feel follows the stretched image on a wide window.
-            let (_, _, shown_w, shown_h) = self
-                .image_rect
-                .unwrap_or((0.0, 0.0, WIDTH as f32, HEIGHT as f32));
-            let bound = if self.sculpt_camera.is_some() { 2.0 } else { Self::VIEW_PAN_LIMIT };
+            let (_, _, shown_w, shown_h) =
+                self.image_rect
+                    .unwrap_or((0.0, 0.0, WIDTH as f32, HEIGHT as f32));
+            let bound = if self.sculpt_camera.is_some() {
+                2.0
+            } else {
+                Self::VIEW_PAN_LIMIT
+            };
             camera.pan_x = (camera.pan_x - dx / shown_w.max(1.0) * 0.8284271).clamp(-bound, bound);
             camera.pan_y = (camera.pan_y + dy / shown_h.max(1.0) * 0.8284271).clamp(-bound, bound);
         }
@@ -1186,9 +1410,11 @@ impl StudioPrototype {
             let previous = camera.zoom;
             let sculpt = self.sculpt_camera.is_some();
             let bound = if sculpt { 16.0 } else { Self::VIEW_PAN_LIMIT };
-            let max_zoom = if sculpt { 40.0 } else { Self::VIEW_MAX_ZOOM };
-            let sensitivity = if sculpt { 0.001 } else { 0.004 };
-            camera.zoom = (previous * (1.0 + delta_y * sensitivity)).clamp(0.45, max_zoom);
+            camera.zoom = if sculpt {
+                (previous * (1.0 + delta_y * 0.001)).clamp(0.45, 40.0)
+            } else {
+                Self::view_zoom(previous, delta_y)
+            };
             let Some((px, py)) = cursor else { return };
             // Camera distance is proportional to 1/zoom, so d/d' = zoom'/zoom.
             let ratio = camera.zoom / previous;
@@ -1201,9 +1427,15 @@ impl StudioPrototype {
             // Pan is measured in view-plane widths (camera.rs scales it by
             // 2·tan(fov/2)·distance), so the target moves toward the cursor by
             // its NDC offset times the distance the zoom took away.
-            let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
-            camera.pan_x = (camera.pan_x * ratio + ndc_x * aspect * (ratio - 1.0) * 0.5).clamp(-bound, bound);
-            camera.pan_y = (camera.pan_y * ratio + ndc_y * (ratio - 1.0) * 0.5).clamp(-bound, bound);
+            let aspect = self
+                .viewport_aspect
+                .lock()
+                .map(|guard| *guard)
+                .unwrap_or(1.0);
+            camera.pan_x =
+                (camera.pan_x * ratio + ndc_x * aspect * (ratio - 1.0) * 0.5).clamp(-bound, bound);
+            camera.pan_y =
+                (camera.pan_y * ratio + ndc_y * (ratio - 1.0) * 0.5).clamp(-bound, bound);
         }
     }
 
@@ -1217,7 +1449,8 @@ impl StudioPrototype {
         self.fixed_views = !self.fixed_views;
         if self.fixed_views {
             if let Ok(mut camera) = self.camera.lock() {
-                let yaw = (camera.yaw / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2;
+                let yaw = (camera.yaw / std::f32::consts::FRAC_PI_2).round()
+                    * std::f32::consts::FRAC_PI_2;
                 camera.set_axis_view(yaw, 0.0);
             }
             self.drag_origin = None;
@@ -1231,7 +1464,9 @@ impl StudioPrototype {
         if let Ok(mut guard) = self.shading_mode.lock() {
             *guard = mode;
         }
-        save_shading_mode(mode);
+        if let Err(error) = crate::project::set_shading_mode(mode.as_u32()) {
+            self.project_alert = Some(format!("光照预设保存失败。{error:#}"));
+        }
         self.light_menu_open = false;
     }
 
@@ -1263,7 +1498,12 @@ impl StudioPrototype {
         let window_size = window.bounds().size;
         let right_w = self.right_panel_width(cx);
         let area_w = (window_size.width - px(right_w)).max(px(1.)).as_f32();
-        let area_h = (window_size.height - px(TOP_BAR_HEIGHT) - px(VIEWPORT_TOOLBAR_HEIGHT) - px(STATUS_BAR_HEIGHT)).max(px(1.)).as_f32();
+        let area_h = (window_size.height
+            - px(TOP_BAR_HEIGHT)
+            - px(VIEWPORT_TOOLBAR_HEIGHT)
+            - px(STATUS_BAR_HEIGHT))
+        .max(px(1.))
+        .as_f32();
         let x0 = 0.0;
         let y0 = TOP_BAR_HEIGHT + VIEWPORT_TOOLBAR_HEIGHT;
         let rect = (x0, y0, area_w, area_h);
@@ -1316,8 +1556,11 @@ fn bone_tree_order(
     name_of: impl Fn(usize) -> String,
 ) -> Vec<usize> {
     let names: Vec<String> = (0..len).map(name_of).collect();
-    let index_of: std::collections::HashMap<&str, usize> =
-        names.iter().enumerate().map(|(index, name)| (name.as_str(), index)).collect();
+    let index_of: std::collections::HashMap<&str, usize> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (name.as_str(), index))
+        .collect();
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); len];
     let mut roots = Vec::new();
     for index in 0..len {
@@ -1349,8 +1592,11 @@ fn bone_tree_order(
 
 /// Depth of a bone in the frozen hierarchy: 0 for root, parent depth + 1 otherwise.
 fn bone_depth(bones: &[model_core::skeleton::SkeletonBone], index: usize) -> usize {
-    let index_of: std::collections::HashMap<&str, usize> =
-        bones.iter().enumerate().map(|(i, bone)| (bone.name.as_str(), i)).collect();
+    let index_of: std::collections::HashMap<&str, usize> = bones
+        .iter()
+        .enumerate()
+        .map(|(i, bone)| (bone.name.as_str(), i))
+        .collect();
     let mut depth = 0usize;
     let mut cursor = bones[index].parent.as_deref();
     // Frozen hierarchy is acyclic; the cap is a defensive guard.
@@ -1359,7 +1605,9 @@ fn bone_depth(bones: &[model_core::skeleton::SkeletonBone], index: usize) -> usi
             break;
         }
         depth += 1;
-        cursor = index_of.get(parent).and_then(|&i| bones[i].parent.as_deref());
+        cursor = index_of
+            .get(parent)
+            .and_then(|&i| bones[i].parent.as_deref());
     }
     depth
 }
@@ -1372,23 +1620,61 @@ mod bone_tree_tests {
     #[test]
     fn finger_rows_follow_their_hand_not_the_feet() {
         let names = [
-            "hand_l", "hand_r", "foot_l", "toe_l", "foot_r", "toe_r", "thumb_01_l", "thumb_02_l",
-            "index_01_l", "thumb_01_r",
+            "hand_l",
+            "hand_r",
+            "foot_l",
+            "toe_l",
+            "foot_r",
+            "toe_r",
+            "thumb_01_l",
+            "thumb_02_l",
+            "index_01_l",
+            "thumb_01_r",
         ];
         let parents = [
-            None, None, None, Some("foot_l"), None, Some("foot_r"), Some("hand_l"),
-            Some("thumb_01_l"), Some("hand_l"), Some("hand_r"),
+            None,
+            None,
+            None,
+            Some("foot_l"),
+            None,
+            Some("foot_r"),
+            Some("hand_l"),
+            Some("thumb_01_l"),
+            Some("hand_l"),
+            Some("hand_r"),
         ];
-        let order = bone_tree_order(names.len(), |i| parents[i].map(str::to_string), |i| names[i].to_string());
+        let order = bone_tree_order(
+            names.len(),
+            |i| parents[i].map(str::to_string),
+            |i| names[i].to_string(),
+        );
         let ordered: Vec<&str> = order.iter().map(|&i| names[i]).collect();
-        assert_eq!(ordered, ["hand_l", "thumb_01_l", "thumb_02_l", "index_01_l", "hand_r", "thumb_01_r", "foot_l", "toe_l", "foot_r", "toe_r"]);
+        assert_eq!(
+            ordered,
+            [
+                "hand_l",
+                "thumb_01_l",
+                "thumb_02_l",
+                "index_01_l",
+                "hand_r",
+                "thumb_01_r",
+                "foot_l",
+                "toe_l",
+                "foot_r",
+                "toe_r"
+            ]
+        );
     }
 
     #[test]
     fn cyclic_input_still_visits_every_bone_once() {
         let names = ["a", "b", "c"];
         let parents = [Some("b"), Some("a"), None];
-        let order = bone_tree_order(names.len(), |i| parents[i].map(str::to_string), |i| names[i].to_string());
+        let order = bone_tree_order(
+            names.len(),
+            |i| parents[i].map(str::to_string),
+            |i| names[i].to_string(),
+        );
         let mut sorted = order.clone();
         sorted.sort_unstable();
         assert_eq!(sorted, (0..3).collect::<Vec<_>>());

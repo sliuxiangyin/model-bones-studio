@@ -86,17 +86,22 @@ impl StudioPrototype {
     }
 
     pub(crate) fn annotation_busy(&self) -> bool {
-        self.annotation_job_rx.is_some() || self.model_open_rx.is_some()
+        self.annotation_job_rx.is_some()
+            || self.model_open_rx.is_some()
             || self.auto_detect_rx.is_some()
     }
 
     /// Called once per render before the panels: publishes edit/pose marker
     /// visibility, initializes the saved baseline and cancels a stale drag.
     pub(crate) fn sync_annotation_state(&mut self) {
-        let visible = self.annotation_adjust_active && self.app_mode == AppMode::Annotate && self.sculpt_camera.is_none();
+        let visible = self.annotation_adjust_active
+            && self.app_mode == AppMode::Annotate
+            && self.sculpt_camera.is_none();
         let mut cancel_drag = false;
         {
-            let Ok(mut state) = self.annotation_overlay.lock() else { return };
+            let Ok(mut state) = self.annotation_overlay.lock() else {
+                return;
+            };
             if state.loaded && self.annotation_saved.is_none() {
                 self.annotation_saved = Some(state.points.clone());
             }
@@ -123,7 +128,9 @@ impl StudioPrototype {
     }
 
     pub(crate) fn cancel_annotation_drag(&mut self) {
-        let Some(drag) = self.annotation_drag.take() else { return };
+        let Some(drag) = self.annotation_drag.take() else {
+            return;
+        };
         if let Ok(mut state) = self.annotation_overlay.lock() {
             if let Some(point) = state.find_mut(&drag.key) {
                 point.position = drag.start_position;
@@ -135,33 +142,17 @@ impl StudioPrototype {
         self.recheck_marker(&drag.key);
     }
 
-    /// Count changed markers per set relative to the saved baseline.
-    pub(crate) fn annotation_changed_counts(&self) -> (usize, usize) {
-        let Some(saved) = &self.annotation_saved else { return (0, 0) };
-        let Ok(state) = self.annotation_overlay.lock() else { return (0, 0) };
-        let (mut body, mut face) = (0, 0);
-        for point in &state.points {
-            if !saved.iter().any(|base| base == point) {
-                match point.set {
-                    AnnotationSet::Body => body += 1,
-                    AnnotationSet::Face => face += 1,
-                }
-            }
-        }
-        (body, face)
-    }
-
     pub(crate) fn annotation_dirty(&self) -> bool {
-        let (body, face) = self.annotation_changed_counts();
-        body > 0 || face > 0 || !self.part_pending.is_empty() || self.hand_notes.dirty
+        !self.part_pending.is_empty() || self.hand_notes.dirty || self.annotation_overlay.lock()
+            .is_ok_and(|state| self.changed_groups(&state.points).contains(&true))
     }
 
     pub(crate) fn begin_adjustment(&mut self) {
         self.load_annotation_metadata();
         self.annotation_adjust_active = true;
         self.annotation_note.clear();
-        let baseline=self.annotation_state();
-        self.annotation_saved=baseline.loaded.then_some(baseline.points);
+        let baseline = self.annotation_state();
+        self.annotation_saved = baseline.loaded.then_some(baseline.points);
         self.drag_origin = None;
         self.pending_pick = None;
         if let Ok(mut state) = self.annotation_overlay.lock() {
@@ -185,14 +176,18 @@ impl StudioPrototype {
     // Only replacing the model or closing the host ends a session implicitly.
     // Return to the normal editor rather than opening a second confirmation view.
     pub(crate) fn request_annotation_close(&mut self) -> bool {
-        if self.annotation_busy() { return false; }
+        if self.annotation_busy() {
+            return false;
+        }
         self.cancel_annotation_drag();
         let hand = self.hand_editor_active() && !self.hand_editor.marks.is_empty();
         if hand || self.annotation_dirty() {
             self.enter_app_mode(AppMode::Annotate);
             self.annotation_expanded = true;
             self.status = "标注尚未保存，请在面板底部选择保存或取消".into();
-            if hand { self.hand_editor.note = "请先接受、暂存或退出特写".into(); }
+            if hand {
+                self.hand_editor.note = "请先接受、暂存或退出特写".into();
+            }
             return false;
         }
         self.finish_adjustment();
@@ -227,7 +222,9 @@ impl StudioPrototype {
         }
         let key = key.to_ascii_lowercase();
         if key == "escape" || key == "esc" || key == "\u{1b}" {
-            if self.close_hand_editor() { return true; }
+            if self.close_hand_editor() {
+                return true;
+            }
             if self.annotation_drag.is_some() {
                 self.cancel_annotation_drag();
                 self.annotation_note = "已取消当前拖动".into();
@@ -247,11 +244,21 @@ impl StudioPrototype {
     fn annotation_view_projection(&self) -> Option<Mat4> {
         let rig = self.shared_rig.get()?;
         let camera = *self.camera.lock().ok()?;
-        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
-        Some(compute_view_projection_aspect(camera, rig.center, rig.radius, aspect))
+        let aspect = self
+            .viewport_aspect
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or(1.0);
+        Some(compute_view_projection_aspect(
+            camera, rig.center, rig.radius, aspect,
+        ))
     }
 
-    fn annotation_pick(&self, position: Point<Pixels>, state: &AnnotationOverlayState) -> Option<String> {
+    fn annotation_pick(
+        &self,
+        position: Point<Pixels>,
+        state: &AnnotationOverlayState,
+    ) -> Option<String> {
         let (x0, y0, panel_w, panel_h) = self.image_rect?;
         let _ = self.image_pixel(position)?;
         let view_projection = self.annotation_view_projection()?;
@@ -263,19 +270,32 @@ impl StudioPrototype {
                 continue;
             }
             let scene = Vec3::new(point.position.x, point.position.z, -point.position.y);
-            let Some((sx, sy, _)) = project_to_screen_size(scene, view_projection, WIDTH, HEIGHT) else {
+            let Some((sx, sy, _)) = project_to_screen_size(scene, view_projection, WIDTH, HEIGHT)
+            else {
                 continue;
             };
             let px = x0 + sx as f32 / WIDTH as f32 * panel_w;
             let py = y0 + sy as f32 / HEIGHT as f32 * panel_h;
             let distance = ((px - click_x).powi(2) + (py - click_y).powi(2)).sqrt();
-            let limit = if point.set == AnnotationSet::Face { 15.0 } else { 18.0 };
+            let limit = if point.set == AnnotationSet::Face {
+                15.0
+            } else {
+                18.0
+            };
             if distance > limit {
                 continue;
             }
             // Slight face bias: face dots are small and often sit inside a body ring.
-            let score = distance - if point.set == AnnotationSet::Face { 3.0 } else { 0.0 };
-            if best.as_ref().is_none_or(|(best_score, _)| score < *best_score) {
+            let score = distance
+                - if point.set == AnnotationSet::Face {
+                    3.0
+                } else {
+                    0.0
+                };
+            if best
+                .as_ref()
+                .is_none_or(|(best_score, _)| score < *best_score)
+            {
                 best = Some((score, point.key.clone()));
             }
         }
@@ -284,7 +304,11 @@ impl StudioPrototype {
 
     /// Pointer-down in the viewport while annotation adjustment is active.
     /// Returns true when a marker grabbed the press (caller must not orbit).
-    pub(crate) fn annotation_pointer_down(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn annotation_pointer_down(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.annotation_adjust_active
             || self.app_mode != AppMode::Annotate
             || self.sculpt_camera.is_some()
@@ -306,9 +330,13 @@ impl StudioPrototype {
             }
             return false;
         };
-        let Some(point) = state.find(&key).cloned() else { return false };
+        let Some(point) = state.find(&key).cloned() else {
+            return false;
+        };
         self.record_annotations();
-        let Ok(camera) = self.camera.lock().map(|camera| *camera) else { return true };
+        let Ok(camera) = self.camera.lock().map(|camera| *camera) else {
+            return true;
+        };
         let axis = Vec3::new(
             camera.yaw.sin() * camera.pitch.cos(),
             camera.pitch.sin(),
@@ -333,7 +361,10 @@ impl StudioPrototype {
             start_confirmed: point.confirmed,
             manual_depth: point.set == AnnotationSet::Face && point.name == "jaw_pivot",
         });
-        self.annotation_note = if !self.correction.assist || (point.set == AnnotationSet::Face && (!self.correction.face || point.name == "jaw_pivot")) {
+        self.annotation_note = if !self.correction.assist
+            || (point.set == AnnotationSet::Face
+                && (!self.correction.face || point.name == "jaw_pivot"))
+        {
             "自由拖动 · 滚轮调整深度，Esc 取消".into()
         } else if point.set == AnnotationSet::Body {
             "拖动微调位置，滚轮沿视线调深度；Esc 取消当前拖动".into()
@@ -346,7 +377,11 @@ impl StudioPrototype {
 
     /// Pointer move: drag the grabbed marker, otherwise refresh hover.
     /// Returns true while a drag is active so the caller skips camera orbit.
-    pub(crate) fn annotation_pointer_move(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn annotation_pointer_move(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.annotation_adjust_active || self.app_mode != AppMode::Annotate {
             return false;
         }
@@ -354,8 +389,12 @@ impl StudioPrototype {
             return true;
         }
         if self.annotation_drag.is_some() {
-            let Some((px, py)) = self.image_pixel(position) else { return true };
-            let Some(view_projection) = self.annotation_view_projection() else { return true };
+            let Some((px, py)) = self.image_pixel(position) else {
+                return true;
+            };
+            let Some(view_projection) = self.annotation_view_projection() else {
+                return true;
+            };
             let ndc_x = px / WIDTH as f32 * 2.0 - 1.0;
             let ndc_y = 1.0 - py / HEIGHT as f32 * 2.0;
             let inverse = view_projection.inverse();
@@ -364,7 +403,9 @@ impl StudioPrototype {
             let direction = (far - near).normalize_or_zero();
             let snap = self.shared_rig.get().and_then(|rig| rig.face_snap.clone());
             let overlay = self.annotation_overlay.clone();
-            let Some(drag) = self.annotation_drag.as_ref() else { return true };
+            let Some(drag) = self.annotation_drag.as_ref() else {
+                return true;
+            };
             let denom = direction.dot(drag.axis);
             let scene_position = if denom.abs() > 1e-5 {
                 near + direction * ((drag.plane_point - near).dot(drag.axis) / denom)
@@ -375,13 +416,18 @@ impl StudioPrototype {
             if self.correction.assist && !drag.manual_depth {
                 if drag.set == AnnotationSet::Face && self.correction.face {
                     if let Some(mesh) = snap.as_deref() {
-                        let Some(hit) = raycast_shell(mesh, near, direction) else { return true };
+                        let Some(hit) = raycast_shell(mesh, near, direction) else {
+                            return true;
+                        };
                         new_position = Vec3::new(hit.x, -hit.z, hit.y);
                     } else if let Some(q) = self.assisted_position(&drag.key, new_position) {
                         new_position = q;
-                    } else { return true; }
+                    } else {
+                        return true;
+                    }
                 } else if drag.set == AnnotationSet::Body
-                    && let Some(q) = self.assisted_position(&drag.key, new_position) {
+                    && let Some(q) = self.assisted_position(&drag.key, new_position)
+                {
                     new_position = q;
                 }
             }
@@ -390,7 +436,9 @@ impl StudioPrototype {
                 if let Some(point) = state.find_mut(&key) {
                     let edited = (new_position - point.auto_position).length_squared() > 1e-10;
                     if point.position != new_position || point.edited != edited {
-                        if point.position != new_position {point.confirmed = false;}
+                        if point.position != new_position {
+                            point.confirmed = false;
+                        }
                         point.position = new_position;
                         point.edited = edited;
                         state.touch();
@@ -414,7 +462,9 @@ impl StudioPrototype {
     }
 
     pub(crate) fn annotation_pointer_up(&mut self) -> bool {
-        let Some(drag)=self.annotation_drag.take() else {return false};
+        let Some(drag) = self.annotation_drag.take() else {
+            return false;
+        };
         self.recheck_marker(&drag.key);
         self.record_annotations();
         true
@@ -426,8 +476,14 @@ impl StudioPrototype {
         if !self.annotation_adjust_active || self.annotation_drag.is_none() {
             return false;
         }
-        let Some(drag) = self.annotation_drag.as_ref() else { return false };
-        if drag.set != AnnotationSet::Body && !drag.manual_depth && self.correction.assist && self.correction.face {
+        let Some(drag) = self.annotation_drag.as_ref() else {
+            return false;
+        };
+        if drag.set != AnnotationSet::Body
+            && !drag.manual_depth
+            && self.correction.assist
+            && self.correction.face
+        {
             return true;
         }
         let radius = self.shared_rig.get().map(|rig| rig.radius).unwrap_or(1.0);
@@ -435,8 +491,10 @@ impl StudioPrototype {
         let axis = drag.axis;
         let key = drag.key.clone();
         if let Some(drag) = self.annotation_drag.as_mut() {
-            if !drag.manual_depth && let Ok(state) = self.annotation_overlay.lock()
-                && let Some(p) = state.find(&key) {
+            if !drag.manual_depth
+                && let Ok(state) = self.annotation_overlay.lock()
+                && let Some(p) = state.find(&key)
+            {
                 drag.plane_point = Vec3::new(p.position.x, p.position.z, -p.position.y);
             }
             drag.manual_depth = true;
@@ -446,7 +504,9 @@ impl StudioPrototype {
         if let Ok(mut state) = overlay.lock() {
             if let Some(point) = state.find_mut(&key) {
                 // Scene delta -> SHA delta: sha = (x, -z, y).
-                if step != 0. { point.confirmed=false; }
+                if step != 0. {
+                    point.confirmed = false;
+                }
                 point.position += Vec3::new(axis.x * step, -axis.z * step, axis.y * step);
                 let edited = (point.position - point.auto_position).length_squared() > 1e-10;
                 point.edited = edited;
@@ -465,9 +525,15 @@ impl StudioPrototype {
             return;
         }
         let state = self.annotation_state();
-        let (body_changed, face_changed) = self.annotation_changed_counts();
+        let [body, face_changed, left, right] = self.changed_groups(&state.points);
+        let body_changed = body || left || right;
         let parts = self.part_save_plan();
-        if body_changed == 0 && face_changed == 0 && parts.is_none() && !self.hand_notes.dirty {
+        if parts.is_none() && !self.part_pending.is_empty() {
+            self.annotation_note = "绑定尚未就绪，请稍后再保存".into();
+            cx.notify();
+            return;
+        }
+        if !body_changed && !face_changed && parts.is_none() && !self.hand_notes.dirty {
             self.annotation_note = "没有需要保存的更改".into();
             cx.notify();
             return;
@@ -484,7 +550,7 @@ impl StudioPrototype {
         let draft = crate::regen::Draft {
             body_detected: self.body_detected,
             face: self.face_draft.clone(),
-            notes:self.hand_notes.clone(),
+            notes: self.hand_notes.clone(),
             parts,
             baseline: self.annotation_saved.clone().unwrap_or_default(),
         };
@@ -501,8 +567,8 @@ impl StudioPrototype {
                 &model,
                 &points,
                 &body_signature,
-                body_changed > 0,
-                face_changed > 0,
+                body_changed,
+                face_changed,
                 draft,
                 live,
                 &command_tx,
@@ -517,8 +583,12 @@ impl StudioPrototype {
                         state.points = points;
                         state.touch();
                         "草稿已保留"
-                    } else { "标注状态锁异常，无法还原内存草稿" };
-                    AnnotationJobEvent::Done(Err(format!("保存/重算失败：{error:#}，{draft_status}")))
+                    } else {
+                        "标注状态锁异常，无法还原内存草稿"
+                    };
+                    AnnotationJobEvent::Done(Err(format!(
+                        "保存/重算失败：{error:#}，{draft_status}"
+                    )))
                 }
             };
             let _ = tx.send(event);
@@ -527,7 +597,9 @@ impl StudioPrototype {
     }
 
     pub(crate) fn poll_annotation_job(&mut self) -> bool {
-        let Some(rx) = self.annotation_job_rx.take() else { return false };
+        let Some(rx) = self.annotation_job_rx.take() else {
+            return false;
+        };
         let mut done: Option<Result<String, String>> = None;
         let mut changed = false;
         loop {
@@ -542,7 +614,9 @@ impl StudioPrototype {
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    done = Some(Err("重算线程异常终止，保存和回滚状态未确认，请核对文件".into()));
+                    done = Some(Err(
+                        "重算线程异常终止，保存和回滚状态未确认，请核对文件".into()
+                    ));
                     break;
                 }
             }
@@ -553,12 +627,25 @@ impl StudioPrototype {
                 match result {
                     Ok(message) => {
                         self.complete_annotations(Completion::Saved);
-                        let results=self.annotation_statuses();
-                        let message=format!("{message} · 左手 {} · 右手 {}",results[2],results[3]);
+                        let mut results = self.annotation_statuses();
+                        let state = self.annotation_state();
+                        for side in 0..2 {
+                            if self.hand_complete(&state.points, side) {
+                                let count = state.weighted_fingers[side];
+                                results[side + 2] = if state.finger_issues[side].is_empty() {
+                                    format!("有效指骨 {count}/15")
+                                } else {
+                                    format!("绑定异常 {count}/15，请查看指骨绑定检查")
+                                };
+                            }
+                        }
+                        let message =
+                            format!("{message} · 左手 {} · 右手 {}", results[2], results[3]);
                         self.status = message.clone();
                         self.annotation_note = message;
                     }
                     Err(message) => {
+                        self.project_alert = Some(message.clone());
                         self.refresh_diagnostics();
                         self.status = message.clone();
                         self.annotation_note = message;

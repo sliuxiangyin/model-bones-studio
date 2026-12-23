@@ -6,14 +6,9 @@ use gpui_kit::*;
 use crate::{app::StudioPrototype, ui::palette};
 
 pub(crate) fn object_eye(scope: &'static str, name: &str, hidden: bool, cx: &Context<StudioPrototype>) -> AnyElement {
-    use gpui_kit::{assets::IconName, component::{Icon, Sizable}};
     let toggle = name.to_owned();
     let solo = toggle.clone();
-    div().id(SharedString::from(format!("{scope}-eye:{name}")))
-        .size(px(18.)).flex_shrink_0().flex().items_center().justify_center()
-        .rounded(px(4.)).cursor_pointer().hover(|style| style.bg(palette::hover()))
-        .child(Icon::new(if hidden { IconName::EyeClosed } else { IconName::Eye })
-            .with_size(px(13.)).text_color(if hidden { palette::muted() } else { palette::fg() }))
+    eye_button(scope, name, hidden)
         .on_mouse_down(MouseButton::Right, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
             this.object_eye(&solo, true);
@@ -24,6 +19,15 @@ pub(crate) fn object_eye(scope: &'static str, name: &str, hidden: bool, cx: &Con
             this.object_eye(&toggle, false);
             cx.notify();
         })).into_any_element()
+}
+
+pub(crate) fn eye_button(scope: &str, name: &str, hidden: bool) -> Stateful<Div> {
+    use gpui_kit::{assets::IconName, component::{Icon, Sizable}};
+    div().id(SharedString::from(format!("{scope}-eye:{name}")))
+        .size(px(18.)).flex_shrink_0().flex().items_center().justify_center()
+        .rounded(px(4.)).cursor_pointer().hover(|style| style.bg(palette::hover()))
+        .child(Icon::new(if hidden { IconName::EyeClosed } else { IconName::Eye })
+            .with_size(px(13.)).text_color(if hidden { palette::muted() } else { palette::fg() }))
 }
 
 /// Lines from a shared summary mutex, rendered as inspector rows.

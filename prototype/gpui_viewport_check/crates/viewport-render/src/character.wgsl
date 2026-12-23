@@ -46,6 +46,8 @@ struct MorphWeights {
 struct WeightHeat {
     selected: u32,
     mode: u32,
+    hidden: u32,
+    flash: u32,
     body: array<u32>,
 };
 @group(3) @binding(3) var<storage, read> weight_heat: WeightHeat;
@@ -122,6 +124,10 @@ struct VertexOutput {
     @location(8) @interpolate(flat) dominant: vec3<u32>,
     @location(9) @interpolate(flat) body: u32,
     @location(10) @interpolate(flat) stretch_sq: f32,
+    @location(11) region: vec2<f32>,
+    @location(12) trunk: vec3<f32>,
+    @location(13) arms: vec3<f32>,
+    @location(14) legs: vec3<f32>,
 };
 
 // Two render targets: visible colour and a component-id mask (R32Uint).
@@ -194,7 +200,17 @@ fn project_vertex(input: VertexInput, posed: PosedVertex, vertex: u32) -> Vertex
     }
     output.tex_layer = input.tex_layer;
     output.part_id = input.part_id;
-    output.body = (weight_heat.body[vertex / 32u] >> (vertex % 32u)) & 1u;
+    let label = weight_heat.body[vertex];
+    output.body = label & 1u;
+    let region_bit = label >> 1u;
+    // BodyRegion::ROWS: head/torso/pelvis, L/R arms, L/R legs. Interpolate
+    // membership, not RGB, so triangle boundaries have no invented colors.
+    let parts = vec3(region_bit);
+    output.trunk = select(vec3(0.0), vec3(1.0), (parts & vec3(1u,2u,4u)) != vec3(0u));
+    output.arms = select(vec3(0.0), vec3(1.0), (parts & vec3(72u,144u,288u)) != vec3(0u));
+    output.legs = select(vec3(0.0), vec3(1.0), (parts & vec3(4608u,9216u,18432u)) != vec3(0u));
+    output.region = select(vec2(0.0), vec2(1.0),
+        (vec2(region_bit) & vec2(weight_heat.hidden, weight_heat.flash)) != vec2(0u));
     var heat = 0.0;
     if (output.body != 0u && weight_heat.mode <= 1u) {
         let w = input.joint_weights;
@@ -387,7 +403,28 @@ fn shade(input: VertexOutput) -> vec4<f32> {
         let heat = mix(vec3<f32>(0.35, 0.85, 1.0), vec3<f32>(0.05, 0.20, 0.90), t);
         output_color = mix(output_color, heat, 0.25 + 0.65 * t);
     }
-    // Editable surface overlay in display space.
+    // Interpolate across boundary triangles. Match the separate MSAA pick pass.
+    if (input.region.x >= 0.5) { discard; }
+    // Temporary viewport data overlay, independent of the UI palette.
+    if ((weight_heat.hidden & 0x80000000u) != 0u && input.body != 0u) {
+        // Viewport data palette (sRGB), independent of material and light preset.
+        let palette = array<vec3<f32>, 9>(
+            vec3(1.0,0.74,0.32), vec3(0.18,0.61,0.88), vec3(0.66,0.42,0.88),
+            vec3(0.94,0.38,0.36), vec3(0.16,0.78,0.65), vec3(0.99,0.55,0.16),
+            vec3(0.61,0.82,0.28), vec3(0.29,0.40,0.88), vec3(0.97,0.43,0.67));
+        let coverage = array<vec3<f32>, 3>(input.trunk, input.arms, input.legs);
+        var best = 0.0;
+        for (var i = 0u; i < 9u; i++) {
+            let amount = coverage[i / 3u][i % 3u];
+            if (amount > best) {
+                best = amount;
+                output_color = palette[i];
+            }
+        }
+    }
+    if (input.region.y >= 0.5) {
+        output_color = mix(output_color, vec3(0.04, 0.74, 1.0), 0.65);
+    }
 
     return vec4<f32>(output_color, input.color.a);
 }
@@ -411,5 +448,6 @@ fn fs_msaa_color(input: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_msaa_part(input: VertexOutput) -> @location(0) u32 {
+    if (input.region.x >= 0.5) { discard; }
     return input.part_id;
 }

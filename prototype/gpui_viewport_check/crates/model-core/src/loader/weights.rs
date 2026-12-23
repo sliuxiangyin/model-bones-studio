@@ -59,11 +59,18 @@ pub(super) fn apply_jaw_region_gate(
     skeleton: &DraftSkeleton,
     sheet: Option<&MouthSheet>,
 ) {
-    let Some(jaw_index) = weights.palette.iter().position(|name| name == BoneName::Jaw.as_str())
+    let Some(jaw_index) = weights
+        .palette
+        .iter()
+        .position(|name| name == BoneName::Jaw.as_str())
     else {
         return;
     };
-    let Some(jaw_bone) = skeleton.bone(BoneName::Jaw.as_str()) else { return };
+    let Some(jaw_bone) = skeleton.bone(BoneName::Jaw.as_str()) else {
+        return;
+    };
+    #[cfg(test)]
+    super::jaw_tests::trace_jaw("before gate", weights);
     let condyle = jaw_bone.head;
     let chin = jaw_bone.tail;
     // 过渡带宽度按角色身高定标：跟着角色一起缩放，不写死绝对长度。
@@ -80,7 +87,9 @@ pub(super) fn apply_jaw_region_gate(
         .unwrap_or(0);
     let mut gated = 0_usize;
     for vertex_index in 0..weights.per_vertex.len() {
-        let Some(point) = body_mesh.positions.get(vertex_index).copied() else { continue };
+        let Some(point) = body_mesh.positions.get(vertex_index).copied() else {
+            continue;
+        };
         let slot = weights.per_vertex[vertex_index];
         let jaw_weight: f32 = slot
             .iter()
@@ -96,7 +105,10 @@ pub(super) fn apply_jaw_region_gate(
         let in_front = 1.0 - smoothstep(condyle.y - band, condyle.y + band, point.y);
         // 下界：下巴骨点之上才算下颌。
         let above_chin = smoothstep(chin.z - band, chin.z + band, point.z);
-        let mask = below_seam * in_front * above_chin;
+        let seam_height = mouth_line_z.map_or(1.0, |line| {
+            1.0 - smoothstep(line - band, line + band, point.z)
+        });
+        let mask = below_seam * in_front * above_chin * seam_height;
         if mask >= 1.0 - 1e-4 {
             continue;
         }
@@ -115,7 +127,15 @@ pub(super) fn apply_jaw_region_gate(
         write_influences(&mut weights.per_vertex[vertex_index], merged);
         gated += 1;
     }
-    weights.jaw_region = Some(JawRegion { condyle, chin, mouth_line_z, band, gated });
+    #[cfg(test)]
+    super::jaw_tests::trace_jaw("after gate", weights);
+    weights.jaw_region = Some(JawRegion {
+        condyle,
+        chin,
+        mouth_line_z,
+        band,
+        gated,
+    });
 }
 
 /// P2-1 面部权重规则：头壳按**口裂线**分成上颌与下颌。
@@ -146,7 +166,9 @@ pub(super) fn apply_face_weight_rules(
     head_floor: Option<f32>,
 ) {
     // 未确认的下牙部件不驱动这条规则：拿不准的类别不该决定哪些顶点跟下巴走。
-    let Some(lower) = confirmed_lower_teeth_geometry(part_geometry, classifications) else { return };
+    let Some(lower) = confirmed_lower_teeth_geometry(part_geometry, classifications) else {
+        return;
+    };
     let Some(head_index) = weights
         .palette
         .iter()
@@ -179,7 +201,9 @@ pub(super) fn apply_face_weight_rules(
     };
     let fallback_blend = (head_height * 0.20).max(0.02);
 
-    let Some((_, count, body_base)) = body_ranges.first() else { return };
+    let Some((_, count, body_base)) = body_ranges.first() else {
+        return;
+    };
     for vertex_index in *body_base..(*body_base + count) {
         if vertex_index >= body_mesh.positions.len() {
             break;
@@ -224,7 +248,10 @@ pub(super) fn apply_face_weight_rules(
 /// 合并同名影响、降序排列、保留前 4 个并归一化，写回权重槽。
 ///
 /// 基线检查要求：权重降序、最多 4 个影响、和为 1。
-fn write_influences(slot: &mut [crate::skinning::Influence; 4], merged: Vec<(u16, f32)>) {
+pub(super) fn write_influences(
+    slot: &mut [crate::skinning::Influence; 4],
+    merged: Vec<(u16, f32)>,
+) {
     let mut combined: Vec<(u16, f32)> = Vec::with_capacity(merged.len());
     for (bone, weight) in merged {
         if weight <= 0.0 {
@@ -247,9 +274,17 @@ fn write_influences(slot: &mut [crate::skinning::Influence; 4], merged: Vec<(u16
     for (index, influence) in slot.iter_mut().enumerate() {
         match combined.get(index) {
             Some((bone, weight)) => {
-                *influence = crate::skinning::Influence { bone: *bone, weight: *weight / sum };
+                *influence = crate::skinning::Influence {
+                    bone: *bone,
+                    weight: *weight / sum,
+                };
             }
-            None => *influence = crate::skinning::Influence { bone: 0, weight: 0.0 },
+            None => {
+                *influence = crate::skinning::Influence {
+                    bone: 0,
+                    weight: 0.0,
+                }
+            }
         }
     }
 }
@@ -307,7 +342,10 @@ pub(super) fn apply_brow_weight_rules(
     facial_specs: &[FacialBoneSpec],
     body_ranges: &[(u32, usize, usize)],
 ) {
-    let Some(head_index) = weights.palette.iter().position(|name| name == BoneName::Head.as_str())
+    let Some(head_index) = weights
+        .palette
+        .iter()
+        .position(|name| name == BoneName::Head.as_str())
     else {
         return;
     };
@@ -414,7 +452,6 @@ fn shell_height(body_mesh: &BodyMesh, body_ranges: &[(u32, usize, usize)]) -> f3
     }
     (max - min).max(0.0)
 }
-
 
 /// 单条手指链（3 节指骨）及其几何量。
 struct HandFingerChain {
@@ -748,6 +785,9 @@ pub(super) fn apply_hand_weight_rules(
     skeleton: &DraftSkeleton,
 ) -> (usize, usize) {
     let mut rebuilt_counts = (0_usize, 0_usize);
+    let adjacency = std::cell::LazyCell::new(|| {
+        crate::skinning::build_adjacency(body_mesh, body_mesh.positions.len())
+    });
     let height = skeleton.character_height.max(1e-3);
     // 同位置焊接网格按角色身高定标（H=7 时约 1e-4）。
     let weld_cell = (height * 1.5e-5).max(1e-6);
@@ -761,23 +801,21 @@ pub(super) fn apply_hand_weight_rules(
         let Some(hand_index) = weights.palette.iter().position(|name| name == hand_name) else {
             continue;
         };
-        if skeleton.bone(hand_name).is_none() {
-            continue;
-        }
         let mut chains = hand_chains(weights, skeleton, suffix);
         if chains.is_empty() {
             continue;
         }
-        let mut side_bones: std::collections::HashSet<u16> = std::collections::HashSet::new();
-        side_bones.insert(hand_index as u16);
-        for chain in &chains {
-            side_bones.extend(chain.bones.iter().copied());
-        }
-        let gated: Vec<usize> = (0..weights.per_vertex.len())
-            .filter(|&vertex| {
-                let slot = weights.per_vertex[vertex];
-                slot[0].weight > 1e-6 && side_bones.contains(&slot[0].bone)
-            })
+        let Some(region) = crate::skinning::HandRegion::new(body_mesh, skeleton, &adjacency, left)
+        else {
+            continue;
+        };
+        // Preserve the forearm blend at the wrist. A solver's leading slot
+        // does not decide whether the distal skin belongs to this hand.
+        let gated: Vec<usize> = region
+            .blend
+            .iter()
+            .enumerate()
+            .filter_map(|(v, &blend)| (blend == Some(1.0)).then_some(v))
             .collect();
         if gated.is_empty() {
             continue;
@@ -896,7 +934,11 @@ pub(super) fn head_shell_part(parts: &[MeshPart]) -> Option<&MeshPart> {
         .max_by(|a, b| a.min.y.total_cmp(&b.min.y))
 }
 
-pub(super) fn head_shell(parts: &[MeshPart], vertices: &[Vertex], indices: &[u32]) -> Option<WeldedShell> {
+pub(super) fn head_shell(
+    parts: &[MeshPart],
+    vertices: &[Vertex],
+    indices: &[u32],
+) -> Option<WeldedShell> {
     let shell_part = head_shell_part(parts)?;
     let start = shell_part.vertex_start;
     let end = start + shell_part.vertex_count;
@@ -910,11 +952,13 @@ pub(super) fn head_shell(parts: &[MeshPart], vertices: &[Vertex], indices: &[u32
     let triangles: Vec<[u32; 3]> = indices
         [shell_part.index_start..shell_part.index_start + shell_part.index_count]
         .chunks_exact(3)
-        .map(|chunk| [
-            chunk[0].saturating_sub(start as u32),
-            chunk[1].saturating_sub(start as u32),
-            chunk[2].saturating_sub(start as u32),
-        ])
+        .map(|chunk| {
+            [
+                chunk[0].saturating_sub(start as u32),
+                chunk[1].saturating_sub(start as u32),
+                chunk[2].saturating_sub(start as u32),
+            ]
+        })
         .collect();
     Some(weld(&positions, &triangles))
 }
@@ -938,13 +982,25 @@ pub(super) fn derive_face_bones(
             continue;
         }
         let geometry = &part_geometry[index];
-        let bounds = ShaBounds { min: geometry.min, max: geometry.max };
+        let bounds = ShaBounds {
+            min: geometry.min,
+            max: geometry.max,
+        };
         match entry.kind {
             kind if kind.is_eye() && geometry.shared_eyes() => {
                 for left in [true, false] {
-                    if kind.eye_side().is_some_and(|side| side != left) { continue; }
-                    let mut half = ShaBounds { min: geometry.min, max: geometry.max };
-                    if left { half.min.x = geometry.center().x; } else { half.max.x = geometry.center().x; }
+                    if kind.eye_side().is_some_and(|side| side != left) {
+                        continue;
+                    }
+                    let mut half = ShaBounds {
+                        min: geometry.min,
+                        max: geometry.max,
+                    };
+                    if left {
+                        half.min.x = geometry.center().x;
+                    } else {
+                        half.max.x = geometry.center().x;
+                    }
                     eyes.push(half);
                 }
             }

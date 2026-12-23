@@ -78,6 +78,24 @@ fn jaw_weight(slot: &[Influence; 4]) -> f32 {
     slot.iter().filter(|influence| influence.bone == 1).map(|influence| influence.weight).sum()
 }
 
+#[test]
+fn jaw_gate_preserves_head_and_blended_vertices_near_chin() {
+    let mesh = BodyMesh {
+        positions: vec![Vec3::new(0.0, -0.300, 5.550), Vec3::new(0.0, -0.30, 5.56)],
+        triangles: Vec::new(),
+    };
+    let mut weights = weights(&mesh);
+    weights.per_vertex[0][0] = Influence { bone: 0, weight: 1.0 };
+    weights.per_vertex[0][1].weight = 0.0;
+    let skeleton = skeleton(7.0);
+    // The gate runs both before and after the face rules.
+    for _ in 0..2 {
+        apply_jaw_region_gate(&mut weights, &mesh, &skeleton, None);
+        assert_eq!(jaw_weight(&weights.per_vertex[0]), 0.0);
+        assert!((jaw_weight(&weights.per_vertex[1]) - 0.6).abs() < 1e-6);
+    }
+}
+
 /// 下巴留住下颌权重；后脑勺与上胸口必须被收权。
 #[test]
 fn jaw_region_gate_keeps_the_chin_and_claims_the_skull() {
@@ -169,3 +187,73 @@ fn merged_head_body_keeps_jaw_off_the_torso() {
         "颈部以下不该有 jaw 主导的顶点（实测 {dominated_below} 个）"
     );
 }
+
+pub(super) fn trace_jaw(stage: &str, weights: &SkinWeights) {
+    if std::env::var_os("MODEL_BONES_JAW_TRACE").is_none() {
+        return;
+    }
+    let jaw = weights
+        .palette
+        .iter()
+        .position(|b| b == BoneName::Jaw.as_str())
+        .unwrap();
+    let values: Vec<f32> = weights
+        .per_vertex
+        .iter()
+        .map(|slot| {
+            slot.iter()
+                .filter(|i| i.bone as usize == jaw)
+                .map(|i| i.weight)
+                .sum()
+        })
+        .collect();
+    let active = values.iter().filter(|&&w| w > 1e-6).count();
+    let full = values.iter().filter(|&&w| w >= 0.999999).count();
+    eprintln!(
+        "{stage}: active={active} full={full} sum={:.3}",
+        values.iter().sum::<f32>()
+    );
+}
+
+#[test]
+#[ignore = "requires local GLB fixtures and an isolated test workspace"]
+fn jaw_asset_baseline() {
+    let root = std::env::var_os(crate::project::WORKDIR_ENV).expect("set isolated workdir");
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../workspace/tests")
+        .canonicalize()
+        .unwrap();
+    assert!(
+        std::path::Path::new(&root)
+            .canonicalize()
+            .unwrap()
+            .starts_with(tests)
+    );
+    for name in ["nren-12_preview.glb", "role-1_export.glb"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../assets/characters")
+            .join(name);
+        eprintln!("jaw baseline {name}");
+        let (loaded, _) = super::load_glb_profiled(&path).unwrap();
+        trace_jaw("final", &loaded.weights);
+        if std::env::var_os("MODEL_BONES_JAW_FRAMES").is_some() {
+            dump_frames(&loaded, &std::path::Path::new(&root).join(format!("{name}.json")));
+        }
+        if let Some(sheet) = &loaded.mouth_sheet {
+            eprintln!("{}", sheet.report());
+        } else {
+            eprintln!("no mouth sheet");
+        }
+        assert!(loaded.weights.per_vertex.iter().all(|slot| {
+            slot.iter().all(|i| i.weight.is_finite() && i.weight >= 0.0)
+                && (slot.iter().map(|i| i.weight).sum::<f32>() - 1.0).abs() < 1e-5
+        }));
+    }
+}
+
+#[path = "jaw_heat.rs"]
+mod jaw_heat;
+
+#[path = "jaw_frames.rs"]
+mod jaw_frames;
+use jaw_frames::dump_frames;

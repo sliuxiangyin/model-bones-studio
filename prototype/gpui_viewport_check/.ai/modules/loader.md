@@ -1,5 +1,9 @@
 # 资源与模型
 
+正常导入看 `read_character` 与 `read_with_partition`，先读 `partition::confirmed`，缺失时才用初步骨架检测并由 `partition::initialize` 保存。正式标签驱动手部提示、最终骨架和权重。草稿预计算看 `load_partition_candidate`，`Record::publish` 在资源准备完成后检查修订并备份分区与权重。
+
+`crates/model-core/src/project.rs` 管理工作目录、路径索引、系统锁和分组文件。`crates/model-core/src/project/content.rs` 的 `check_model` 在 `read_character` 加载标注前校验内容。形态键读取见 `crates/viewport-render/src/backend/progressive.rs`，重建和回滚共用 `src/regen.rs` 的 `face_artifact`。
+
 路径失败查 runtime，GLB 数据异常查 loader，导出异常查 export。权重处理转 skinning。
 
 首查 `crates/model-core/src/export.rs` 中的 `export_glb`。
@@ -7,6 +11,8 @@
 | 文件 | 职责 |
 |---|---|
 | `crates/model-core/src/lib.rs` | 领域库入口、兼容别名与公共导出 |
+| `crates/model-core/src/project.rs` | 工作目录、路径索引、文件锁与原子写入 |
+| `crates/model-core/src/project/content.rs` | GLB 内容校验与替换保护 |
 | `crates/model-core/src/runtime.rs` | 可执行文件相对资源和模型路径解析 |
 | `crates/model-core/src/loader.rs` | GLB 网格、贴图加载和角色数据组装（含部件确认 sidecar 的读写） |
 | `crates/model-core/tests/binding_cache.rs` | 隔离双模型验证缓存命中、绕过、损坏恢复和导出一致性 |
@@ -18,3 +24,10 @@
 | `crates/model-core/src/loader/part_rules_tests.rs` | 未确认部件不加面部骨、不校正眼球枢轴、不驱动面部权重规则的回归测试（含真实资产不变量） |
 | `src/glb_info.rs` | GLB 容器与结构摘要（不加载模型即可诊断导出） |
 | `crates/model-core/src/export.rs` | 导出静止网格与 SHA 蒙皮 GLB |
+| `crates/model-core/src/loader/painted.rs` | 手绘权重文件校验、保存、重载和 GLB 副本导出 |
+| `crates/model-core/src/loader/jaw_heat.rs` | `heat_assets` 使用拟合骨架和焊接网格生成测试权重，`diffuse` 迭代求解 |
+| `crates/model-core/src/loader/jaw_hull.rs` | `gate` 用 72 点凸包限制面部作用域，`align_eyes` 仅对拟合拒绝且未经人工编辑或确认的眼睑、眼角点使用拟合骨端，仅测试 |
+| `crates/model-core/src/loader/jaw_frames.rs` | 五档控制器网格、原始顶点映射与 `replay_faceit_jaw` 原版矩阵回放 |
+| `crates/model-core/src/loader/jaw_tests.rs` | `jaw_asset_baseline` 双模型口裂、下颌权重和归一化诊断，隔离方式见根实施计划 |
+| `crates/model-core/src/loader/weights.rs` | `apply_jaw_region_gate` 两次范围限制，测试构建可用 MODEL_BONES_JAW_TRACE 采样 |
+| `crates/model-core/tests/painted_weights.rs` | 双模型副本权重读写、原件保护和导出访问器回归 |

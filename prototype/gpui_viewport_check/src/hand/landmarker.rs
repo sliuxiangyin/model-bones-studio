@@ -527,7 +527,17 @@ pub fn detect_png(path: &Path, model: &Path) -> Result<HandDetection> {
 /// 允许检测到第二只手以拒绝歧义框；CLI 仍按单手配置运行。
 pub(super) fn detect_single(image: &image::RgbaImage, model: &Path) -> Result<HandDetection> {
     let image = HandImage::from_rgba(image.width(), image.height(), image.as_raw())?;
-    HandLandmarker::new(model, 2, 0.5)?.detect(&image)
+    // IMAGE mode has no tracking state. Each worker owns its instance until the job ends.
+    thread_local! {
+        static DETECTOR: std::cell::RefCell<Option<(std::path::PathBuf, HandLandmarker)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    DETECTOR.with_borrow_mut(|slot| {
+        if slot.as_ref().is_none_or(|(path, _)| path != model) {
+            *slot = Some((model.to_owned(), HandLandmarker::new(model, 2, 0.5)?));
+        }
+        slot.as_mut().context("手部检测器初始化失败")?.1.detect(&image)
+    })
 }
 
 pub fn detect_rgba(

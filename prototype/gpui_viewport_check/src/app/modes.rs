@@ -37,6 +37,11 @@ impl StudioPrototype {
     }
 
     pub(crate) fn enter_app_mode(&mut self, mode: AppMode) {
+        if self.partition.is_some() {
+            self.status = "请先关闭身体分区工具，确认或放弃草稿".into();
+            self.mode_menu_open=false;
+            return;
+        }
         self.mode_menu_open = false;
         self.light_menu_open = false;
         if self.app_mode == mode {
@@ -56,7 +61,14 @@ impl StudioPrototype {
             return;
         }
         if mode == AppMode::Annotate && self.auto_detect_rx.is_some() {
-            self.status = "正在自动识别，请等待识别结束再进入标注模式".into();
+            let stage = self
+                .auto_detect_progress
+                .as_deref()
+                .unwrap_or("正在准备识别");
+            self.status =
+                format!("自动识别进行中：{stage}。请等待右下角进度结束，再切换到标注模式。");
+            self.project_alert
+                .get_or_insert_with(|| self.status.clone());
             return;
         }
         if self.annotation_adjust_active {
@@ -73,6 +85,11 @@ impl StudioPrototype {
             }
         }
         self.cancel_pose_modal();
+        // 离开编辑模式时收起权重涂抹：面板、圆圈与进行中的一笔都不该跨模式残留。
+        if self.app_mode != mode && self.weight_brush.open {
+            self.weight_brush.open = false;
+            self.end_weight_drag();
+        }
         self.app_mode = mode;
         self.pose_selected = None;
         self.pose_hover = None;

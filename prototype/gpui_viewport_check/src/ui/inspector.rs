@@ -109,9 +109,20 @@ fn object_tab_panel(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> Ve
     // `overflow_y_scroll` keep `scene_scroll` as the one handle the viewport
     // pick reveals rows through (gpui-component's scrollbar wrapper would key
     // its own handle and the reveal silently does nothing).
-    let scroll = this.scene_scroll.clone();
-    let list = div()
-        .id("object-tree-list")
+    let list = tree_list("object-tree-list", this.scene_scroll.clone(), rows);
+    let note = inspector_note(cx, "右键眼部形态键可校准眼睑", true);
+    vec![note, list]
+}
+
+mod regions;
+
+fn tree_list(
+    id: &'static str,
+    scroll: gpui_kit::ScrollHandle,
+    rows: Vec<AnyElement>,
+) -> AnyElement {
+    div()
+        .id(id)
         .flex()
         .flex_col()
         .gap_0p5()
@@ -123,9 +134,7 @@ fn object_tab_panel(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> Ve
         // Keep the inspector behind the tree out of wheel hit testing.
         // Rows and the scrollbar remain above this hitbox.
         .occlude()
-        .into_any_element();
-    let note = inspector_note(cx, "右键眼部形态键可校准眼睑", true);
-    vec![note, list]
+        .into_any_element()
 }
 
 fn sculpt_panel(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> Vec<AnyElement> {
@@ -207,7 +216,14 @@ fn sculpt_panel(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> Vec<An
                         },
                     )),
             )
-            .child(row().child(button("睫毛", if b.lashes_visible { "隐藏睫毛" } else { "显示睫毛" })))
+            .child(row().child(button(
+                "睫毛",
+                if b.lashes_visible {
+                    "隐藏睫毛"
+                } else {
+                    "显示睫毛"
+                },
+            )))
             .child(div().child(prompt))
             .child(
                 row()
@@ -366,7 +382,7 @@ fn tree_row_element(
                             cx.notify();
                         })),
                 )
-                .child(crate::ui::widgets::object_eye("object", name, hidden, cx))
+                .child(crate::ui::widgets::object_eye("object",name,hidden,cx))
                 .into_any_element()
         }
         TreeSlot::Shapes { open, count } => {
@@ -968,6 +984,11 @@ pub(crate) fn object_bone_tab_card(
             "骨骼",
             format!("{}·{}控", all_rows.len(), control_count),
         ),
+        (
+            InspectorTab::Region,
+            "区域",
+            this.available_regions().count_ones().to_string(),
+        ),
     ];
 
     // 胶囊 Tab：选中项 = 描边 + 深底（card2 #22252c）+ 前景色加粗；未选中透明。
@@ -978,12 +999,14 @@ pub(crate) fn object_bone_tab_card(
             .id(match tab {
                 InspectorTab::Object => "inspector-tab:object",
                 InspectorTab::Bone => "inspector-tab:bone",
+                InspectorTab::Region => "inspector-tab:region",
             })
             .flex()
             .items_center()
-            .gap(px(6.))
+            .whitespace_nowrap()
+            .gap_1()
             .h(px(26.))
-            .px(px(12.))
+            .px_1()
             .rounded_full()
             .border_1()
             .border_color(if selected {
@@ -1025,9 +1048,7 @@ pub(crate) fn object_bone_tab_card(
                     .child(count),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                if this.sculpt_camera.is_none()
-                    && this.inspector_tab != tab
-                {
+                if this.sculpt_camera.is_none() && this.inspector_tab != tab {
                     this.inspector_tab = tab;
                     cx.notify();
                 }
@@ -1044,6 +1065,7 @@ pub(crate) fn object_bone_tab_card(
         match active {
             InspectorTab::Object => object_tab_panel(this, cx),
             InspectorTab::Bone => bone_tab_panel(this, &all_rows, cx),
+            InspectorTab::Region => regions::panel(this, cx),
         }
     };
 
@@ -1066,6 +1088,13 @@ fn model_actions(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEl
     let busy = this.bake_rx.is_some();
     let mut body = vec![];
     let annotation_active = this.annotation_session_open();
+    if let Some(rig) = this.shared_rig.get() {
+        body.push(inspector_note(
+            cx,
+            format!("当前蒙皮 · {}", rig.binding_label),
+            false,
+        ));
+    }
     body.push(
         div()
             .text_size(px(palette::text::DETAIL))
@@ -1135,7 +1164,7 @@ fn model_actions(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEl
                 } else {
                     "重新生成形态键"
                 })
-                .disabled(busy || annotation_active || this.sculpt_camera.is_some())
+                .disabled(busy || annotation_active || this.sculpt_camera.is_some() || this.partition.is_some())
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.bake_rx.is_none() && this.sculpt_camera.is_none() {
                         this.bake_confirm = true;
@@ -1246,7 +1275,11 @@ pub(crate) fn inspector_panel(
     pose_lines.push(legend_row(cx, amber, "中轴 / 面部锚点"));
     pose_lines.push(legend_row(cx, blue, "角色左侧 (+X)"));
     pose_lines.push(legend_row(cx, pink, "角色右侧 (-X)"));
-    pose_lines.push(inspector_note(cx, "仅取主体网格 · 确认前需复核与修正", true));
+    pose_lines.push(inspector_note(
+        cx,
+        "仅取主体网格 · 确认前需复核与修正",
+        true,
+    ));
     let pose = inspector_card(cx, "姿态 · 控制器", None, pose_lines);
 
     div()
@@ -1259,9 +1292,7 @@ pub(crate) fn inspector_panel(
         .bg(palette::panel())
         .text_color(palette::fg())
         .overflow_y_scrollbar()
-        .child(
-            super::widgets::panel_title("检查器"),
-        )
+        .child(super::widgets::panel_title("检查器"))
         .child(view)
         .child(model_actions(this, cx))
         // 卡片顺序三模式一致：视角 → 模型操作 → 对象｜骨骼 Tab → 关节点候选 → 骨架 → 蒙皮 → 姿态。

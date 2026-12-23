@@ -33,7 +33,7 @@ impl StudioPrototype {
     ) {
         self.pending_pick = None;
         if self.sculpt_camera.is_some() {
-            self.sculpt_pointer(position, Some((modifiers.control,modifiers.shift)), false);
+            self.sculpt_pointer(position, Some((modifiers.control, modifiers.shift)), false);
             cx.notify();
             return;
         }
@@ -53,23 +53,47 @@ impl StudioPrototype {
         if self.gizmo_hover.take().is_some() {
             cx.notify();
         }
+        if self.partition.is_some(){
+            self.drag_origin=None;
+            if !self.partition_pointer(position,"down",modifiers.control,modifiers.shift,true){
+                self.drag_origin=if modifiers.shift{Some((position,DragMode::Pan))}else if !self.fixed_views{Some((position,DragMode::Orbit))}else{None};
+            }
+            cx.notify();return;
+        }
         if self.annotation_pointer_down(position, cx) {
             self.drag_origin = None;
             cx.notify();
             return;
         }
+        // 面板打开时独占 Ctrl + 左键，普通左键继续选骨和旋转。
+        if !modifiers.alt
+            && !modifiers.shift
+            && modifiers.control
+            && self.weight_brush_pointer_down(position, cx)
+        {
+            self.drag_origin = None;
+            cx.notify();
+            return;
+        }
         // Inspect the rendered surface without changing the selected bone or pose.
-        if modifiers.control && !modifiers.shift && !modifiers.alt
+        if modifiers.control
+            && !modifiers.shift
+            && !modifiers.alt
             && self.inspector_tab == super::InspectorTab::Bone
-            && self.app_mode != AppMode::Annotate && self.pose_modal.is_none()
-            && self.model_open_rx.is_none() && !self.annotation_busy()
-            && let Some((x,y)) = self.image_pixel(position)
+            && self.app_mode != AppMode::Annotate
+            && self.pose_modal.is_none()
+            && self.model_open_rx.is_none()
+            && !self.annotation_busy()
+            && let Some((x, y)) = self.image_pixel(position)
         {
             self.drag_origin = None;
             self.vertex_query = None;
             if let Ok(mut request) = self.pick_request.lock() {
-                let sequence = request.ask_vertex((x as u32,y as u32));
-                self.pending_pick = Some(super::PendingPick { sequence, inspect:true });
+                let sequence = request.ask_vertex((x as u32, y as u32));
+                self.pending_pick = Some(super::PendingPick {
+                    sequence,
+                    inspect: true,
+                });
             }
             cx.notify();
             return;
@@ -105,19 +129,33 @@ impl StudioPrototype {
 
     /// Apply an active drag, or refresh the lightweight hover preview.
     pub(crate) fn viewport_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        self.viewport_mouse_move_at(event.position, cx);
+        let m = event.modifiers;
+        self.viewport_mouse_move_at(
+            event.position,
+            m.control && !m.alt && !m.shift,
+            event.pressed_button == Some(MouseButton::Left),
+            cx,
+        );
     }
 
     pub(crate) fn viewport_mouse_move_at(
         &mut self,
         position: Point<Pixels>,
+        ready: bool,
+        left: bool,
         cx: &mut Context<Self>,
     ) {
         if self.sculpt_camera.is_some() {
             self.sculpt_pointer(position, None, false);
             return;
         }
+        if self.partition.is_some(){let used=self.partition_pointer(position,"move",false,false,left);cx.notify();if used{return;}}
         if self.annotation_pointer_move(position, cx) {
+            return;
+        }
+        // 涂抹进行中：续刷并跳过环绕/平移；悬停时只更新笔刷圆圈。
+        if self.weight_brush_pointer_move(position, ready, left) {
+            cx.notify();
             return;
         }
         // Pose-mode modal transforms and controller hover previews.
@@ -168,17 +206,20 @@ impl StudioPrototype {
         self.viewport_mouse_up_at(event.position, cx);
     }
 
-    pub(crate) fn viewport_mouse_up_at(
-        &mut self,
-        position: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn viewport_mouse_up_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         if self.sculpt_camera.is_some() {
             self.sculpt_pointer(position, None, true);
             cx.notify();
             return;
         }
+        if self.partition_pointer(position,"up",false,false,false){cx.notify();return;}
         if self.annotation_pointer_up() {
+            self.drag_origin = None;
+            cx.notify();
+            return;
+        }
+        // 抬起结束一笔：把合并后的增量写入撤销历史（一次连续涂抹 = 一步）。
+        if self.weight_brush_pointer_up() {
             self.drag_origin = None;
             cx.notify();
             return;
@@ -191,8 +232,8 @@ impl StudioPrototype {
             return;
         }
         if let Some((start, _mode)) = self.drag_origin.take() {
-            let moved = (position.x - start.x).abs().as_f32()
-                + (position.y - start.y).abs().as_f32();
+            let moved =
+                (position.x - start.x).abs().as_f32() + (position.y - start.y).abs().as_f32();
             if moved < 5.0 {
                 // Plain click selects both: the nearest bone (for pose/rotate)
                 // is pure client-side math, but the component under the cursor
@@ -218,12 +259,26 @@ impl StudioPrototype {
 
     /// Right-button press in the viewport: cancels an active pose modal or
     /// clears the selected controller (Blender's RMB cancel/deselect).
-    pub(crate) fn viewport_right_mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+    pub(crate) fn viewport_right_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
         self.viewport_right_mouse_down_at(event.position, cx);
     }
 
-    pub(crate) fn viewport_right_mouse_down_at(&mut self, _position: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(crate) fn viewport_right_mouse_down_at(
+        &mut self,
+        _position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if self.sculpt_camera.is_some() {
+            return;
+        }
+        // 涂抹进行中：右键先取消这一笔（回滚到按下时的权重），不再处理控制器选择。
+        if self.partition_pointer(Point::default(),"cancel",false,false,false){cx.notify();return;}
+        if self.weight_brush_cancel() {
+            cx.notify();
             return;
         }
         if self.pose_right_click() {
@@ -235,8 +290,16 @@ impl StudioPrototype {
     /// window-space point, if the pointer is within the gizmo hit radius.
     pub(crate) fn gizmo_axis_at(&self, position: Point<Pixels>) -> Option<usize> {
         let (x, y) = self.image_pixel(position)?;
-        let (yaw, pitch) = self.camera.lock().ok().map(|camera| (camera.yaw, camera.pitch))?;
-        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
+        let (yaw, pitch) = self
+            .camera
+            .lock()
+            .ok()
+            .map(|camera| (camera.yaw, camera.pitch))?;
+        let aspect = self
+            .viewport_aspect
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or(1.0);
         // The gizmo is anchored in reference space of width WIDTH * aspect,
         // while image_pixel x is 0..WIDTH.
         crate::render::view_gizmo_axis_hit_aspect(x * aspect, y, yaw, pitch, aspect)
@@ -245,18 +308,34 @@ impl StudioPrototype {
     /// Fixed view (yaw, pitch) of the view-gizmo axis under a window-space point.
     pub(crate) fn gizmo_view_at(&self, position: Point<Pixels>) -> Option<(f32, f32)> {
         let (x, y) = self.image_pixel(position)?;
-        let (yaw, pitch) = self.camera.lock().ok().map(|camera| (camera.yaw, camera.pitch))?;
-        let aspect = self.viewport_aspect.lock().map(|guard| *guard).unwrap_or(1.0);
+        let (yaw, pitch) = self
+            .camera
+            .lock()
+            .ok()
+            .map(|camera| (camera.yaw, camera.pitch))?;
+        let aspect = self
+            .viewport_aspect
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or(1.0);
         crate::render::view_gizmo_hit_aspect(x * aspect, y, yaw, pitch, aspect)
     }
 
     /// Wheel zoom, in both pixel and line scroll deltas.
     pub(crate) fn viewport_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let delta_y = match event.delta {
+        self.viewport_scroll_at(
+            event.position,
+            Self::wheel_delta(event),
+            event.modifiers.shift,
+            cx,
+        );
+    }
+
+    pub(crate) fn wheel_delta(event: &ScrollEvent) -> f32 {
+        match event.delta {
             ScrollDelta::Pixels(delta) => delta.y.as_f32(),
             ScrollDelta::Lines(delta) => delta.y * 32.0,
-        };
-        self.viewport_scroll_at(event.position, delta_y, event.modifiers.shift, cx);
+        }
     }
 
     pub(crate) fn viewport_scroll_at(
@@ -266,6 +345,7 @@ impl StudioPrototype {
         _shift: bool,
         cx: &mut Context<Self>,
     ) {
+        if crate::ui::partition::modal(self)||self.partition.as_mut().is_some_and(|w|w.partition_wheel(delta_y)){cx.notify();return;}
         if self.annotation_scroll_drag(delta_y) {
             cx.notify();
             return;

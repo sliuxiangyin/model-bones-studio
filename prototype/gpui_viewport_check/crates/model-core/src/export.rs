@@ -117,10 +117,11 @@ fn build_glb(input: &Path) -> Result<(Value, Vec<u8>)> {
     ensure!(roots.len() == 1, "草稿必须有一个根骨");
     let inverse: Vec<_> = world.iter().map(|m| m.inverse().to_cols_array()).collect();
     let skin = json!({"name":"SHA Skeleton","skeleton":roots[0],"joints":(0..bones.len()).collect::<Vec<_>>(),"inverseBindMatrices":buffers.accessor(&inverse,5126,"MAT4")});
-    let sidecar = input.with_file_name(format!(
-        "{}_faceit_morphs.json",
-        input.file_stem().context("缺少模型名")?.to_string_lossy()
-    ));
+    let sidecar = crate::project::data_path(
+        input,
+        crate::project::Group::Morphs,
+        crate::project::files::FACEIT_MORPHS,
+    )?;
     let morph = if sidecar.try_exists()? {
         let (start, map) =
             loader::head_shell_morph_map(&character).context("无法定位形态键头壳")?;
@@ -322,7 +323,13 @@ mod tests {
     fn blink_normals_round_trip_as_glb_endpoint_deltas() -> Result<()> {
         let input = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../assets/characters/nren-12_preview.glb");
-        let (_, file) = build_glb(&input)?;
+        use crate::project::{Group, data_path, files, workdir};
+        let fixture = workdir()?.join("blink-export.glb");
+        fs::create_dir_all(fixture.parent().unwrap())?;
+        fs::copy(&input, &fixture)?;
+        let morphs = data_path(&fixture, Group::Morphs, files::FACEIT_MORPHS)?;
+        fs::copy(input.with_file_name("nren-12_preview_faceit_morphs.json"), morphs)?;
+        let (_, file) = build_glb(&fixture)?;
         let glb = gltf::binary::Glb::from_slice(&file)?;
         let json: Value = serde_json::from_slice(&glb.json)?;
         let doc = gltf::Gltf::from_slice(&file)?;

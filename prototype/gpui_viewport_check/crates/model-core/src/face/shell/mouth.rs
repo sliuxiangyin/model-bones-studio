@@ -4,6 +4,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::Vec3;
 
+#[path = "lip_guide.rs"]
+mod lip_guide;
+
 use crate::face_bones::ShellMesh;
 
 use super::geometry::{smoothstep, LipCurves, LipWindow, SliceDiagnostic, CHAIN_TOLERANCE, CORNER_HALF_WIDTH_RATIO, CORNER_RADIUS_RATIO, SLICE_JITTER, SLICE_STEP, SMOOTHING_PASSES};
@@ -12,6 +15,7 @@ use super::geometry::{smoothstep, LipCurves, LipWindow, SliceDiagnostic, CHAIN_T
 #[derive(Clone)]
 pub struct MouthSheet {
     curves: LipCurves,
+    guided: bool,
     /// 每个焊接顶点的硬标签：0 = 上颌片，1 = 下颌片。
     labels: Vec<u8>,
     /// 缝的两端（x）：两端之内硬切换，两端之外以端点为圆心做径向软过渡。
@@ -48,7 +52,20 @@ impl MouthSheet {
         jaw_reference: Vec3,
         front_limit: f32,
     ) -> Option<Self> {
-        let curves = lip_curves(shell, window, x_min, x_max, jaw_reference);
+        Self::build_guided(shell, window, x_min, x_max, jaw_reference, front_limit, None)
+    }
+
+    pub(crate) fn build_guided(
+        shell: &ShellMesh,
+        window: &LipWindow,
+        x_min: f32,
+        x_max: f32,
+        jaw_reference: Vec3,
+        front_limit: f32,
+        points: Option<&[Option<Vec3>]>,
+    ) -> Option<Self> {
+        let mut curves = lip_curves(shell, window, x_min, x_max, jaw_reference);
+        let guided = points.is_some_and(|p| lip_guide::constrain(&mut curves, p));
         if curves.sample_count() < 2 {
             return None;
         }
@@ -172,6 +189,7 @@ impl MouthSheet {
         }
         Some(Self {
             curves,
+            guided,
             labels,
             gap_left,
             gap_right,
@@ -191,6 +209,7 @@ impl MouthSheet {
     /// 唇缝检测与内壁归属的诊断报告。
     pub fn report(&self) -> String {
         let mut out = self.curves.report();
+        out.push_str(&format!("FaceIt lip constraints: {}\n", self.guided));
         let d = &self.ownership;
         out.push_str(&format!(
             "corner transition: radius {:.4} half-width {:.4} (gap width {:.4}, ratio {CORNER_RADIUS_RATIO})\n",

@@ -14,6 +14,6 @@ MediaPipe 检测失败先查 detect 与 FFI，取景看 shot，索引对应看 m
 | `src/pose_detect/backproject.rs` | 图像 landmark → SHA 空间点（深度缓冲反投影） |
 | `src/pose_detect/candidates.rs` | 一次检测 → SHA 26 个必需地标的候选点 |
 | `src/pose_detect/sanity.rs` | 人体合理性校验：必要点、单调性、左右对称、可见度 |
-| `src/pose_detect/pipeline.rs` | 取景 → 检测 → 报告；视口自动识别与 `--detect-pose` 共用 |
+| `src/pose_detect/pipeline.rs` | 取景 → 检测 → 粗分区复核候选 → 报告；视口自动识别与 `--detect-pose` 共用 |
 | `src/pose_detect/auto.rs` | 身体自动识别全链：取景 → 检测 → 回投影 → 校验 → 几何居中 → 写回 sidecar |
 | `src/pose_detect/face.rs` | 面部自动识别：Face Landmarker → FaceIt 72 地标 → 回填 jaw/eye 身体候选 → 骨网/权重/形态键 |

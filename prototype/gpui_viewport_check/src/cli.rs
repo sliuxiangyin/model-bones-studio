@@ -91,6 +91,16 @@ pub(crate) fn build_faceit_locators(loaded: &loader::LoadedCharacter) -> model_c
     locators
 }
 
+#[path = "binding_cli.rs"]
+mod binding_cli;
+
+fn face_output(model: &std::path::Path, suffix: &str) -> PathBuf {
+    crate::regen::face_artifact(model, suffix).unwrap_or_else(|error| {
+        eprintln!("无法定位工程数据：{error:#}");
+        std::process::exit(1)
+    })
+}
+
 pub(crate) fn run() {
     let mut args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|s| s == "--input") {
@@ -105,6 +115,11 @@ pub(crate) fn run() {
         };
         let _ = runtime::BODY_NODE_INDEX.set(index);
         args.drain(i..=i + 1);
+    }
+    match binding_cli::configure(&mut args) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => { eprintln!("绑定失败: {error:#}"); std::process::exit(1); }
     }
     // Structural summary of a GLB/glTF file: what is really inside and
     // whether the viewport can load it. Answers "why is my export so
@@ -172,8 +187,8 @@ pub(crate) fn run() {
         }
         let options = pose_detect::shot::BodyShotOptions::default();
         match pose_detect::pipeline::detect_pose(&model_path, &options) {
-            Ok((frame, detections)) => {
-                print!("{}", pose_detect::pipeline::format_report(&detections, &frame));
+            Ok((frame, detections, loaded)) => {
+                print!("{}", pose_detect::pipeline::format_report(&detections, &frame, &loaded.coarse_regions));
             }
             Err(error) => {
                 eprintln!("detect-pose failed: {error:#}");
@@ -378,10 +393,17 @@ pub(crate) fn run() {
         }
 
         // 形名清单直接读 sidecar，避免为了列名字额外起一个 GPU 渲染器。
-        let sidecar = model_path.with_file_name(format!(
-            "{}_faceit_morphs.json",
-            model_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-        ));
+        let sidecar = match crate::project::data_path(
+            &model_path,
+            crate::project::Group::Morphs,
+            crate::project::files::FACEIT_MORPHS,
+        ) {
+            Ok(path) => path,
+            Err(error) => {
+                eprintln!("无法定位工程数据目录: {error:#}");
+                std::process::exit(1);
+            }
+        };
         let names: Vec<String> = match std::fs::read_to_string(&sidecar)
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
@@ -401,7 +423,7 @@ pub(crate) fn run() {
             names.clone()
         } else {
             for name in &wanted {
-                if !names.contains(name) {
+                if !names.contains(name) && name != model_core::face::morph::jaw_preview::SLOT {
                     eprintln!("morph-pose failed: 未知形名 {name}");
                     std::process::exit(1);
                 }
@@ -451,6 +473,85 @@ pub(crate) fn run() {
     // was assigned, the bone it was rigidly bound to, and the confidence.
     // Parts whose confidence is insufficient stay PENDING and keep the root
     // binding until a human confirms the category.
+    // 口腔部件（上下牙、舌头）几何导出。
+    //
+    // 牙齿与舌头是**独立图元**，不在头壳里：形态键 CSR 只覆盖头壳区间，
+    // 所以它们既拿不到嘴部形态，也拿不到 FaceIt 参考数据。这份导出把它们的
+    // GPU 顶点区间与 SHA 空间静止几何交给两个下游：
+    //
+    // * FaceIt 参考脚本：建 faceit_upper_teeth / faceit_lower_teeth /
+    //   faceit_tongue 顶点组，拿到牙舌的真实位移（不建顶点组时 FaceIt 会把
+    //   对应骨整组删掉，参考侧就没有牙舌）。
+    // * 运行时联动：下牙与舌头按颌骨刚体变换跟随嘴部形态键。
+    if args.iter().any(|arg| arg == "--export-mouth-parts") {
+        let model_path = selected_model();
+        let loaded = match loader::load_glb(&model_path) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                eprintln!("export-mouth-parts failed: {error:#}");
+                std::process::exit(1);
+            }
+        };
+        let parts = loader::mouth_parts(&loaded);
+        let doc = serde_json::json!({
+            "version": 1,
+            "parts": parts
+                .iter()
+                .map(|part| serde_json::json!({
+                    "kind": part.kind.label(),
+                    "node": part.node,
+                    "primitive": part.primitive,
+                    "gpu_base": part.gpu_base,
+                    "vertex_count": part.vertex_count,
+                    "positions": part
+                        .positions
+                        .iter()
+                        .map(|point| point.to_array())
+                        .collect::<Vec<_>>(),
+                    "triangles": part.triangles,
+                }))
+                .collect::<Vec<_>>(),
+        });
+        let out = match crate::project::data_path(
+            &model_path,
+            crate::project::Group::Morphs,
+            crate::project::files::MOUTH_PARTS,
+        ) {
+            Ok(path) => path,
+            Err(error) => {
+                eprintln!("export-mouth-parts failed: {error:#}");
+                std::process::exit(1);
+            }
+        };
+        let bytes = match serde_json::to_vec(&doc) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("export-mouth-parts failed: {error:#}");
+                std::process::exit(1);
+            }
+        };
+        match crate::project::write_atomic(&out, &bytes) {
+            Ok(()) => {
+                for part in &parts {
+                    println!(
+                        "  {:<12} {} #{} {} vertices, gpu [{}..{})",
+                        part.kind.label(),
+                        part.node,
+                        part.primitive,
+                        part.vertex_count,
+                        part.gpu_base,
+                        part.end()
+                    );
+                }
+                println!("wrote {}", out.display());
+            }
+            Err(error) => {
+                eprintln!("export-mouth-parts failed: {error:#}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|arg| arg == "--classify-parts") {
         let model_path = selected_model();
         let loaded = match loader::load_glb(&model_path) {
@@ -545,12 +646,9 @@ pub(crate) fn run() {
         match model_core::face::rig_fit::place(&points, &locators, &faceit_landmarks::mirror_pairs()) {
             Ok(rig) => {
                 print!("{}", model_core::face::rig_fit::format_report(&rig));
-                let out = model_path.with_file_name(format!(
-                    "{}_faceit_rig.json",
-                    model_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-                ));
+                let out = face_output(&model_path, "rig");
                 match serde_json::to_string_pretty(&rig) {
-                    Ok(text) => match std::fs::write(&out, text) {
+                    Ok(text) => match crate::project::write_atomic(&out, text.as_bytes()) {
                         Ok(()) => println!("wrote {}", out.display()),
                         Err(error) => {
                             eprintln!("faceit-rig failed: {error:#}");
@@ -658,12 +756,9 @@ pub(crate) fn run() {
                     ctx.scale(),
                     moved
                 );
-                let out = model_path.with_file_name(format!(
-                    "{}_faceit_pose_reanchored.json",
-                    model_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-                ));
+                let out = face_output(&model_path, "pose_reanchored");
                 match serde_json::to_string_pretty(&reanchored) {
-                    Ok(text) => match std::fs::write(&out, text) {
+                    Ok(text) => match crate::project::write_atomic(&out, text.as_bytes()) {
                         Ok(()) => println!("wrote {}", out.display()),
                         Err(error) => {
                             eprintln!("faceit-reanchor failed: {error:#}");
@@ -732,12 +827,9 @@ pub(crate) fn run() {
                     "{}",
                     model_core::face::faceit_weights::format_report(&weights, &shell.mesh.positions, &rig)
                 );
-                let out = model_path.with_file_name(format!(
-                    "{}_faceit_weights.json",
-                    model_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-                ));
+                let out = face_output(&model_path, "weights");
                 match serde_json::to_string(&weights) {
-                    Ok(text) => match std::fs::write(&out, text) {
+                    Ok(text) => match crate::project::write_atomic(&out, text.as_bytes()) {
                         Ok(()) => println!("wrote {}", out.display()),
                         Err(error) => {
                             eprintln!("faceit-weights failed: {error:#}");
@@ -1131,6 +1223,15 @@ pub(crate) fn run() {
             }
         }
         return;
+    }
+
+    // Keep headless checks on their reference model and respect explicit --input.
+    if !args.iter().any(|arg| arg == "--input") {
+        let path = resource_path("assets/characters/role-1_export.glb");
+        if let Err(error) = runtime::select_model(&path) {
+            eprintln!("无法打开默认模型 {}：{error:#}", path.display());
+            std::process::exit(1);
+        }
     }
 
     // AllAssets carries the full Lucide catalog (including lock-keyhole for

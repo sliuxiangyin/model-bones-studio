@@ -2,6 +2,8 @@
 
 闭眼留缝先查 lid_contact 和 eyelid，周围皮肤旋转看 blink_rotation，阴影转 morph。嘴唇分区查 shell/mouth。
 
+面部检测未找到脸时查 [面部标注](annotation.md) 中 `src/face/annotate.rs` 的 `head_framing`。先核对正式头部标签和静止取景，再检查回投。
+
 首查 `crates/model-core/src/face/lid_contact.rs` 中的 `contact_guard`。
 
 | 文件 | 职责 |
@@ -24,6 +26,7 @@
 | `crates/model-core/src/face/blink_rotation.rs` | 眼睑周边皮肤旋转和拟合 |
 | `crates/model-core/src/face/shell.rs` | 头壳与唇线几何入口 |
 | `crates/model-core/src/face/shell/geometry.rs` | 头壳焊接、边界环与口裂几何 |
+| `crates/model-core/src/face/shell/lip_guide.rs` | 用 FaceIt 6–9 号最终点限定口裂连续区间，校验失败保留原测量 |
 | `crates/model-core/src/face/shell/mouth.rs` | 唇面分区和唇线追踪 |
 | `crates/viewport-render/src/backend/blink.rs` | 渲染端闭眼状态、检查与显示 |
 | `crates/viewport-render/src/backend/blink_compare.rs` | 闭眼对比出图 |

@@ -18,6 +18,8 @@ target-verify/
 assets/characters/*.blend
 assets/characters/*.blend1
 assets/characters/*.glb
+# Licensed local template and derived weights
+/assets/smplx/
 *.blend1
 
 # ---------- 临时文件 ----------

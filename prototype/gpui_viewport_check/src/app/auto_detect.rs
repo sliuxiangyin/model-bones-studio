@@ -17,7 +17,11 @@ pub(crate) enum AutoDetectEvent {
 enum Job {
     Body,
     Face,
-    Hands,
+    Local {
+        body: bool,
+        face: bool,
+        sides: [bool; 2],
+    },
     Startup {
         body: bool,
         face: bool,
@@ -46,6 +50,7 @@ fn detect_hands(
     let mut set = save
         .and_then(|sig| load_sidecar(model, sig).0)
         .unwrap_or_default();
+    let mut misses = Vec::new();
     let mut changed = false;
     for (i, result) in crate::hand::capture::automatic(model, sides, anchors)
         .into_iter()
@@ -73,7 +78,7 @@ fn detect_hands(
             Err(e) => {
                 let note = format!("{side}请框选：{e}");
                 if save.is_none() {
-                    preview(tx, Preview::Miss(i + 2, note.clone()));
+                    misses.push(i + 2);
                 }
                 notes.push(note);
             }
@@ -82,7 +87,11 @@ fn detect_hands(
     if changed && let Some(sig) = save {
         save_sidecar(model, sig, &set, vec![])?;
     }
-    Ok(notes.join(" · "))
+    let summary = notes.join(" · ");
+    for i in misses {
+        preview(tx, Preview::Miss(i, summary.clone()));
+    }
+    Ok(summary)
 }
 
 fn run(
@@ -105,7 +114,65 @@ fn run(
             preview(tx, Preview::Face(set, pivots));
             Ok("面部识别完成 · 请核对并保存".into())
         }
-        Job::Hands => detect_hands(model, [true, true], tx, None, None),
+        Job::Local { body, face, sides } => {
+            let mut anchors = None;
+            let mut failures = Vec::new();
+            if body {
+                match auto::preview(model, |s| progress(tx, s)) {
+                    Ok((_, points, weak, hands)) => {
+                        anchors = Some(hands);
+                        preview(tx, Preview::Body(points, weak));
+                    }
+                    Err(e) => failures.push((0, format!("身体识别失败：{e}"))),
+                }
+            }
+            // Only parallelize read-only previews. Apply face before hands even if hands finish first.
+            let mut notes = std::thread::scope(|scope| -> Result<String> {
+                let (pending, events) = mpsc::channel();
+                let worker = (face && sides.contains(&true)).then(|| {
+                    let hints = anchors.take();
+                    scope.spawn(move || detect_hands(model, sides, &pending, None, hints))
+                });
+                if face {
+                    progress(
+                        tx,
+                        if worker.is_some() {
+                            "面部与手指 · 并行识别"
+                        } else {
+                            "面部 · 头部取景与地标识别"
+                        },
+                    );
+                    match face::preview(model) {
+                        Ok((set, pivots)) => preview(tx, Preview::Face(set, pivots)),
+                        Err(e) => failures.push((1, format!("面部识别失败：{e}"))),
+                    }
+                }
+                if let Some(worker) = worker {
+                    let result = worker.join().map_err(|_| anyhow::anyhow!("手部线程异常"))?;
+                    for event in events.try_iter() {
+                        if matches!(event, AutoDetectEvent::Preview(_)) {
+                            let _ = tx.send(event);
+                        }
+                    }
+                    result
+                } else if sides.contains(&true) {
+                    detect_hands(model, sides, tx, None, anchors)
+                } else {
+                    Ok(String::new())
+                }
+            })?;
+            for (i, reason) in failures {
+                if !notes.is_empty() {
+                    notes.push_str(" · ");
+                }
+                notes.push_str(&reason);
+                preview(tx, Preview::Miss(i, notes.clone()));
+            }
+            if notes.is_empty() {
+                notes = "缺失项识别完成 · 请核对并保存".into();
+            }
+            Ok(notes)
+        }
         Job::Startup { body, face, sides } => {
             let mut notes = Vec::new();
             let mut anchors = None;
@@ -161,8 +228,34 @@ impl StudioPrototype {
     pub(crate) fn start_face_detect(&mut self, cx: &mut Context<Self>) {
         self.start_detection(Job::Face, cx)
     }
-    pub(crate) fn start_hand_detect(&mut self, cx: &mut Context<Self>) {
-        self.start_detection(Job::Hands, cx)
+    pub(crate) fn start_hand_detect(&mut self, sides: [bool; 2], cx: &mut Context<Self>) {
+        self.start_detection(
+            Job::Local {
+                body: false,
+                face: false,
+                sides,
+            },
+            cx,
+        )
+    }
+
+    pub(crate) fn detect_missing(&mut self, cx: &mut Context<Self>) {
+        let state = self.annotation_state();
+        let body = self.detection_labels[0].is_empty()
+            || matches!(self.detection_labels[0].as_str(), "待处理" | "识别失败");
+        let face = !state
+            .points
+            .iter()
+            .any(|p| p.set == crate::annotation::AnnotationSet::Face && p.valid);
+        let sides = std::array::from_fn(|i| {
+            self.hand_notes.sides[i].is_empty() && !has_hand(&state.points, i == 0)
+        });
+        if body || face || sides.contains(&true) {
+            self.start_detection(Job::Local { body, face, sides }, cx);
+        } else {
+            self.annotation_note = "无缺失分组，手工待补点请继续框选".into();
+            cx.notify();
+        }
     }
 
     fn start_detection(&mut self, job: Job, cx: &mut Context<Self>) {
@@ -189,7 +282,21 @@ impl StudioPrototype {
         match job {
             Job::Body => self.detection_labels[0] = "识别中…".into(),
             Job::Face => self.detection_labels[1] = "识别中…".into(),
-            Job::Hands => self.detection_labels[2..].fill("识别中…".into()),
+            Job::Local {
+                body,
+                face,
+                sides: [left, right],
+            } => {
+                for (label, requested) in self
+                    .detection_labels
+                    .iter_mut()
+                    .zip([body, face, left, right])
+                {
+                    if requested {
+                        *label = "识别中…".into();
+                    }
+                }
+            }
             Job::Startup { .. } => {}
         }
         self.auto_detect_rx = Some(rx);
@@ -288,13 +395,19 @@ impl StudioPrototype {
             return false;
         }
         self.auto_detect_checked = true;
+        if std::env::var("STUDIO_UI_PREVIEW").is_ok_and(|v| v.eq_ignore_ascii_case("annotation")) {
+            self.open_annotations(cx);
+            return true;
+        }
         let Some(model_path) = self.current_model() else {
             return false;
         };
         match crate::loader::glb_skin_count(&model_path) {
             Ok(skins) if skins > 0 => {
-                self.status =
-                    format!("该模型自带 {skins} 组骨骼，Studio 未自动采用，仍按未绑定模型生成骨架");
+                let Some(rig) = self.shared_rig.get() else {
+                    return false;
+                };
+                self.status = format!("模型含 {skins} 组蒙皮 · 当前使用{}", rig.binding_label);
                 self.model_note = self.status.clone();
                 cx.notify();
                 return true;
@@ -307,8 +420,16 @@ impl StudioPrototype {
             }
         }
         let state = self.annotation_state();
-        let body = !model_path.with_extension("body-landmarks.json").exists();
-        let face = !crate::faceit_landmarks::sidecar_path(&model_path).exists()
+        let body = !crate::project::data_path(
+            &model_path,
+            crate::project::Group::Annotations,
+            crate::project::files::BODY_LANDMARKS,
+        )
+        .map(|path| path.exists())
+        .unwrap_or(false);
+        let face = !crate::faceit_landmarks::sidecar_path(&model_path)
+            .map(|path| path.exists())
+            .unwrap_or(false)
             || (state.face_available
                 && !state
                     .points
@@ -338,4 +459,37 @@ impl StudioPrototype {
         }
         true
     }
+}
+
+#[test]
+#[ignore = "需要独立工程副本、GPU 和 MediaPipe"]
+fn local_preview_timing() -> Result<()> {
+    use std::time::Instant;
+    crate::runtime::configure_mediapipe()?;
+    let model = crate::runtime::model_path()?;
+    let hand = || -> Result<_> {
+        let [l, r] = crate::hand::capture::automatic(&model, [true, true], None);
+        Ok([l?, r?])
+    };
+    let started = Instant::now();
+    let reference = hand()?;
+    let hands_time = started.elapsed();
+    face::preview(&model)?;
+    let serial = started.elapsed();
+    let started = Instant::now();
+    let parallel = std::thread::scope(|s| -> Result<_> {
+        let worker = s.spawn(hand);
+        face::preview(&model)?;
+        worker.join().map_err(|_| anyhow::anyhow!("手部线程异常"))?
+    })?;
+    let elapsed = started.elapsed();
+    let drift = reference
+        .iter()
+        .flatten()
+        .zip(parallel.iter().flatten())
+        .map(|(a, b)| a.distance(*b))
+        .fold(0.0_f32, f32::max);
+    eprintln!("hand={hands_time:?} serial={serial:?} parallel={elapsed:?} drift={drift}");
+    anyhow::ensure!(drift < 0.001);
+    Ok(())
 }

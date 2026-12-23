@@ -47,6 +47,10 @@ pub fn render_body_frame(
     model_path: &Path,
     options: &BodyShotOptions,
 ) -> Result<FaceFrame> {
+    Ok(body_shot(model_path, options)?.0)
+}
+
+pub(super) fn body_shot(model_path: &Path, options: &BodyShotOptions) -> Result<(FaceFrame, LoadedCharacter)> {
     let loaded = load_glb(model_path)
         .with_context(|| format!("failed to load {}", model_path.display()))?;
     let mut renderer = pollster::block_on(GpuRenderer::new_with_size(
@@ -55,7 +59,7 @@ pub fn render_body_frame(
         options.height,
     ))
     .context("failed to create the WGPU renderer for the body snapshot")?;
-    render_body_frame_with(&mut renderer, &loaded, options)
+    Ok((render_body_frame_with(&mut renderer, &loaded, options)?, loaded))
 }
 
 /// 用已有渲染器渲染一张全身图。

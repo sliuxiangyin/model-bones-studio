@@ -29,10 +29,10 @@ pub(crate) fn run(
     live: Option<Arc<Mutex<StudioSculpt>>>,
     mut status: impl FnMut(String),
 ) -> Result<String> {
-    let stem = model.file_stem().context("无模型名")?.to_string_lossy();
-    let file = |suffix: &str| model.with_file_name(format!("{stem}_faceit_{suffix}.json"));
-    let out = file("morphs");
-    let edits = out.with_extension("sculpt.json");
+    let out = crate::regen::face_artifact(model, "morphs")?;
+    let edits = out.with_file_name(crate::project::files::SCULPT);
+    let weights_path = crate::regen::face_artifact(model, "weights")?;
+    let pose_path = crate::regen::face_artifact(model, "pose_reanchored")?;
     let before = [bytes(&out)?, bytes(&edits)?];
     ensure!(
         before[0].is_some() || before[1].is_none(),
@@ -46,11 +46,10 @@ pub(crate) fn run(
         "旧版没有可重放的校准参数；请选择备份后全自动生成"
     );
     let shell = loader::welded_head_shell(&l).context("未找到头壳")?;
-    let weights: Weights = serde_json::from_slice(
-        &fs::read(file("weights")).context("缺少当前模型的 FaceIt 权重表")?,
-    )?;
-    let table = if file("pose_reanchored").try_exists()? {
-        PoseTable::load(&file("pose_reanchored"))?
+    let weights: Weights =
+        serde_json::from_slice(&fs::read(weights_path).context("缺少当前模型的 FaceIt 权重表")?)?;
+    let table = if pose_path.try_exists()? {
+        PoseTable::load(&pose_path)?
     } else {
         status("根据当前模型地标重建姿态表".into());
         let points = faceit_landmarks::load(model)?.context("缺少重锚定姿态表和面部地标")?;
@@ -84,7 +83,8 @@ pub(crate) fn run(
     let id = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
-    let dir = out.with_extension(format!("backup-{id}"));
+    let dir = crate::project::data_dir(model, crate::project::Group::Backups)?
+        .join(format!("backup-{id}"));
     fs::create_dir(&dir)?;
     let paths = [&out, &edits];
     for (path, data) in paths.iter().zip(&before) {
@@ -94,12 +94,15 @@ pub(crate) fn run(
             ensure!(fs::read(backup)? == *data, "备份校验失败");
         }
     }
-    let stage = dir.join("new.json");
+    let staging = dir.join("stage");
+    fs::create_dir(&staging)?;
+    let stage = staging.join("new.json");
     fs::write(&stage, serde_json::to_vec(&baked)?)?;
     let mut next = StudioSculpt::load(&l, &stage)?.context("无法创建校准工程")?;
     let report = next.generate(keep.then_some(&old), &mut status)?;
     let mut next = StudioSculpt::load(&l, &stage)?.context("校准回读失败")?;
     next.runtime()?;
+    let jaw_message = refresh_jaw_preview(model, &out, &mut status);
     status("验证和保存校准结果".into());
     // 视口里的形态键工程和磁盘上的表可能不同步：模型刚打开、或表在别处
     // 被改过，都会让两者对不上。只有两件事必须挡住本次生成：视口里还有没
@@ -116,7 +119,7 @@ pub(crate) fn run(
         "生成期间文件已改变，取消替换"
     );
     replace_file(&stage, &out)?;
-    if let Err(e) = replace_file(&stage.with_extension("sculpt.json"), &edits) {
+    if let Err(e) = replace_file(&stage.with_file_name(crate::project::files::SCULPT), &edits) {
         if before[0].is_some() {
             let restore = dir.join("restore.json");
             fs::copy(dir.join(out.file_name().unwrap()), &restore)?;
@@ -126,6 +129,8 @@ pub(crate) fn run(
         }
         return Err(e).context("校准表写入失败，已回滚");
     }
+    // 两个文件均已发布，只清理空暂存目录，不触碰备份或残留文件。
+    let _ = fs::remove_dir(&staging);
     next.activate(&out);
     if let Some(current) = guard.as_mut() {
         **current = next;
@@ -139,8 +144,35 @@ pub(crate) fn run(
     if stale_live {
         msg = format!("{msg} · 视口里的形态键已过期，已换成新烘焙结果");
     }
+    if let Some(note) = jaw_message {
+        msg = format!("{msg} · {note}");
+    }
     status(msg.clone());
     Ok(msg)
+}
+
+// Local reference evaluator is opt-in, never run scripts from imported models.
+fn refresh_jaw_preview(model: &Path, out: &Path, status: &mut impl FnMut(String)) -> Option<String> {
+    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
+    let config = fs::read(tools.join("eight-local.json")).ok()?;
+    let cfg: serde_json::Value = serde_json::from_slice(&config).ok()?;
+    let project = out.parent()?.parent()?;
+    if project.canonicalize().ok()? != Path::new(cfg["project"].as_str()?).canonicalize().ok()?
+        || model.canonicalize().ok()? != Path::new(cfg["model"].as_str()?).canonicalize().ok()?
+    {
+        return None;
+    }
+    status("校验八点嘴型，输入变化时重新求值并验证三视图".into());
+    let result = std::process::Command::new(cfg["python"].as_str()?)
+        .arg(tools.join("rebuild_eight.py"))
+        .arg(cfg["blender"].as_str()?)
+        .arg(cfg["addon"].as_str()?)
+        .arg("--refresh")
+        .status();
+    Some(match result {
+        Ok(code) if code.success() => "八点嘴型包已校验".into(),
+        _ => "八点嘴型更新失败，请检查 Blender、标注和预览包".into(),
+    })
 }
 
 /// 检查视口里的形态键工程能不能被这次烘焙替换。
@@ -185,13 +217,13 @@ fn stale_live_source_does_not_block_the_bake() -> Result<()> {
     // 位置取（与 model-core 的 assets_root 同一个约定）。
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters");
     let source = assets.join("nren-12_preview.glb");
-    let dir = std::env::temp_dir().join(format!("lid-guard-{}", std::process::id()));
+    let dir = crate::project::workdir()?.join("lid-guard");
     fs::create_dir_all(&dir)?;
     let model = dir.join("fixture.glb");
     fs::copy(&source, &model)?;
     let morph = assets.join("nren-12_preview_faceit_morphs.json");
-    let stale = dir.join("stale_faceit_morphs.json");
-    let fresh = dir.join("fresh_faceit_morphs.json");
+    let stale = dir.join("stale.json");
+    let fresh = crate::regen::face_artifact(&model, "morphs")?;
     fs::copy(&morph, &stale)?;
     fs::copy(&morph, &fresh)?;
     let l = loader::load_glb(&model)?;
@@ -206,25 +238,26 @@ fn stale_live_source_does_not_block_the_bake() -> Result<()> {
         delta: Vec::new(),
     });
     assert!(check_live(&edited, &edited, &old).is_err());
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 #[ignore = "requires FaceIt test assets"]
 fn regenerate_live() -> Result<()> {
-    let source = runtime::model_path()?;
-    let dir = std::env::temp_dir().join(format!("lid-regenerate-{}", std::process::id()));
-    fs::create_dir(&dir)?;
+    use crate::project::files;
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters");
+    let dir = crate::project::workdir()?.join("lid-regenerate");
+    fs::create_dir_all(&dir)?;
     let model = dir.join("fixture.glb");
-    fs::copy(&source, &model)?;
-    for part in ["weights", "landmarks"] {
-        fs::copy(
-            source.with_file_name(format!("nren-12_preview_faceit_{part}.json")),
-            dir.join(format!("fixture_faceit_{part}.json")),
-        )?;
-    }
-    let file = dir.join("fixture_faceit_morphs.json");
+    fs::copy(assets.join("nren-12_preview.glb"), &model)?;
+    let weights = crate::regen::face_artifact(&model, "weights")?;
+    fs::copy(assets.join("nren-12_preview_faceit_weights.json"), &weights)?;
+    fs::copy(
+        assets.join("nren-12_preview_faceit_landmarks.json"),
+        faceit_landmarks::sidecar_path(&model)?,
+    )?;
+    let file = crate::regen::face_artifact(&model, "morphs")?;
+    let edits = file.with_file_name(files::SCULPT);
     let l = loader::load_glb(&model)?;
     let live = Arc::new(Mutex::new(StudioSculpt::load(&l, &file)?.unwrap()));
     let bake = |keep| run(&model, keep, Some(live.clone()), |_| {});
@@ -249,18 +282,12 @@ fn regenerate_live() -> Result<()> {
         s.action("抬高");
         assert!(s.action("保存更新"), "{}", s.note);
     }
-    let saved = fs::read(file.with_extension("sculpt.json"))?;
+    let saved = fs::read(&edits)?;
     let msg = bake(true)?;
     let backup = Path::new(msg.split_once(" · 备份 ").unwrap().1);
-    assert_eq!(
-        fs::read(backup.join("fixture_faceit_morphs.sculpt.json"))?,
-        saved
-    );
-    let read = || -> Result<serde_json::Value> {
-        Ok(serde_json::from_slice(&fs::read(
-            file.with_extension("sculpt.json"),
-        )?)?)
-    };
+    assert_eq!(fs::read(backup.join(files::SCULPT))?, saved);
+    assert!(!backup.join("stage").try_exists()?);
+    let read = || -> Result<serde_json::Value> { Ok(serde_json::from_slice(&fs::read(&edits)?)?) };
     let result = read()?;
     let cfg = &result["lid_manual_v1"]["eyeSquintLeft"];
     assert_eq!(cfg["ratio"], 25);
@@ -270,23 +297,9 @@ fn regenerate_live() -> Result<()> {
     bake(false)?;
     assert!(read()?["lid_manual_v1"].as_object().unwrap().is_empty());
     let before = fs::read(&file)?;
-    fs::rename(
-        dir.join("fixture_faceit_weights.json"),
-        dir.join("missing.json"),
-    )?;
+    assert_eq!(fs::read_dir(&dir)?.count(), 1, "模型目录只应有 GLB");
+    fs::rename(&weights, weights.with_extension("missing"))?;
     assert!(bake(true).is_err());
     assert_eq!(before, fs::read(&file)?);
-    for e in fs::read_dir(&dir)? {
-        let path = e?.path();
-        if path.is_dir() {
-            for f in fs::read_dir(&path)? {
-                fs::remove_file(f?.path())?;
-            }
-            fs::remove_dir(path)?;
-        } else {
-            fs::remove_file(path)?;
-        }
-    }
-    fs::remove_dir(dir)?;
     Ok(())
 }

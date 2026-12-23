@@ -41,7 +41,10 @@ pub struct BoneStats {
     pub sum: f64,
 }
 
-type Slots = ([u32; 4], [f32; 4]);
+/// 一个顶点的最终影响槽：whole-skeleton 关节下标 + 对应权重（和为 1）。
+///
+/// 权重涂抹只改这 32 字节，顶点的位置/法线/UV/贴图保持原样。
+pub type Slots = ([u32; 4], [f32; 4]);
 
 /// Use the actual uploaded slots, including eyelid bands added after palette solving.
 pub(crate) fn body_slots(parts: &[MeshPart], vertices: &[Vertex]) -> Vec<Slots> {
@@ -130,7 +133,20 @@ fn ray(vp: Mat4, pixel: (u32, u32), size: (u32, u32)) -> (Vec3, Vec3) {
     (start, at(1.) - start)
 }
 
-fn intersection(origin: Vec3, dir: Vec3, [a, b, c]: [Vec3; 3]) -> Option<(f32, usize)> {
+#[cfg(test)]
+fn intersection(origin: Vec3, dir: Vec3, points: [Vec3; 3]) -> Option<(f32, usize)> {
+    visible_intersection(origin, dir, points, [false; 3])
+}
+
+fn visible_intersection(
+    origin: Vec3,
+    dir: Vec3,
+    [a, b, c]: [Vec3; 3],
+    hidden: [bool; 3],
+) -> Option<(f32, usize)> {
+    if hidden == [true; 3] {
+        return None;
+    }
     let (e, f) = (b - a, c - a);
     let h = dir.cross(f);
     let det = e.dot(h);
@@ -147,6 +163,18 @@ fn intersection(origin: Vec3, dir: Vec3, [a, b, c]: [Vec3; 3]) -> Option<(f32, u
     }
     // Match vs_triangle's perspective-correct dominant-colour boundary and tie order.
     let a_weight = 1. - u - v;
+    if hidden != [false; 3] {
+        let weights = [a_weight, u, v];
+        let covered: f32 = (0..3).filter(|&i| hidden[i]).map(|i| weights[i]).sum();
+        if covered >= 0.5 {
+            return None;
+        }
+        let corner = (0..3)
+            .rev()
+            .filter(|&i| !hidden[i])
+            .max_by(|&i, &j| weights[i].total_cmp(&weights[j]))?;
+        return Some((t, corner));
+    }
     let corner = if v > u.max(a_weight) {
         2
     } else if u > a_weight {
@@ -231,7 +259,12 @@ pub(super) fn sample(
                     continue;
                 }
                 let points = ids.map(|v| posed[v - base]);
-                if let Some((t, corner)) = intersection(o, d, points)
+                let hidden = ids.map(|v| {
+                    r.region_bits
+                        .get(v)
+                        .is_some_and(|bit| bit & r.region_masks[0] != 0)
+                });
+                if let Some((t, corner)) = visible_intersection(o, d, points, hidden)
                     && t < closest
                 {
                     closest = t;
@@ -325,6 +358,19 @@ mod tests {
             }
             r.set_visible_parts(&|name, _| body.contains(name));
             let frame = r.render_interactive(cam, &pose, None, None, Some(&pixels), None)?;
+            r.set_region_masks(1 << 31, 0);
+            let colored = r.render_interactive(cam, &pose, None, None, Some(&pixels), None)?;
+            assert_eq!(colored.pick_ids, frame.pick_ids);
+            assert!(
+                colored.color != frame.color,
+                "{name}: missing region colors"
+            );
+            r.set_region_masks(0, 0);
+            let normal = r.render_interactive(cam, &pose, None, None, Some(&pixels), None)?;
+            assert!(
+                normal.color == frame.color,
+                "{name}: material did not restore"
+            );
             let ids = frame.pick_ids.unwrap();
             let mut hits = 0;
             for (pixel, id) in pixels.into_iter().zip(ids) {
@@ -347,6 +393,14 @@ mod tests {
             }
             eprintln!("{name} body hits={hits}");
             assert!(hits > 0);
+            let all = r.region_bits.iter().fold(0, |mask, bit| mask | bit);
+            assert_ne!(all, 0);
+            r.set_region_masks(all, 0);
+            let masked = r.render_interactive(cam, &pose, None, None, Some(&pixels), None)?;
+            assert!(masked.pick_ids.unwrap().iter().all(|&id| id == 0));
+            r.set_region_masks(0, all);
+            let restored = r.render_interactive(cam, &pose, None, None, Some(&pixels), None)?;
+            assert!(restored.pick_ids.unwrap().iter().any(|&id| id != 0));
             r.set_visible_parts(&|_, _| false);
             let hidden = r.render_interactive(cam, &pose, None, None, Some(&pixels), None)?;
             assert!(hidden.pick_ids.unwrap().iter().all(|&id| id == 0));

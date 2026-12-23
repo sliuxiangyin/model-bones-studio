@@ -26,6 +26,7 @@ pub use backend::{
     annotation_flash_pulse,
 };
 pub use service::{FaceSnapMesh, FrameMessage, PickRequest, RenderCommand, SharedRig, SharedRigHandle, SurfaceBridge, spawn_renderer};
+pub use service::{BrushAnswer, BrushAnswerKind, BrushCursor, BrushRequest, BrushRequestKind, BrushStroke, WeightBrush};
 
 // Domain aliases: moved to model-core, re-exported at this crate root so the
 // renderer's original `crate::pose` / `crate::skeleton` / ... paths still work.

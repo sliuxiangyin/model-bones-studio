@@ -12,7 +12,10 @@ use glam::{Mat4, Vec3};
 use crate::config::BoneName;
 use crate::face::{PartClassification, PartGeometry, PartKind};
 #[allow(unused_imports)]
-use crate::face_bones::{FacialBoneSpec, LidBand, ShaBounds, ShellMesh, derive_facial_bones, glb_bounds_to_sha, glb_point_to_sha};
+use crate::face_bones::{
+    FacialBoneSpec, LidBand, ShaBounds, ShellMesh, derive_facial_bones, glb_bounds_to_sha,
+    glb_point_to_sha,
+};
 #[allow(unused_imports)]
 use crate::face_shell::{LipWindow, MouthSheet, WeldedShell, smoothstep, weld};
 use crate::landmarks::{LandmarkCandidate, propose_t_pose_landmarks};
@@ -41,7 +44,6 @@ const FRONT_FADE: f32 = 0.06;
 /// 睫毛不能按 `z >= lid_z` 一刀切：睑缘恰好切在睫毛中间时，一根睫毛会一半
 /// 跟睑骨、一半留 head，眨眼时从中间断开。在这个半宽内做 lid↔head 渐变。
 const LASH_BLEND: f32 = 0.008;
-
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -82,12 +84,20 @@ impl Vertex {
     }
 }
 
-
-/// 下牙部件的几何（口裂定标靠它）。
-
-mod weights;
+mod binding;
 mod binding_cache;
+mod original;
+pub mod painted;
+mod regions;
+mod smplx;
+/// 下牙部件的几何（口裂定标靠它）。
+mod weights;
+/// 口腔部件（上下牙、舌头）的几何提取。
+pub mod mouth;
+pub use binding::{BindingMode, configure_binding, load_glb_with_binding};
+pub use mouth::{mouth_parts, MouthKind, MouthPart};
 use binding_cache::{BindingInputs, Strategy};
+pub use regions::{BodyRegion, BodyRegionMap, CoarseRegions};
 mod hand_fit;
 mod hand_markers;
 #[cfg(test)]
@@ -95,11 +105,15 @@ mod hand_tests;
 #[cfg(test)]
 mod jaw_tests;
 #[cfg(test)]
-mod part_sidecar_tests;
-#[cfg(test)]
 mod part_rules_tests;
+#[cfg(test)]
+mod part_sidecar_tests;
 
-use weights::{apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules, apply_jaw_region_gate, derive_face_bones, face_front_limit, head_region_floor, head_shell, head_shell_part, lower_teeth_geometry};
+use weights::{
+    apply_brow_weight_rules, apply_face_weight_rules, apply_hand_weight_rules,
+    apply_jaw_region_gate, derive_face_bones, face_front_limit, head_region_floor, head_shell,
+    head_shell_part, lower_teeth_geometry,
+};
 
 pub const BODY_NODE_NAME: &str = "3d人物头部模型";
 
@@ -151,11 +165,15 @@ impl ComponentRegistry {
     }
 
     fn id_for(&mut self, node: usize, name: &str) -> u32 {
-        if let Some(&id) = self.ids.get(&node) { return id; }
+        if let Some(&id) = self.ids.get(&node) {
+            return id;
+        }
         let mut label = name.to_string();
         if self.reserved.get(name).is_some_and(|n| *n > 1) {
             label = format!("{name} [#{node}]");
-            while self.reserved.contains_key(&label) { label.push('′'); }
+            while self.reserved.contains_key(&label) {
+                label.push('′');
+            }
             self.reserved.insert(label.clone(), 1);
         }
         let id = self.names.len() as u32 + 1;
@@ -189,6 +207,11 @@ pub struct LoadedCharacter {
     pub skeleton: Arc<DraftSkeleton>,
     pub body_mesh: Arc<BodyMesh>,
     pub weights: Arc<SkinWeights>,
+    /// Imported skin stays untouched and has no inferred ownership map.
+    pub regions: Option<Arc<BodyRegionMap>>,
+    /// Display-only labels are also available for unmodified imported skins.
+    pub display_regions: Arc<BodyRegionMap>,
+    pub coarse_regions: Arc<CoarseRegions>,
     pub center: Vec3,
     pub radius: f32,
     /// Every primitive of the file, in load order.
@@ -258,7 +281,11 @@ fn body_annotation_file(landmarks: &[LandmarkCandidate]) -> BodyAnnotation {
                 sha_position: p.position.to_array(),
                 confidence: p.confidence,
                 confirmed: p.confirmed,
-                source: if p.edited { "manual".into() } else { "geometry_t_pose".into() },
+                source: if p.edited {
+                    "manual".into()
+                } else {
+                    "geometry_t_pose".into()
+                },
                 auto_position: Some(p.auto_position.to_array()),
                 edited: p.edited,
             })
@@ -266,7 +293,9 @@ fn body_annotation_file(landmarks: &[LandmarkCandidate]) -> BodyAnnotation {
     }
 }
 
-fn body_annotation_file_from_points(points: &[crate::annotation::AnnotationPoint]) -> BodyAnnotation {
+fn body_annotation_file_from_points(
+    points: &[crate::annotation::AnnotationPoint],
+) -> BodyAnnotation {
     BodyAnnotation {
         version: 1,
         vertex_signature: String::new(),
@@ -278,7 +307,11 @@ fn body_annotation_file_from_points(points: &[crate::annotation::AnnotationPoint
                 sha_position: p.position.to_array(),
                 confidence: p.confidence,
                 confirmed: p.confirmed,
-                source: if p.edited { "manual".into() } else { "geometry_t_pose".into() },
+                source: if p.edited {
+                    "manual".into()
+                } else {
+                    "geometry_t_pose".into()
+                },
                 auto_position: Some(p.auto_position.to_array()),
                 edited: p.edited,
             })
@@ -287,8 +320,14 @@ fn body_annotation_file_from_points(points: &[crate::annotation::AnnotationPoint
 }
 
 pub fn save_body_landmarks(path: &Path, loaded: &LoadedCharacter) -> Result<()> {
-    let target = path.with_extension("body-landmarks.json");
-    if target.try_exists()? { return Ok(()); } // load_glb validated the existing annotations.
+    let target = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::BODY_LANDMARKS,
+    )?;
+    if target.try_exists()? {
+        return Ok(());
+    } // load_glb validated the existing annotations.
     let mut data = body_annotation_file(&loaded.landmarks);
     data.vertex_signature = body_annotation_signature(&loaded.body_mesh.positions);
     let bytes = serde_json::to_vec_pretty(&data)?;
@@ -303,19 +342,35 @@ pub fn save_body_landmarks(path: &Path, loaded: &LoadedCharacter) -> Result<()> 
 ///
 /// Keeps a `.bak` copy of the previous sidecar and swaps the new file in
 /// atomically; the existing version/vertex-signature checks still guard reloads.
-pub fn write_body_annotations(path: &Path, signature: &str, points: &[crate::annotation::AnnotationPoint]) -> Result<()> {
+pub fn write_body_annotations(
+    path: &Path,
+    signature: &str,
+    points: &[crate::annotation::AnnotationPoint],
+) -> Result<()> {
     write_body_annotations_with_sources(path, signature, points, &[])
 }
 
 /// Preserve detection provenance when only an unrelated marker was edited.
-pub fn write_body_annotations_with_sources(path: &Path, signature: &str, points: &[crate::annotation::AnnotationPoint], refreshed: &[&str]) -> Result<()> {
-    let target = path.with_extension("body-landmarks.json");
+pub fn write_body_annotations_with_sources(
+    path: &Path,
+    signature: &str,
+    points: &[crate::annotation::AnnotationPoint],
+    refreshed: &[&str],
+) -> Result<()> {
+    let target = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::BODY_LANDMARKS,
+    )?;
     let mut data = body_annotation_file_from_points(points);
     let previous = body_landmark_sources(path);
     for point in data.points.iter_mut().filter(|p| !p.edited) {
         if refreshed.contains(&point.id.as_str()) {
             point.source = "mediapipe_pose".into();
-        } else if let Some(source) = previous.get(&point.id).filter(|s| s.starts_with("mediapipe_")) {
+        } else if let Some(source) = previous
+            .get(&point.id)
+            .filter(|s| s.starts_with("mediapipe_"))
+        {
             point.source.clone_from(source);
         }
     }
@@ -326,7 +381,8 @@ pub fn write_body_annotations_with_sources(path: &Path, signature: &str, points:
     let bytes = serde_json::to_vec_pretty(&data)?;
     if target.try_exists()? {
         let backup = target.with_extension("json.bak");
-        std::fs::copy(&target, &backup).with_context(|| format!("备份 {} 失败", target.display()))?;
+        std::fs::copy(&target, &backup)
+            .with_context(|| format!("备份 {} 失败", target.display()))?;
     }
     let temp = target.with_extension(format!("json.{}.tmp", std::process::id()));
     std::fs::write(&temp, bytes)?;
@@ -369,7 +425,11 @@ pub fn merge_body_detection(
     base: &[LandmarkCandidate],
     detected: &[DetectedBodyPoint],
 ) -> Result<DetectionMerge> {
-    let target = path.with_extension("body-landmarks.json");
+    let target = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::BODY_LANDMARKS,
+    )?;
     // Start from the existing sidecar when it belongs to this model, otherwise
     // from the geometric candidates.
     let existing = std::fs::read(&target)
@@ -421,7 +481,8 @@ pub fn merge_body_detection(
     let bytes = serde_json::to_vec_pretty(&file)?;
     if target.try_exists()? {
         let backup = target.with_extension("json.bak");
-        std::fs::copy(&target, &backup).with_context(|| format!("备份 {} 失败", target.display()))?;
+        std::fs::copy(&target, &backup)
+            .with_context(|| format!("备份 {} 失败", target.display()))?;
     }
     let temp = target.with_extension(format!("json.{}.tmp", std::process::id()));
     std::fs::write(&temp, bytes)?;
@@ -434,7 +495,8 @@ pub fn merge_body_detection(
 /// The Studio binds a character itself, so a model that already has a rig is
 /// reported rather than silently re-bound.
 pub fn glb_skin_count(path: &Path) -> Result<usize> {
-    let gltf = gltf::Gltf::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    let gltf =
+        gltf::Gltf::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     Ok(gltf.document.skins().len())
 }
 
@@ -460,7 +522,9 @@ pub fn part_classification_signature(parts: &[PartGeometry]) -> String {
         part.node.hash(&mut hasher);
         part.primitive.hash(&mut hasher);
         part.triangles.hash(&mut hasher);
-        for value in [part.min.x, part.min.y, part.min.z, part.max.x, part.max.y, part.max.z] {
+        for value in [
+            part.min.x, part.min.y, part.min.z, part.max.x, part.max.y, part.max.z,
+        ] {
             value.to_bits().hash(&mut hasher);
         }
     }
@@ -478,9 +542,19 @@ pub fn restore_part_classifications(
     signature: &str,
     classifications: &mut [PartClassification],
 ) {
-    let target = path.with_extension("part-classification.json");
-    let Ok(bytes) = std::fs::read(&target) else { return };
-    let Ok(file) = serde_json::from_slice::<PartClassificationFile>(&bytes) else { return };
+    let Ok(target) = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::PART_CLASSIFICATION,
+    ) else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(&target) else {
+        return;
+    };
+    let Ok(file) = serde_json::from_slice::<PartClassificationFile>(&bytes) else {
+        return;
+    };
     if file.version != 1 || file.geometry_signature != signature {
         for entry in classifications.iter_mut() {
             entry.note = format!("{}（部件几何已变化，旧的人工确认作废）", entry.note);
@@ -488,7 +562,9 @@ pub fn restore_part_classifications(
         return;
     }
     for saved in &file.parts {
-        let Some(kind) = PartKind::from_label(&saved.kind) else { continue };
+        let Some(kind) = PartKind::from_label(&saved.kind) else {
+            continue;
+        };
         let Some(entry) = classifications
             .iter_mut()
             .find(|entry| entry.node == saved.node && entry.primitive == saved.primitive)
@@ -511,7 +587,11 @@ pub fn write_part_classifications(
     signature: &str,
     manual: &[(String, usize, PartKind)],
 ) -> Result<()> {
-    let target = path.with_extension("part-classification.json");
+    let target = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::PART_CLASSIFICATION,
+    )?;
     if manual.is_empty() {
         if target.try_exists()? {
             std::fs::remove_file(&target)?;
@@ -540,7 +620,13 @@ pub fn write_part_classifications(
 /// 哪些只是几何比例估出来的——后者正是这套流程要替换掉的东西，不能拿来
 /// 当测量结果用。
 pub fn body_landmark_sources(path: &Path) -> HashMap<String, String> {
-    let target = path.with_extension("body-landmarks.json");
+    let Ok(target) = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::BODY_LANDMARKS,
+    ) else {
+        return HashMap::new();
+    };
     let Ok(bytes) = std::fs::read(&target) else {
         return HashMap::new();
     };
@@ -554,33 +640,68 @@ pub fn body_landmark_sources(path: &Path) -> HashMap<String, String> {
         .collect()
 }
 
-fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [LandmarkCandidate]) -> Result<()> {
-    let target = path.with_extension("body-landmarks.json");
-    if !target.try_exists()? { return Ok(()); }
+fn restore_body_landmarks(
+    path: &Path,
+    signature: u64,
+    landmarks: &mut [LandmarkCandidate],
+) -> Result<()> {
+    let target = crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::BODY_LANDMARKS,
+    )?;
+    if !target.try_exists()? {
+        return Ok(());
+    }
     let saved: BodyAnnotation = serde_json::from_slice(&std::fs::read(&target)?)
         .with_context(|| format!("无法解析 {}", target.display()))?;
-    anyhow::ensure!(saved.version == 1 && saved.vertex_signature == format!("{signature:016x}"), "身体标注版本或模型签名不符: {}", target.display());
+    anyhow::ensure!(
+        saved.version == 1 && saved.vertex_signature == format!("{signature:016x}"),
+        "身体标注版本或模型签名不符: {}",
+        target.display()
+    );
     // Legacy files contain only the original body points. Never replace a
     // fresh hand fit with unedited coordinates from an older detection.
     let mut ids = std::collections::HashSet::new();
     for point in &saved.points {
-        anyhow::ensure!(ids.insert(&point.id) && (crate::annotation::is_finger_marker(&point.id) || landmarks.iter().any(|lm| lm.id == point.id)),
-            "重复或无法匹配的身体标注: {}", point.id);
+        anyhow::ensure!(
+            ids.insert(&point.id)
+                && (crate::annotation::is_finger_marker(&point.id)
+                    || landmarks.iter().any(|lm| lm.id == point.id)),
+            "重复或无法匹配的身体标注: {}",
+            point.id
+        );
     }
     for current in landmarks {
         let finger = crate::annotation::is_finger_marker(current.id);
-        if finger && !saved.points.iter().any(|p| p.id == current.id && (p.edited || p.confirmed)) {
+        if finger
+            && !saved
+                .points
+                .iter()
+                .any(|p| p.id == current.id && (p.edited || p.confirmed))
+        {
             continue;
         }
-        let p = saved.points.iter().find(|p| p.id == current.id).with_context(|| format!("缺少身体标注 {}", current.id))?;
+        let p = saved
+            .points
+            .iter()
+            .find(|p| p.id == current.id)
+            .with_context(|| format!("缺少身体标注 {}", current.id))?;
         let position = Vec3::from_array(p.sha_position);
-        anyhow::ensure!(position.is_finite() && (0.0..=1.0).contains(&p.confidence), "无效坐标或置信度: {}", p.id);
+        anyhow::ensure!(
+            position.is_finite() && (0.0..=1.0).contains(&p.confidence),
+            "无效坐标或置信度: {}",
+            p.id
+        );
         current.position = position;
-        current.auto_position = if finger { current.auto_position } else { p
-            .auto_position
-            .map(Vec3::from_array)
-            .filter(|value| value.is_finite())
-            .unwrap_or(position) };
+        current.auto_position = if finger {
+            current.auto_position
+        } else {
+            p.auto_position
+                .map(Vec3::from_array)
+                .filter(|value| value.is_finite())
+                .unwrap_or(position)
+        };
         current.edited = p.edited;
         current.confidence = p.confidence;
         current.confirmed = p.confirmed;
@@ -589,7 +710,7 @@ fn restore_body_landmarks(path: &Path, signature: u64, landmarks: &mut [Landmark
 }
 
 pub fn load_glb(path: &Path) -> Result<LoadedCharacter> {
-    read_character(path, Strategy::Default).map(|(loaded, _)| loaded)
+    load_glb_with_binding(path, binding::startup())
 }
 
 /// Experimental solvers share the local rules and vertex assembly, but never
@@ -600,9 +721,16 @@ pub fn load_glb_with_solver(path: &Path, solver: &dyn WeightSolver) -> Result<Lo
 
 /// Keep the original binary chunk alive for rendering; CPU-only callers drop it immediately.
 pub fn load_glb_with_images(path: &Path) -> Result<(LoadedCharacter, gltf::Gltf, Vec<u32>)> {
-    let (mut loaded, file) = read_character(path, Strategy::Default)?;
+    let (mut loaded, file) = read_character(path, Strategy::Selected(binding::startup()))?;
     let images = textures::compact(&mut loaded.vertices);
     Ok((loaded, file, images))
+}
+
+/// Explicit body reload keeps the selected solver and refreshes adaptive weights.
+pub fn rebuild_body_binding(path: &Path) -> Result<LoadedCharacter> {
+    let (mut loaded, _) = read_character(path, Strategy::Rebuild(binding::startup()))?;
+    textures::compact(&mut loaded.vertices);
+    Ok(loaded)
 }
 
 /// Wall time inside the real loader, excluding file I/O and skeleton construction.
@@ -618,15 +746,35 @@ pub fn load_glb_profiled(path: &Path) -> Result<(LoadedCharacter, WeightTiming)>
     Ok((character, timing))
 }
 
-fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacter, gltf::Gltf)> {
-    let gltf = gltf::Gltf::open(path).with_context(|| format!("failed to load GLB {}", path.display()))?;
+pub mod partition;
+
+struct SceneInput {
+    gltf: gltf::Gltf,
+    vertices: Vec<Vertex>,
+    indices: Vec<u32>,
+    parts: Vec<MeshPart>,
+    components: Vec<Component>,
+    body_points: Vec<Vec3>,
+    body_triangles: Vec<[u32; 3]>,
+    body_ranges: Vec<(u32, usize, usize)>,
+}
+
+fn read_scene(path: &Path, automatic: bool) -> Result<SceneInput> {
+    // 先选定工程：后续侧车与缓存都按工作目录解析，不再从 GLB 旁边派生。
+    let _project = crate::project::check_model(path)?;
+    let gltf =
+        gltf::Gltf::open(path).with_context(|| format!("failed to load GLB {}", path.display()))?;
     let blob = gltf.blob.as_deref().ok_or_else(|| {
         anyhow!(
             "{} 是 glTF JSON（.gltf）而不是二进制 .glb：Blender 导出时请把格式选成「glTF Binary (.glb)」，并确保导出的是带三角面的网格对象",
             path.display()
         )
     })?;
-    let scene = gltf.document.default_scene().or_else(|| gltf.document.scenes().next()).ok_or_else(|| anyhow!("GLB has no scene"))?;
+    let scene = gltf
+        .document
+        .default_scene()
+        .or_else(|| gltf.document.scenes().next())
+        .ok_or_else(|| anyhow!("GLB has no scene"))?;
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let mut body_points = Vec::new();
@@ -639,16 +787,83 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
     for node in gltf.document.nodes().filter(|n| n.mesh().is_some()) {
         registry.reserve(node.name().unwrap_or(&format!("node_{}", node.index())));
     }
-    let body = select_body(&scene)?;
+    let body = if automatic {
+        select_body(&scene)?
+    } else {
+        usize::MAX
+    };
     for node in scene.nodes() {
-        append_node(node, body, Mat4::IDENTITY, blob, &mut vertices, &mut indices, &mut body_points, &mut body_triangles, &mut body_ranges, &mut parts, &mut registry)?;
+        append_node(
+            node,
+            body,
+            Mat4::IDENTITY,
+            blob,
+            &mut vertices,
+            &mut indices,
+            &mut body_points,
+            &mut body_triangles,
+            &mut body_ranges,
+            &mut parts,
+            &mut registry,
+        )?;
     }
-    if vertices.is_empty() || indices.is_empty() { return Err(anyhow!("GLB contains no triangle geometry")); }
+    if vertices.is_empty() || indices.is_empty() {
+        return Err(anyhow!("GLB contains no triangle geometry"));
+    }
     // Build the component inventory from the registry. Index 0 is background.
-    let mut components = vec![Component { name: String::new() }];
+    let mut components = vec![Component {
+        name: String::new(),
+    }];
     for name in &registry.names {
         components.push(Component { name: name.clone() });
     }
+    Ok(SceneInput {
+        gltf,
+        vertices,
+        indices,
+        parts,
+        components,
+        body_points,
+        body_triangles,
+        body_ranges,
+    })
+}
+
+fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacter, gltf::Gltf)> {
+    read_with_partition(path, strategy, partition::confirmed(path)?)
+}
+
+/// Build a candidate without touching the last confirmed segmentation.
+pub fn load_partition_candidate(
+    path: &Path,
+    record: partition::Record,
+) -> Result<(LoadedCharacter, gltf::Gltf, Vec<u32>)> {
+    let (mut loaded, file) =
+        read_with_partition(path, Strategy::Selected(binding::startup()), Some(record))?;
+    let images = textures::compact(&mut loaded.vertices);
+    Ok((loaded, file, images))
+}
+
+fn read_with_partition(
+    path: &Path,
+    strategy: Strategy<'_>,
+    manual: Option<partition::Record>,
+) -> Result<(LoadedCharacter, gltf::Gltf)> {
+    let scene = read_scene(path, manual.is_none())?;
+    let initial_signature = manual.is_none().then(|| partition::signature(&scene));
+    if let Some(record) = &manual {
+        record.validate(&scene, true)?;
+    }
+    let SceneInput {
+        gltf,
+        mut vertices,
+        indices,
+        mut parts,
+        components,
+        mut body_points,
+        mut body_triangles,
+        mut body_ranges,
+    } = scene;
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
     for vertex in &vertices {
@@ -672,13 +887,34 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
             )
         })
         .collect();
-    let body_part = parts.iter().find(|part| part.is_body).context("主体缺少三角面")?;
+    let body_part = parts
+        .iter()
+        .enumerate()
+        .find(|(i, part)| manual.as_ref().map_or(part.is_body, |m| m.body[*i]))
+        .context("主体缺少三角面")?
+        .1;
     let part_signature = part_classification_signature(&part_geometry);
     let mut classifications = crate::face::parts::classify_body(&part_geometry, &body_part.node);
     restore_part_classifications(path, &part_signature, &mut classifications);
+    if let Some(record) = &manual {
+        for (c, &selected) in classifications.iter_mut().zip(&record.body) {
+            if selected {
+                c.kind = PartKind::Body;
+                c.confirmed = true;
+                c.note = "人工确认主体".into();
+            } else if c.kind == PartKind::Body {
+                c.confirmed = false;
+            }
+        }
+    }
     crate::face::parts::apply_body_selection(
-        &mut parts, &classifications, &vertices, &indices,
-        &mut body_points, &mut body_triangles, &mut body_ranges,
+        &mut parts,
+        &classifications,
+        &vertices,
+        &indices,
+        &mut body_points,
+        &mut body_triangles,
+        &mut body_ranges,
     )?;
     // Body height in the SHA Z-up frame, computed exactly like the landmark
     // generator so draft bones and candidates share one scale reference.
@@ -689,26 +925,55 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
         body_max = body_max.max(*point);
     }
     let height = (body_max.z - body_min.z).max(1e-5);
-    anyhow::ensure!(height.is_finite() && height > 1e-5 && !body_triangles.is_empty(), "主体高度无效或缺少三角面");
-    let mut landmarks = propose_t_pose_landmarks(&body_points);
-    let signature = crate::hand_bones::vertex_signature(&body_points);
+    anyhow::ensure!(
+        height.is_finite() && height > 1e-5 && !body_triangles.is_empty(),
+        "主体高度无效或缺少三角面"
+    );
+    let body_mesh = Arc::new(BodyMesh {
+        positions: body_points,
+        triangles: body_triangles,
+    });
+    let body_points = &body_mesh.positions;
+    let signature = crate::hand_bones::vertex_signature(body_points);
+    let propose = |hints: &CoarseRegions| {
+        let mut landmarks = propose_t_pose_landmarks(body_points);
+        for point in &mut landmarks {
+            if let Some(p) = hints.recover_anchor(point.id, point.position) {
+                point.position = p;
+                point.auto_position = p;
+            }
+        }
+        landmarks
+    };
     // P2-7：手部 21 点来自 GLB 旁的 sidecar（`--bake-hands` 烘焙）。缺失/过期
     // 就不加指骨——宁可少 30 根骨，也不拿估算坐标冒充实测关节。
     let (mut hands, hand_note) = crate::hand_bones::load_sidecar(path, signature);
     if let Some(set) = &mut hands {
         for hand in [&mut set.left, &mut set.right].into_iter().flatten() {
-            hand_fit::center_joints(hand, &body_points, &body_triangles);
+            hand_fit::center_joints(hand, body_points, &body_mesh.triangles);
         }
     }
+    // Bootstrap only. Both initial and subsequent loads build the final rig from the same labels.
+    let labels = if let Some(record) = &manual {
+        record.selected_labels(&parts)
+    } else {
+        let hints = CoarseRegions::prepare(path, &body_mesh, signature);
+        let mut seed = propose(&hints);
+        let mut seed_hands = hands.clone();
+        hand_markers::restore(path, signature, &mut seed, &mut seed_hands)?;
+        let rig = generate_draft_skeleton(&seed, height, seed_hands.as_ref())
+            .map_err(anyhow::Error::msg)?;
+        BodyRegionMap::detect(&hints, &body_mesh, &rig).labels
+    };
+    let coarse_regions = Arc::new(CoarseRegions::from_labels(&body_mesh, &labels));
+    let mut landmarks = propose(&coarse_regions);
     hand_markers::restore(path, signature, &mut landmarks, &mut hands)?;
     let skeleton = Arc::new(
-        generate_draft_skeleton(&landmarks, height, hands.as_ref())
-            .map_err(anyhow::Error::msg)?,
+        generate_draft_skeleton(&landmarks, height, hands.as_ref()).map_err(anyhow::Error::msg)?,
     );
     // P1-2: simplified auto weights for the body mesh only. The solver is
     // behind `WeightSolver` so a diffusion solver can replace it later
     // without touching this call site.
-    let body_mesh = Arc::new(BodyMesh { positions: body_points, triangles: body_triangles });
     crate::face::parts::refine_bindings(&part_geometry, &mut classifications, &landmarks);
     // 头壳（焊接后）：面部骨与口裂曲线都在它上面推导，只算一次。
     let shell = head_shell(&parts, &vertices, &indices);
@@ -719,21 +984,30 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
         // 下牙包围盒中心 = 下颌侧参考点：唇缘定向靠它保证负侧恒为下颌侧。
         let jaw_reference = (lower.min + lower.max) * 0.5;
         let front_limit = face_front_limit(lower.min.y, lower.max.y);
-        MouthSheet::build(
+        let points = crate::face::faceit::load(path).unwrap_or_else(|error| {
+            eprintln!("FaceIt lip constraints unavailable: {error}");
+            None
+        });
+        MouthSheet::build_guided(
             &shell.mesh,
             &window,
             lower.min.x,
             lower.max.x,
             jaw_reference,
             front_limit,
+            points.as_deref(),
         )
     });
     // P2-6: 眉骨要进权重调色板，所以面部骨必须在通用求解器之前补进骨架；
     // 否则 `brow_l/r` 不在 palette 里，眉周权重带无从写起。
     let mut skeleton = skeleton.as_ref().clone();
     let brow_meshes = brow_meshes(&parts, &vertices, &classifications);
-    let (facial_specs, mut lid_bands) =
-        derive_face_bones(shell.as_ref().map(|shell| &shell.mesh), &part_geometry, &classifications, &brow_meshes);
+    let (facial_specs, mut lid_bands) = derive_face_bones(
+        shell.as_ref().map(|shell| &shell.mesh),
+        &part_geometry,
+        &classifications,
+        &brow_meshes,
+    );
     // Boundary loops can be traversed either way. Fix the projection order so
     // reversing a segment cannot change the last bits of eyelid weights.
     for band in &mut lid_bands {
@@ -748,9 +1022,18 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
     // C3: 眼球骨原先落在 landmark 估的点（`center_x ± width*0.036`），绕它转
     // 等于让眼珠在眼窝里打滑。这里把它挪到眼球部件包围盒中心——和上睑骨用的
     // 是同一个球心，眨眼与转眼才绕同一根轴。
-    let eye_pivots = relocate_eye_pivots(&mut skeleton, &part_geometry, &classifications, &landmarks);
-    let skeleton = Arc::new(skeleton);
-    let (solved_weights, hand_rebuilt) = BindingInputs {
+    let eye_pivots =
+        relocate_eye_pivots(&mut skeleton, &part_geometry, &classifications, &landmarks);
+    let regions = BodyRegionMap::from_labels(labels, &body_mesh, &skeleton)?;
+    if let Some(key) = initial_signature {
+        partition::initialize(path, key, &parts, vertices.len(), &regions.labels)?;
+    }
+    let binding::Bound {
+        weights: solved_weights,
+        hands: hand_rebuilt,
+        source_rig,
+    } = BindingInputs {
+        regions: Some(&regions),
         mesh: &body_mesh,
         skeleton: &skeleton,
         geometry: &part_geometry,
@@ -761,8 +1044,11 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
         facial: &facial_specs,
         parts: &parts,
         landmarks: &landmarks,
-    }.bind(strategy, &vertices, &indices)?;
-    let weights = Arc::new(solved_weights);
+    }
+    .bind(strategy, &gltf, &mut vertices, &indices)?;
+    let original = source_rig.is_some();
+    let skeleton = Arc::new(source_rig.unwrap_or(skeleton));
+    let mut weights = Arc::new(solved_weights);
     // P1-3: backfill skin attributes on the body vertices. Non-body meshes
     // keep their root binding so un-bound parts stay at their bind pose.
     anyhow::ensure!(
@@ -784,7 +1070,14 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
     // part geometry, and bone assignment needs the finished skeleton.
     let mut classifications = classifications;
     crate::face::assign_bones(&mut classifications, &part_geometry, &skeleton);
-    crate::face::parts::bind_shared_eyes(&parts, &mut classifications, &mut vertices, &skeleton);
+    if !original {
+        crate::face::parts::bind_shared_eyes(
+            &parts,
+            &mut classifications,
+            &mut vertices,
+            &skeleton,
+        );
+    }
     let bone_index_by_name: HashMap<&str, usize> = skeleton
         .bones
         .iter()
@@ -796,11 +1089,15 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
     // 归睑骨，其余归 head。
     let mut lash_splits: Vec<(String, usize, f32, f32)> = Vec::new();
     for (index, entry) in classifications.iter().enumerate() {
-        if !entry.confirmed {
+        if original || !entry.confirmed {
             continue;
         }
-        let Some(bone_name) = entry.bone.as_deref() else { continue };
-        let Some(&bone_index) = bone_index_by_name.get(bone_name) else { continue };
+        let Some(bone_name) = entry.bone.as_deref() else {
+            continue;
+        };
+        let Some(&bone_index) = bone_index_by_name.get(bone_name) else {
+            continue;
+        };
         let Some(part) = parts
             .iter()
             .find(|part| part.node == entry.node && part.primitive == entry.primitive)
@@ -864,8 +1161,12 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
         } else {
             BoneName::LidUpperR.as_str()
         };
-        let Some(&lid_index) = bone_index_by_name.get(lid_name) else { continue };
-        let Some(&head_index) = bone_index_by_name.get(BoneName::Head.as_str()) else { continue };
+        let Some(&lid_index) = bone_index_by_name.get(lid_name) else {
+            continue;
+        };
+        let Some(&head_index) = bone_index_by_name.get(BoneName::Head.as_str()) else {
+            continue;
+        };
         for offset in 0..part.vertex_count {
             let vertex = &mut vertices[part.vertex_start + offset];
             let sha = glb_point_to_sha(Vec3::from_array(vertex.position));
@@ -895,11 +1196,15 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
     }
     // P2-2 修正：上睑权重带。睑皮不是独立网格，它就在头壳里——眨眼靠的是
     // 头壳顶点的权重带上睑骨，而不是靠刚性挂接的睫毛。
-    if let Some((base, count, body_base)) = body_ranges.first().copied() {
+    if let Some((base, count, body_base)) = body_ranges.first().copied().filter(|_| !original) {
         for band in &lid_bands {
-            let Some(&lid_index) = bone_index_by_name.get(band.bone.as_str()) else { continue };
+            let Some(&lid_index) = bone_index_by_name.get(band.bone.as_str()) else {
+                continue;
+            };
             for offset in 0..count {
-                let Some(point) = body_mesh.positions.get(body_base + offset).copied() else { break };
+                let Some(point) = body_mesh.positions.get(body_base + offset).copied() else {
+                    break;
+                };
                 let weight = band.weight(point);
                 if weight <= 1e-4 {
                     continue;
@@ -936,11 +1241,15 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
     // B2：下睑带。下睑皮肤给上睑骨（铰链骨）**正**权重——眼睑开合绕同一根
     // 过眼球球心的横轴，下睑在轴下方，跟着铰链骨转就自然上抬（反向运动是
     // 旋转自带的，不是负权重给的）。峰值在下睑缘，向下衰减，内外眦 taper 到 0。
-    if let Some((base, count, body_base)) = body_ranges.first().copied() {
+    if let Some((base, count, body_base)) = body_ranges.first().copied().filter(|_| !original) {
         for band in &lid_bands {
-            let Some(&lid_index) = bone_index_by_name.get(band.bone.as_str()) else { continue };
+            let Some(&lid_index) = bone_index_by_name.get(band.bone.as_str()) else {
+                continue;
+            };
             for offset in 0..count {
-                let Some(point) = body_mesh.positions.get(body_base + offset).copied() else { break };
+                let Some(point) = body_mesh.positions.get(body_base + offset).copied() else {
+                    break;
+                };
                 let weight = band.lower_weight(point);
                 if weight <= 1e-4 {
                     continue;
@@ -974,6 +1283,15 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
             }
         }
     }
+    // 手绘层最后应用，自动绑定缓存始终只含求解结果。
+    painted::apply(
+        path,
+        &body_mesh,
+        &skeleton,
+        &body_ranges,
+        &mut vertices,
+        &mut weights,
+    )?;
     let head_shell = body_ranges
         .first()
         .copied()
@@ -982,13 +1300,35 @@ fn read_character(path: &Path, strategy: Strategy<'_>) -> Result<(LoadedCharacte
             count,
             body_base,
         });
-    Ok((LoadedCharacter {
-        vertices, indices, components, landmarks, skeleton, body_mesh, weights, center,
-        radius: radius.max(0.01), parts, classifications, part_signature,
-        facial_bones, eye_pivots, lid_bands,
-        head_shell, mouth_sheet,
-        hands, hand_note, hand_rebuilt,
-    }, gltf))
+    let display_regions = Arc::new(regions);
+    Ok((
+        LoadedCharacter {
+            regions: (!original).then(|| display_regions.clone()),
+            display_regions,
+            coarse_regions,
+            vertices,
+            indices,
+            components,
+            landmarks,
+            skeleton,
+            body_mesh,
+            weights,
+            center,
+            radius: radius.max(0.01),
+            parts,
+            classifications,
+            part_signature,
+            facial_bones,
+            eye_pivots,
+            lid_bands,
+            head_shell,
+            mouth_sheet,
+            hands,
+            hand_note,
+            hand_rebuilt,
+        },
+        gltf,
+    ))
 }
 
 /// 重新取出**焊接后**的头壳（S3 FaceIt 权重要在焊接网格上求解）。
@@ -1061,7 +1401,9 @@ fn relocate_eye_pivots(
             && landmarks.iter().any(|item| item.id == "eye_r");
         if carries_both {
             for (bone, id) in [(BoneName::EyeL, "eye_l"), (BoneName::EyeR, "eye_r")] {
-                if selected.is_some_and(|left| left != (id == "eye_l")) { continue; }
+                if selected.is_some_and(|left| left != (id == "eye_l")) {
+                    continue;
+                }
                 let Some(point) = landmarks.iter().find(|item| item.id == id) else {
                     continue;
                 };
@@ -1069,8 +1411,14 @@ fn relocate_eye_pivots(
             }
             continue;
         }
-        if part.shared_eyes() { continue; }
-        let name = if selected.unwrap_or(center.x > 0.0) { BoneName::EyeL } else { BoneName::EyeR };
+        if part.shared_eyes() {
+            continue;
+        }
+        let name = if selected.unwrap_or(center.x > 0.0) {
+            BoneName::EyeL
+        } else {
+            BoneName::EyeR
+        };
         push_eye_pivot(skeleton, name, center, &mut out);
     }
     out.sort_by(|a, b| a.bone.as_str().cmp(b.bone.as_str()));
@@ -1095,7 +1443,12 @@ fn push_eye_pivot(
     let Some(offset) = crate::skeleton::relocate_bone_head(skeleton, name, center) else {
         return;
     };
-    out.push(crate::face_bones::EyePivot { bone: name, before, center, offset });
+    out.push(crate::face_bones::EyePivot {
+        bone: name,
+        before,
+        center,
+        offset,
+    });
 }
 
 /// 提取每个眉部件的 SHA 空间顶点，供眉骨拟合眉弓弧线。
@@ -1137,29 +1490,72 @@ fn select_body(scene: &gltf::Scene<'_>) -> Result<usize> {
         let Some(mesh) = node.mesh() else { continue };
         let mut low = f32::INFINITY;
         let mut high = f32::NEG_INFINITY;
-        for primitive in mesh.primitives().filter(|p| p.mode() == gltf::mesh::Mode::Triangles) {
+        for primitive in mesh
+            .primitives()
+            .filter(|p| p.mode() == gltf::mesh::Mode::Triangles)
+        {
             let bounds = primitive.bounding_box();
-            for x in [bounds.min[0], bounds.max[0]] { for y in [bounds.min[1], bounds.max[1]] { for z in [bounds.min[2], bounds.max[2]] {
-                let height = world.transform_point3(Vec3::new(x, y, z)).y;
-                low = low.min(height);
-                high = high.max(height);
-            }}}
+            for x in [bounds.min[0], bounds.max[0]] {
+                for y in [bounds.min[1], bounds.max[1]] {
+                    for z in [bounds.min[2], bounds.max[2]] {
+                        let height = world.transform_point3(Vec3::new(x, y, z)).y;
+                        low = low.min(height);
+                        high = high.max(height);
+                    }
+                }
+            }
         }
-        if high > low { candidates.push((node.index(), node.name().unwrap_or_default(), high - low)); }
+        if high > low {
+            candidates.push((node.index(), node.name().unwrap_or_default(), high - low));
+        }
     }
     if let Some(index) = crate::runtime::BODY_NODE_INDEX.get() {
-        anyhow::ensure!(candidates.iter().any(|c| c.0 == *index), "指定节点 {index} 不含有效主体网格。候选: {:?}", candidates);
+        anyhow::ensure!(
+            candidates.iter().any(|c| c.0 == *index),
+            "指定节点 {index} 不含有效主体网格。候选: {:?}",
+            candidates
+        );
         return Ok(*index);
     }
-    candidates.sort_by(|a,b| b.2.total_cmp(&a.2));
-    let max = candidates.first().ok_or_else(|| anyhow!("场景缺少有高度的三角网格"))?.2;
-    let named: Vec<_> = candidates.iter().filter(|(_,name,height)| *height >= 0.7 * max && (*name == BODY_NODE_NAME || ["body", "bodymesh", "human", "身体"].iter().any(|key| name.eq_ignore_ascii_case(key)))).collect();
-    if named.len() == 1 { return Ok(named[0].0); }
-    anyhow::ensure!(candidates.get(1).is_none_or(|next| next.2 < 0.85 * max), "主体候选高度接近，请用 --body-node 指定节点编号（当前仅命令行支持）。候选: {:?}", candidates);
+    candidates.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let max = candidates
+        .first()
+        .ok_or_else(|| anyhow!("场景缺少有高度的三角网格"))?
+        .2;
+    let named: Vec<_> = candidates
+        .iter()
+        .filter(|(_, name, height)| {
+            *height >= 0.7 * max
+                && (*name == BODY_NODE_NAME
+                    || ["body", "bodymesh", "human", "身体"]
+                        .iter()
+                        .any(|key| name.eq_ignore_ascii_case(key)))
+        })
+        .collect();
+    if named.len() == 1 {
+        return Ok(named[0].0);
+    }
+    anyhow::ensure!(
+        candidates.get(1).is_none_or(|next| next.2 < 0.85 * max),
+        "主体候选高度接近，请用 --body-node 指定节点编号（当前仅命令行支持）。候选: {:?}",
+        candidates
+    );
     Ok(candidates[0].0)
 }
 
-fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, body_points: &mut Vec<Vec3>, body_triangles: &mut Vec<[u32; 3]>, body_ranges: &mut Vec<(u32, usize, usize)>, parts: &mut Vec<MeshPart>, registry: &mut ComponentRegistry) -> Result<()> {
+fn append_node(
+    node: gltf::Node<'_>,
+    body: usize,
+    parent: Mat4,
+    blob: &[u8],
+    vertices: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+    body_points: &mut Vec<Vec3>,
+    body_triangles: &mut Vec<[u32; 3]>,
+    body_ranges: &mut Vec<(u32, usize, usize)>,
+    parts: &mut Vec<MeshPart>,
+    registry: &mut ComponentRegistry,
+) -> Result<()> {
     let local = Mat4::from_cols_array_2d(&node.transform().matrix());
     let transform = parent * local;
     let fallback = format!("node_{}", node.index());
@@ -1170,12 +1566,27 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
         let component_id = registry.id_for(node.index(), node_name);
         let node_name = &registry.names[component_id as usize - 1];
         for (primitive_index, primitive) in mesh.primitives().enumerate() {
-            if primitive.mode() != gltf::mesh::Mode::Triangles { continue; }
-            let reader = primitive.reader(|buffer| if buffer.index() == 0 { Some(blob) } else { None });
-            let positions = reader.read_positions().ok_or_else(|| anyhow!("primitive is missing vertex positions"))?.collect::<Vec<_>>();
+            if primitive.mode() != gltf::mesh::Mode::Triangles {
+                continue;
+            }
+            let reader = primitive.reader(|buffer| {
+                if buffer.index() == 0 {
+                    Some(blob)
+                } else {
+                    None
+                }
+            });
+            let positions = reader
+                .read_positions()
+                .ok_or_else(|| anyhow!("primitive is missing vertex positions"))?
+                .collect::<Vec<_>>();
             let normals = reader.read_normals().map(|items| items.collect::<Vec<_>>());
-            let colors = reader.read_colors(0).map(|items| items.into_rgba_f32().collect::<Vec<_>>());
-            let uvs = reader.read_tex_coords(0).map(|items| items.into_f32().collect::<Vec<_>>());
+            let colors = reader
+                .read_colors(0)
+                .map(|items| items.into_rgba_f32().collect::<Vec<_>>());
+            let uvs = reader
+                .read_tex_coords(0)
+                .map(|items| items.into_f32().collect::<Vec<_>>());
             let pbr = primitive.material().pbr_metallic_roughness();
             let factor = pbr.base_color_factor();
             // glTF 的基色是 `baseColorFactor × COLOR_0`。带贴图的图元用
@@ -1201,7 +1612,12 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
                     // GLB is Y-up; convert the selected body mesh back to SHA's Z-up frame.
                     body_points.push(Vec3::new(p.x, -p.z, p.y));
                 }
-                let n = normals.as_ref().and_then(|values| values.get(i)).copied().map(Vec3::from_array).unwrap_or(Vec3::Y);
+                let n = normals
+                    .as_ref()
+                    .and_then(|values| values.get(i))
+                    .copied()
+                    .map(Vec3::from_array)
+                    .unwrap_or(Vec3::Y);
                 let n = normal_matrix.transform_vector3(n).normalize_or_zero();
                 // Root-bound placeholder; body vertices are backfilled with
                 // real weights after the solver runs.
@@ -1227,7 +1643,11 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
                 } else {
                     material
                 };
-                vertex.uv = uvs.as_ref().and_then(|values| values.get(i)).copied().unwrap_or([0.0, 0.0]);
+                vertex.uv = uvs
+                    .as_ref()
+                    .and_then(|values| values.get(i))
+                    .copied()
+                    .unwrap_or([0.0, 0.0]);
                 vertex.tex_layer = tex_layer;
                 vertex.part_id = component_id;
                 vertices.push(vertex);
@@ -1240,7 +1660,11 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
                 indices.extend(source.iter().map(|&i| base + i));
                 if is_body_mesh {
                     for triangle in source.chunks_exact(3) {
-                        body_triangles.push([body_base as u32 + triangle[0], body_base as u32 + triangle[1], body_base as u32 + triangle[2]]);
+                        body_triangles.push([
+                            body_base as u32 + triangle[0],
+                            body_base as u32 + triangle[1],
+                            body_base as u32 + triangle[2],
+                        ]);
                     }
                 }
             } else {
@@ -1249,7 +1673,11 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
                 if is_body_mesh {
                     for start in (0..count).step_by(3) {
                         if start + 2 < count {
-                            body_triangles.push([body_base as u32 + start, body_base as u32 + start + 1, body_base as u32 + start + 2]);
+                            body_triangles.push([
+                                body_base as u32 + start,
+                                body_base as u32 + start + 1,
+                                body_base as u32 + start + 2,
+                            ]);
                         }
                     }
                 }
@@ -1268,7 +1696,21 @@ fn append_node(node: gltf::Node<'_>, body: usize, parent: Mat4, blob: &[u8], ver
             });
         }
     }
-    for child in node.children() { append_node(child, body, transform, blob, vertices, indices, body_points, body_triangles, body_ranges, parts, registry)?; }
+    for child in node.children() {
+        append_node(
+            child,
+            body,
+            transform,
+            blob,
+            vertices,
+            indices,
+            body_points,
+            body_triangles,
+            body_ranges,
+            parts,
+            registry,
+        )?;
+    }
     Ok(())
 }
 
@@ -1308,16 +1750,33 @@ mod annotation_sidecar_tests {
 
     #[test]
     fn body_sidecar_roundtrip_keeps_auto_and_edited() {
-        let dir = std::env::temp_dir().join(format!("model-core-body-annot-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("model-core-body-annot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let glb = dir.join("sample.glb");
+        std::fs::write(&glb, b"fixture").unwrap();
         let points = vec![
-            body_point("root", Vec3::new(0.1, 0.2, 0.3), Vec3::new(0.0, 0.2, 0.3), true),
-            body_point("pelvis", Vec3::new(0.0, 0.1, 0.5), Vec3::new(0.0, 0.1, 0.5), false),
+            body_point(
+                "root",
+                Vec3::new(0.1, 0.2, 0.3),
+                Vec3::new(0.0, 0.2, 0.3),
+                true,
+            ),
+            body_point(
+                "pelvis",
+                Vec3::new(0.0, 0.1, 0.5),
+                Vec3::new(0.0, 0.1, 0.5),
+                false,
+            ),
         ];
         let signature = "0123456789abcdef";
         write_body_annotations(&glb, signature, &points).unwrap();
-        let path = glb.with_extension("body-landmarks.json");
+        let path = crate::project::data_path(
+            &glb,
+            crate::project::Group::Annotations,
+            crate::project::files::BODY_LANDMARKS,
+        )
+        .unwrap();
         let saved: BodyAnnotation = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.vertex_signature, signature);
         assert_eq!(saved.points.len(), 2);
@@ -1336,15 +1795,26 @@ mod annotation_sidecar_tests {
 
     #[test]
     fn legacy_body_sidecar_uses_position_as_auto_and_restores_edits() {
-        let dir = std::env::temp_dir().join(format!("model-core-body-legacy-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("model-core-body-legacy-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let glb = dir.join("legacy.glb");
+        std::fs::write(&glb, b"fixture").unwrap();
         let signature = 0x1234_u64;
         let legacy = format!(
             r#"{{"version":1,"vertex_signature":"{:016x}","points":[{{"id":"root","sha_position":[0.25,0.5,0.75],"confidence":0.45,"confirmed":false,"source":"geometry_t_pose"}}]}}"#,
             signature
         );
-        std::fs::write(glb.with_extension("body-landmarks.json"), legacy).unwrap();
+        std::fs::write(
+            crate::project::data_path(
+                &glb,
+                crate::project::Group::Annotations,
+                crate::project::files::BODY_LANDMARKS,
+            )
+            .unwrap(),
+            legacy,
+        )
+        .unwrap();
         let mut landmarks = vec![candidate("root"), candidate("index_2_r")];
         restore_body_landmarks(&glb, signature, &mut landmarks).unwrap();
         assert_eq!(landmarks[0].position, Vec3::new(0.25, 0.5, 0.75));
