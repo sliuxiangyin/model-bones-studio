@@ -102,7 +102,7 @@ pub(crate) fn run(
     let report = next.generate(keep.then_some(&old), &mut status)?;
     let mut next = StudioSculpt::load(&l, &stage)?.context("校准回读失败")?;
     next.runtime()?;
-    let jaw_message = refresh_jaw_preview(model, &out, &mut status);
+    let jaw_message = refresh_jaw_preview(model, &out, Some(&stage), &mut status);
     status("验证和保存校准结果".into());
     // 视口里的形态键工程和磁盘上的表可能不同步：模型刚打开、或表在别处
     // 被改过，都会让两者对不上。只有两件事必须挡住本次生成：视口里还有没
@@ -151,24 +151,44 @@ pub(crate) fn run(
     Ok(msg)
 }
 
+pub(crate) fn export_shell(model: &Path, dir: &Path) -> Result<()> {
+    let loaded = loader::load_glb(model)?;
+    let (base, map) = loader::head_shell_morph_map(&loaded).context("找不到头壳映射")?;
+    let shell = loader::welded_head_shell(&loaded).context("找不到头壳")?.mesh;
+    let part = loaded.parts.iter().find(|p| p.vertex_start == base && p.vertex_count == map.len())
+        .context("头壳索引不匹配")?;
+    let positions: Vec<_> = map.iter().map(|&i| shell.positions[i as usize].to_array()).collect();
+    let faces: Vec<_> = loaded.indices[part.index_start..part.index_start + part.index_count]
+        .chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| i as usize - base)).collect();
+    ensure!(faces.iter().flatten().all(|&i| i < map.len()), "头壳三角面越界");
+    fs::write(dir.join("shell.json"), serde_json::to_vec(&([positions], faces))?)?;
+    fs::write(dir.join("map.json"), serde_json::to_vec(&map)?)?;
+    Ok(())
+}
+
 // Local reference evaluator is opt-in, never run scripts from imported models.
-fn refresh_jaw_preview(model: &Path, out: &Path, status: &mut impl FnMut(String)) -> Option<String> {
+pub(crate) fn refresh_jaw_preview(model: &Path, out: &Path, stage: Option<&Path>, status: &mut impl FnMut(String)) -> Option<String> {
     let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
     let config = fs::read(tools.join("eight-local.json")).ok()?;
     let cfg: serde_json::Value = serde_json::from_slice(&config).ok()?;
     let project = out.parent()?.parent()?;
-    if project.canonicalize().ok()? != Path::new(cfg["project"].as_str()?).canonicalize().ok()?
-        || model.canonicalize().ok()? != Path::new(cfg["model"].as_str()?).canonicalize().ok()?
-    {
+    let models = Path::new(cfg["workspace"].as_str()?).join("models");
+    if project.parent()?.canonicalize().ok()? != models.canonicalize().ok()? {
         return None;
     }
+    if !["annotations/body-landmarks.json", "annotations/faceit-landmarks.json", "rig/faceit-rig.json"]
+        .iter().all(|path| project.join(path).is_file()) {
+        return Some("八点嘴型待生成，请先完成头部、面部标注和绑定".into());
+    }
     status("校验八点嘴型，输入变化时重新求值并验证三视图".into());
-    let result = std::process::Command::new(cfg["python"].as_str()?)
-        .arg(tools.join("rebuild_eight.py"))
-        .arg(cfg["blender"].as_str()?)
-        .arg(cfg["addon"].as_str()?)
-        .arg("--refresh")
-        .status();
+    let mut cmd = std::process::Command::new(cfg["python"].as_str()?);
+    cmd.arg(tools.join("rebuild_eight.py")).arg(model.canonicalize().ok()?)
+        .arg(project.file_name()?).arg("--refresh")
+        .env("EIGHT_EXE", std::env::current_exe().ok()?).env_remove("EIGHT_STAGE");
+    if let Some(file) = stage {
+        cmd.env("EIGHT_STAGE", file);
+    }
+    let result = cmd.status();
     Some(match result {
         Ok(code) if code.success() => "八点嘴型包已校验".into(),
         _ => "八点嘴型更新失败，请检查 Blender、标注和预览包".into(),

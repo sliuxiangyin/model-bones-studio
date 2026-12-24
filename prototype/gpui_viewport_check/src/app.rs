@@ -567,7 +567,8 @@ impl StudioPrototype {
                             changed = true;
                         }
                         if let Some(view_kind) = view.pose_preview_pending {
-                            if view.shared_rig.get().is_some() {
+                            if view.partition.is_none() && view.shared_rig.get().is_some_and(|r| !r.loading_shapes && !r.loading_textures) {
+                                view.enter_app_mode(AppMode::Pose);
                                 view.pose_preview_pending = None;
                                 view.set_pose_view(view_kind);
                                 changed = true;

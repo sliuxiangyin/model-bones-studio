@@ -672,6 +672,15 @@ pub(crate) fn run() {
     // 只服务离线烘焙（S4），不覆盖运行时 SHA 60 骨的蒙皮权重。
     // P2-5 S4：逐形烘焙稀疏 BlendShape delta（先跑 12 形子集验证全链）。
     // 输入：重锚定姿态表 + 权重 sidecar + 头壳顶点；产物 <stem>_faceit_morphs.json。
+    if let Some(i) = args.iter().position(|arg| arg == "--eight-shell") {
+        let result = args.get(i + 1).ok_or_else(|| anyhow::anyhow!("缺少头壳输出目录"))
+            .and_then(|dir| generate::export_shell(&selected_model(), std::path::Path::new(dir)));
+        if let Err(e) = result {
+            eprintln!("头壳导出失败 {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.iter().any(|arg| arg == "--faceit-bake") {
         if let Err(e)=generate::run(&selected_model(),!args.iter().any(|v|v=="--reset-lids"),None,|msg|println!("{msg}")){eprintln!("faceit-bake failed: {e:#}");std::process::exit(1);}
         return;

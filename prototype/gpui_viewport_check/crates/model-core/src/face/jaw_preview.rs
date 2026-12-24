@@ -219,6 +219,7 @@ pub struct Pivot {
     ranges: Option<jaw_range::Ranges>,
     pub image: std::path::PathBuf,
     pub automatic: Option<usize>,
+    pub eight_anchor: bool,
     selected: Arc<AtomicUsize>,
     preference: std::path::PathBuf,
 }
@@ -429,6 +430,7 @@ impl Preview {
             delta,
             grid,
             Some(Arc::new(Pivot {
+                eight_anchor: sample.lip_sides.is_some() && ranges.is_some(),
                 ranges,
                 automatic,
                 image,
@@ -444,7 +446,7 @@ impl Preview {
         let pivot = self.2.as_ref()?;
         match names.len() - visible(names) {
             10 if pivot.automatic.is_some() => Some(Arc::new(Pivot {
-                ranges: None,
+                eight_anchor: false, ranges: None,
                 automatic: None,
                 image: pivot.image.clone(),
                 selected: pivot.selected.clone(),
@@ -647,7 +649,7 @@ mod tests {
         let p = Pivot {
             image: Default::default(),
             preference: Default::default(),
-            ranges: None,
+            eight_anchor: false, ranges: None,
             automatic: Some(7),
             selected: Arc::new(AtomicUsize::new(7)),
         };

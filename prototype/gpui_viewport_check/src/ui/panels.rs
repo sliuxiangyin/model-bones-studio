@@ -760,6 +760,19 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
         .children(this.shared_rig.get().and_then(|rig| rig.pivot.clone())
             .filter(|_| this.shared_rig.heat_jaw() == Some(true))
             .map(|pivot| pivot_picker(pivot, cx)))
+        .children((group == crate::pose::ControllerGroup::Face).then(|| {
+            let pivot = this.shared_rig.get().and_then(|rig| rig.pivot.clone());
+            let label = match pivot {
+                Some(p) if p.eight_anchor && this.shared_rig.heat_jaw() != Some(true) =>
+                    "八点嘴型 · 已关闭，请切换到 FaceIt".to_string(),
+                Some(p) if p.eight_anchor && p.automatic != Some(p.selected()) =>
+                    "八点嘴型 · 请恢复自动支点".to_string(),
+                Some(p) if p.eight_anchor => format!("八点嘴型 · 已启用 · {}%", p.range().unwrap_or(100)),
+                _ if this.auto_detect_rx.is_some() || this.bake_rx.is_some() => "八点嘴型 · 等待生成结果".to_string(),
+                _ => "八点嘴型 · 未加载，请检查标注并重生成形态键".to_string(),
+            };
+            div().text_size(px(11.)).text_color(palette::fg()).child(label)
+        }))
         .child(section_heading(group_label))
         .child(
             div()

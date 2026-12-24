@@ -205,6 +205,12 @@ fn run(
                     .unwrap_or_else(|e| format!("手指待处理：{e}")),
                 );
             }
+            if !face && let Ok(out) = crate::regen::face_artifact(model, "morphs")
+                && out.is_file()
+                && let Some(note) = crate::cli::generate::refresh_jaw_preview(model, &out, None, &mut |s| progress(tx, &s))
+            {
+                notes.push(note);
+            }
             progress(tx, "更新标注与蒙皮权重");
             crate::regen::request_body_reload(commands)?;
             Ok(notes.join(" · "))
@@ -402,11 +408,18 @@ impl StudioPrototype {
         let Some(model_path) = self.current_model() else {
             return false;
         };
+        let needs_jaw = self.shared_rig.get().is_some_and(|rig| {
+            rig.sculpt.is_some() && !rig.pivot.as_ref().is_some_and(|p| p.eight_anchor)
+        }) && crate::regen::face_artifact(&model_path, "morphs").is_ok_and(|p| p.is_file());
         match crate::loader::glb_skin_count(&model_path) {
             Ok(skins) if skins > 0 => {
                 let Some(rig) = self.shared_rig.get() else {
                     return false;
                 };
+                if needs_jaw {
+                    self.start_detection(Job::Startup { body: false, face: false, sides: [false; 2] }, cx);
+                    return true;
+                }
                 self.status = format!("模型含 {skins} 组蒙皮 · 当前使用{}", rig.binding_label);
                 self.model_note = self.status.clone();
                 cx.notify();
@@ -447,7 +460,7 @@ impl StudioPrototype {
                                 && p.name.ends_with(if left { "_l" } else { "_r" })
                         })))
         });
-        if body || face || sides.contains(&true) {
+        if needs_jaw || body || face || sides.contains(&true) {
             self.start_detection(Job::Startup { body, face, sides }, cx);
         } else {
             self.status = if partial.sides.iter().any(|v| !v.is_empty()) {
