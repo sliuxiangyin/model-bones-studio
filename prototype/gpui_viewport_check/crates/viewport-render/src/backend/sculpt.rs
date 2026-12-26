@@ -48,7 +48,22 @@ impl StudioSculpt {
         }
     }
 
+    /// Live sculpt uploads whole vertices, including the shell and lashes' texture layers.
+    /// Use the renderer's compact layer order, then drop the GLB without decoding images again.
+    pub fn load_render_mesh(model: &Path) -> Result<LoadedCharacter> {
+        crate::loader::load_glb_with_images(model).map(|(mesh, _, _)| mesh)
+    }
+
     pub fn load(l: &LoadedCharacter, path: &Path) -> Result<Option<Self>> {
+        let mut editor = Self::load_for_rebuild(l, path)?;
+        if let Some(current) = &mut editor {
+            current.load_jaw(path);
+        }
+        Ok(editor)
+    }
+
+    /// During baking the old jaw belongs to the previous landmarks. Install the new one at commit.
+    pub fn load_for_rebuild(l: &LoadedCharacter, path: &Path) -> Result<Option<Self>> {
         let Some((base, map)) = crate::loader::head_shell_morph_map(l) else {
             return Ok(None);
         };
@@ -86,12 +101,7 @@ impl StudioSculpt {
             Project::blank(path, shell.positions, shell.triangles)?
         };
         let mouth = model_core::loader::mouth_parts(l);
-        let jaw_preview = model_core::face::morph::jaw_preview::Preview::load(
-            path,
-            &project.positions,
-            &map,
-            &mouth,
-        );
+        let jaw_preview = None;
         let rest = l.vertices[base..base + map.len()].to_vec();
         let part = l
             .parts
@@ -245,11 +255,25 @@ impl StudioSculpt {
     pub fn activate(&mut self, path: &Path) {
         self.project.relocate(path);
         // The staged morph file lives outside the model tree. Resolve its preview again.
+        self.load_jaw(path);
+        self.dirty = true;
+        self.rebuild = true;
+    }
+
+    fn load_jaw(&mut self, path: &Path) {
         self.jaw_preview = model_core::face::morph::jaw_preview::Preview::load(
             path, &self.project.positions, &self.map, &self.mouth,
         );
+    }
+    /// Swap only the evaluated poses. Leave all manual sculpt edits intact.
+    pub fn install_jaw(&mut self, preview: model_core::face::morph::jaw_preview::Preview) {
         self.dirty = true;
         self.rebuild = true;
+        self.jaw_preview = Some(preview);
+    }
+    pub fn activate_with_jaw(&mut self, path: &Path, preview: model_core::face::morph::jaw_preview::Preview) {
+        self.project.relocate(path);
+        self.install_jaw(preview);
     }
     pub fn owner(&self) -> u32 {
         self.rest[0].part_id
@@ -454,7 +478,11 @@ fn bounds(points: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
     points.fold((Vec3::MAX, Vec3::MIN), |(a, b), v| (a.min(v), b.max(v)))
 }
 impl GpuRenderer {
-    pub(crate) fn sync_sculpt(&mut self) -> bool {
+    /// Headless editor hosts use the same shared state and frame synchronization as Studio.
+    pub fn sculpt_handle(&self) -> Option<std::sync::Arc<std::sync::Mutex<StudioSculpt>>> {
+        self.sculpt.clone()
+    }
+    pub fn sync_sculpt(&mut self) -> bool {
         let Some(shared) = self.sculpt.clone() else {
             return false;
         };

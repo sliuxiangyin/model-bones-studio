@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FaceIt UI 原型 · UI-07～10 形态键 / 时间轴 / 曲线 / 人工修形</title>
+<link rel="stylesheet" href="faceit-ui.css">
+</head>
+<body>
+<div class="proto-head">
+  <h1>FaceIt 面部制作 UI 原型 · UI-07～10 形态键 · 时间轴 · 曲线 · 人工修形</h1>
+  <div class="sub">同一 Studio 窗口：面部预览「形态键」Tab + 视口底部时间轴（可展开/收起）+ 曲线编辑器 + 人工修形工具条</div>
+</div>
+<nav class="proto-nav">
+  <span class="tag">原型页面</span>
+  <a href="FaceIt-UI-01-入口与面板总览.html">UI-01～05 入口与面板</a>
+  <a href="FaceIt-UI-06-三维面部控制器交互.html">UI-06 三维控制器</a>
+  <a class="on" href="FaceIt-UI-07-10-形态键时间轴曲线修形.html">UI-07～10 形态键/时间轴/曲线/修形</a>
+  <a href="FaceIt-UI-11-12-弹窗与后台任务.html">UI-11～12 弹窗与任务</a>
+  <a href="FaceIt-UI-原型总览.html">总览与确认清单</a>
+</nav>
+
+<div class="proto-tips">
+  <b>操作：</b>① 形态键列表点击任意键（如 jawOpen）→ 下方权重滑块；② 时间轴点 <b>▶</b> 播放，点菱形关键帧定位，点 <b>曲线</b> 查看曲线编辑器；
+  ③ 形态键 Tab 底部点击<b>进入人工修形</b>：视口出现笔刷圈与工具条，移动鼠标查看光圈，拖动写入一笔，<b>Esc</b> 或「退出修形」退出。
+  &nbsp;
+  <button class="btn xs" data-proto="drawer:preview">形态键 Tab</button>
+  <button class="btn xs" data-proto="bottom:timeline">展开时间轴</button>
+  <button class="btn xs" data-proto="bottom:curve">曲线编辑器</button>
+  <button class="btn xs" data-proto="bottom:collapsed">收起时间轴</button>
+  <button class="btn xs" onclick="document.querySelector('[data-brush-start]').click()">进入人工修形</button>
+  <button class="btn xs" onclick="document.querySelector('[data-brush-exit]').click()">退出修形</button>
+</div>
+
+<div id="app-root"></div>
+
+<div class="proto-tips">
+  <b>本页覆盖：</b>UI-07 形态键管理（动作集分组计数 52/46/21/11、搜索、点击预览、权重滑块、范围 0.00–1.00、重命名/镜像/复制/删除、导出独立 GLB）·
+  UI-08 底部时间轴（播放/暂停、上一帧/下一帧、关键帧定位、多通道轨道：下颌/嘴部/眼睛/头部、播放头、收起/展开）·
+  UI-09 曲线编辑器（贝塞尔曲线、关键帧与控制手柄、通道图例）· UI-10 人工修形（笔刷半径/强度、左右对称、撤销/重做、保存修正、退出）。
+</div>
+
+<div class="proto-foot">
+  形态键文件沿用当前工程资产 <b>face-shapes-*.bin</b>（CSR 顶点位移 + 输入摘要校验）；时间轴对应已保存控制轨道 <b>face-controls-*.json</b>，30 fps。
+</div>
+
+<script src="faceit-ui.js"></script>
+<script>
+  FaceItUI.mount({ drawer: 'preview', tab: 'shape', insTab: 'object', bottom: 'timeline' });
+</script>
+</body>
+</html>

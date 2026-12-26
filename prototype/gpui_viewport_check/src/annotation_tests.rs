@@ -8,6 +8,81 @@ use crate::{
 use std::{fs, sync::mpsc};
 
 #[test]
+#[ignore = "requires isolated editor-jaw-* workspace and real assets"]
+fn native_jaw_save_live() -> anyhow::Result<()> {
+    use crate::render::backend::sculpt::StudioSculpt;
+    let dir = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?).canonicalize()?;
+    assert!(dir.file_name().unwrap().to_string_lossy().starts_with("editor-jaw-"));
+    for name in ["role-1_export", "nren-12_preview"] {
+        let model = runtime::resource(&format!("assets/characters/{name}.glb"))?;
+        let out = crate::regen::face_artifact(&model, "morphs")?;
+        assert!(out.canonicalize()?.starts_with(&dir));
+        let load = || StudioSculpt::load(&loader::load_glb(&model)?, &out).map(|s| s.unwrap());
+        let jaw = out.with_file_name("jaw-native.json");
+        let mut gpu = pollster::block_on(GpuRenderer::new_with_size(&model, 384, 384))?;
+        let live = gpu.sculpt_handle().expect("missing live sculpt");
+        let neutral = |gpu: &mut GpuRenderer| -> anyhow::Result<Vec<u8>> {
+            let camera = CameraState {
+                orthographic: false, yaw: 0., pitch: 0.12, zoom: 1.12, pan_x: 0., pan_y: 0.,
+            };
+            let pose = crate::pose::PoseState::rest(crate::config::JOINT_COUNT);
+            Ok(gpu.render_interactive(camera, &pose, None, None, None, None)?.color)
+        };
+        gpu.sync_sculpt();
+        let reference = neutral(&mut gpu)?;
+        assert!(reference.chunks_exact(4).any(|pixel| pixel != &reference[..4]));
+        for index in [6, 72, 73, 7] {
+            let mut points = face_annotation_points(&crate::faceit_landmarks::load_document(&model)?.unwrap());
+            lip_sides::append(&model, &mut points)?;
+            let draft = crate::regen::Draft { baseline: points.clone(), ..Default::default() };
+            let before = live.lock().unwrap().runtime()?.entries;
+            let previous = fs::read(&jaw).ok();
+            let point = points.iter_mut().find(|p| p.index == index).unwrap();
+            point.position.z += 0.0005;
+            point.edited = true;
+            let (tx, rx) = mpsc::channel();
+            let result = std::thread::scope(|scope| {
+                let worker = scope.spawn(|| crate::regen::save_and_rebuild(
+                    &model, &points, "", false, true, draft, Some(live.clone()), &tx, |s| println!("{s}")));
+                let mut inject = index == 7;
+                while !worker.is_finished() {
+                    if let Ok(RenderCommand::ReloadBody { reply }) = rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                        reply.send(if std::mem::take(&mut inject) { Err("injected reload failure".into()) } else { gpu.reload_body(&model).map_err(|e| e.to_string()) }).unwrap();
+                    }
+                }
+                worker.join().unwrap()
+            });
+            let synced = gpu.sync_sculpt();
+            let pixels = neutral(&mut gpu)?;
+            let changed = reference.chunks_exact(4).zip(pixels.chunks_exact(4))
+                .filter(|(a, b)| a != b).count();
+            println!("{name} point {index} neutral changed pixels = {changed}");
+            assert_eq!(changed, 0, "{name} point {index} changed the neutral render");
+            if index == 7 {
+                let reason = format!("{:#}", result.unwrap_err());
+                println!("{name} rollback: {reason}");
+                assert!(reason.contains("injected reload failure") && !reason.contains("回滚不完整"), "{reason}");
+                assert!(previous == Some(fs::read(&jaw)?));
+                assert!(before == live.lock().unwrap().runtime()?.entries);
+                continue;
+            }
+            println!("{name} {index} {}", result?);
+            assert!(synced);
+            assert!(gpu.set_auto_jaw_snapshot(1.0, true));
+            assert!(gpu.set_auto_jaw_snapshot(0.0, true));
+            let after = live.lock().unwrap().runtime()?;
+            let saved = fs::read(&jaw)?;
+            println!("{name} {index} package {}", model_core::face::jaw_native::annotation_hash(&saved));
+            assert!(previous.as_ref() != Some(&saved));
+            assert!(after.entries != before);
+            assert!(after.entries == load()?.runtime()?.entries);
+            assert_eq!(after.names.last().unwrap(), model_core::face::morph::jaw_preview::SLOT);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires an isolated editor-* workspace with both lower lip seeds"]
 fn lip_sides_save_roundtrip() -> anyhow::Result<()> {
     use crate::faceit_landmarks as face;

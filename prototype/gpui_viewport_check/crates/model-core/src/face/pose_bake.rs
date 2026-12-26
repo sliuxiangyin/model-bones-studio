@@ -90,10 +90,22 @@ impl BoneDelta {
         // 列 0 = (c00,c10,c20,0)，列 1 = (c01,c11,c21,0)，
         // 列 2 = (c02,c12,c22,0)，列 3 = (loc,1)。
         Mat4::from_cols_array(&[
-            c[0][0], c[1][0], c[2][0], 0.0,
-            c[0][1], c[1][1], c[2][1], 0.0,
-            c[0][2], c[1][2], c[2][2], 0.0,
-            self.loc[0], self.loc[1], self.loc[2], 1.0,
+            c[0][0],
+            c[1][0],
+            c[2][0],
+            0.0,
+            c[0][1],
+            c[1][1],
+            c[2][1],
+            0.0,
+            c[0][2],
+            c[1][2],
+            c[2][2],
+            0.0,
+            self.loc[0],
+            self.loc[1],
+            self.loc[2],
+            1.0,
         ])
     }
 
@@ -101,7 +113,12 @@ impl BoneDelta {
     pub fn is_identity(&self) -> bool {
         let id = Self::identity();
         self.loc.iter().all(|v| v.abs() < 1e-6)
-            && self.rot3.iter().flatten().zip(id.rot3.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6)
+            && self
+                .rot3
+                .iter()
+                .flatten()
+                .zip(id.rot3.iter().flatten())
+                .all(|(a, b)| (a - b).abs() < 1e-6)
     }
 }
 
@@ -134,6 +151,27 @@ pub struct PoseTable {
 }
 
 impl PoseTable {
+    /// Return one named expression while preserving a useful error at the boundary.
+    pub fn expression(&self, name: &str) -> Result<&ExpressionPose> {
+        self.expressions
+            .iter()
+            .find(|pose| pose.name == name)
+            .with_context(|| format!("姿态表缺少表达式 {name}"))
+    }
+
+    /// Extract the reference jaw-open angle from FaceIt's DEF-jaw delta.
+    /// The returned angle is in radians and is independent of model scale.
+    pub fn jaw_open_angle(&self) -> Result<f32> {
+        let delta = self
+            .expression("jawOpen")?
+            .bones
+            .get("DEF-jaw")
+            .with_context(|| "jawOpen 缺少 DEF-jaw".to_string())?;
+        let angle = delta.rot3[2][1].atan2(delta.rot3[1][1]);
+        anyhow::ensure!(angle.is_finite() && angle > 0., "DEF-jaw 旋转角无效");
+        Ok(angle)
+    }
+
     /// 从 `assets/faceit/faceit_def_pose.json`（或重锚定产物）读取。
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
@@ -167,8 +205,12 @@ impl ReanchorContext {
             .context("reference rig 缺少 bones 数组")?;
         let mut ref_heads = HashMap::new();
         for value in bones {
-            let Some(name) = value.get("name").and_then(|v| v.as_str()) else { continue };
-            let Some(deform) = value.get("deform").and_then(|v| v.as_bool()) else { continue };
+            let Some(name) = value.get("name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(deform) = value.get("deform").and_then(|v| v.as_bool()) else {
+                continue;
+            };
             if !deform {
                 continue;
             }
@@ -182,10 +224,16 @@ impl ReanchorContext {
 
         let mut heads = HashMap::new();
         for bone in placed.deform_bones() {
-            let Some(h_ref) = ref_heads.get(bone.name.as_str()) else { continue };
+            let Some(h_ref) = ref_heads.get(bone.name.as_str()) else {
+                continue;
+            };
             heads.insert(bone.name.clone(), (*h_ref, Vec3::from_array(bone.head)));
         }
-        Ok(Self { heads, linear: similarity.linear(), scale: similarity.scale })
+        Ok(Self {
+            heads,
+            linear: similarity.linear(),
+            scale: similarity.scale,
+        })
     }
 
     /// 骨 `name` 的搬运变换 `T_i`（参考空间 → 新空间，支点对齐到新 head）。
@@ -250,17 +298,17 @@ pub fn transport(linear: Mat3, h_ref: Vec3, h_new: Vec3) -> Mat4 {
 pub fn mat4_to_delta(m: Mat4) -> BoneDelta {
     let c = m.to_cols_array();
     // c[col*4+row]
-    let rot3 = [
-        [c[0], c[4], c[8]],
-        [c[1], c[5], c[9]],
-        [c[2], c[6], c[10]],
-    ];
+    let rot3 = [[c[0], c[4], c[8]], [c[1], c[5], c[9]], [c[2], c[6], c[10]]];
     let scale = [
         (rot3[0][0].powi(2) + rot3[1][0].powi(2) + rot3[2][0].powi(2)).sqrt(),
         (rot3[0][1].powi(2) + rot3[1][1].powi(2) + rot3[2][1].powi(2)).sqrt(),
         (rot3[0][2].powi(2) + rot3[1][2].powi(2) + rot3[2][2].powi(2)).sqrt(),
     ];
-    BoneDelta { loc: [c[12], c[13], c[14]], rot3, scale }
+    BoneDelta {
+        loc: [c[12], c[13], c[14]],
+        rot3,
+        scale,
+    }
 }
 
 /// 相对静止的形变矩阵：`(D - I)`，用于逐顶点位移 `Δv = (D-I)·v`。
@@ -290,7 +338,8 @@ mod tests {
         let reference: serde_json::Value =
             serde_json::from_str(&read_asset("faceit/faceit_rig.json")).unwrap();
         let placed: PlacedRig =
-            serde_json::from_str(&read_asset("characters/nren-12_preview_faceit_rig.json")).unwrap();
+            serde_json::from_str(&read_asset("characters/nren-12_preview_faceit_rig.json"))
+                .unwrap();
         let ctx = ReanchorContext::new(&reference, &placed, &placed.similarity).unwrap();
         (ctx, table, placed)
     }
@@ -327,13 +376,50 @@ mod tests {
             }
         }
         assert!(checked > 400, "样本数 {checked}");
-        assert!(worst < 1e-5, "骨 head 位移黄金标准失败：最大误差 {worst:.3e}");
+        assert!(
+            worst < 1e-5,
+            "骨 head 位移黄金标准失败：最大误差 {worst:.3e}"
+        );
     }
 
     /// 静止 delta 重锚定后必须仍是静止 delta（否则权重和不为 1 的顶点会凭空位移）。
     ///
     /// 阈值说明：FaceIt dump 出来的「静止」delta 带 1e-6 量级的浮点噪声，
     /// 搬运会乘上全局 scale（3.3）并过一次旋转共轭，所以「后」的阈值放宽到 1e-4。
+    #[test]
+    fn jaw_open_angle_comes_from_def_jaw() {
+        let table = PoseTable {
+            expressions: vec![ExpressionPose {
+                name: "jawOpen".into(),
+                frame: 0,
+                procedural: None,
+                subtract: None,
+                bones: [(
+                    "DEF-jaw".into(),
+                    BoneDelta {
+                        loc: [0.; 3],
+                        rot3: [[1., 0., 0.], [0., 0.9, -0.4], [0., 0.4, 0.9]],
+                        scale: [1.; 3],
+                    },
+                )]
+                .into_iter()
+                .collect(),
+            }],
+            deform_bones: vec![],
+        };
+        let angle = table.jaw_open_angle().unwrap();
+        assert!((angle - 0.4182243).abs() < 1e-6);
+    }
+
+    #[test]
+    fn jaw_open_angle_rejects_missing_pose() {
+        let table = PoseTable {
+            expressions: vec![],
+            deform_bones: vec![],
+        };
+        assert!(table.jaw_open_angle().is_err());
+    }
+
     #[test]
     fn identity_delta_stays_identity() {
         let (ctx, table, _) = real_context();
@@ -369,18 +455,38 @@ mod tests {
     fn transport_is_similarity_pinned_to_new_head() {
         let (ctx, _, placed) = real_context();
         let scale = placed.similarity.scale;
-        assert!(ctx.bone_names().len() >= 90, "覆盖骨数 {}", ctx.bone_names().len());
+        assert!(
+            ctx.bone_names().len() >= 90,
+            "覆盖骨数 {}",
+            ctx.bone_names().len()
+        );
         for name in ctx.bone_names() {
             let t = ctx.transport(name).unwrap();
             let (h_ref, h_new) = ctx.heads[name];
             let moved = t * h_ref.extend(1.0);
-            assert!((moved.truncate() - h_new).length() < 1e-4, "{name}: 参考 head 没搬到新 head");
-            let linear = Mat3::from_cols(t.x_axis.truncate(), t.y_axis.truncate(), t.z_axis.truncate());
+            assert!(
+                (moved.truncate() - h_new).length() < 1e-4,
+                "{name}: 参考 head 没搬到新 head"
+            );
+            let linear = Mat3::from_cols(
+                t.x_axis.truncate(),
+                t.y_axis.truncate(),
+                t.z_axis.truncate(),
+            );
             for axis in [linear.x_axis, linear.y_axis, linear.z_axis] {
-                assert!((axis.length() - scale).abs() < 1e-4, "{name}: 列长不是 scale");
+                assert!(
+                    (axis.length() - scale).abs() < 1e-4,
+                    "{name}: 列长不是 scale"
+                );
             }
-            assert!(linear.x_axis.dot(linear.y_axis).abs() < 1e-4, "{name}: 轴不正交");
-            assert!(linear.y_axis.dot(linear.z_axis).abs() < 1e-4, "{name}: 轴不正交");
+            assert!(
+                linear.x_axis.dot(linear.y_axis).abs() < 1e-4,
+                "{name}: 轴不正交"
+            );
+            assert!(
+                linear.y_axis.dot(linear.z_axis).abs() < 1e-4,
+                "{name}: 轴不正交"
+            );
             assert!(linear.determinant() > 0.0, "{name}: 出现反射");
         }
     }
@@ -399,9 +505,23 @@ mod tests {
         let out = t * d * t.inverse();
         // 纯平移过相似共轭仍是纯平移，位移 = A·t_ref
         let moved = out.w_axis.truncate();
-        assert!((moved - Vec3::new(0.0, 0.2, 0.0)).length() < 1e-5, "{moved}");
-        let rot = Mat3::from_cols(out.x_axis.truncate(), out.y_axis.truncate(), out.z_axis.truncate());
-        assert!((rot - Mat3::IDENTITY).to_cols_array().iter().map(|v| v.abs()).fold(0.0, f32::max) < 1e-5);
+        assert!(
+            (moved - Vec3::new(0.0, 0.2, 0.0)).length() < 1e-5,
+            "{moved}"
+        );
+        let rot = Mat3::from_cols(
+            out.x_axis.truncate(),
+            out.y_axis.truncate(),
+            out.z_axis.truncate(),
+        );
+        assert!(
+            (rot - Mat3::IDENTITY)
+                .to_cols_array()
+                .iter()
+                .map(|v| v.abs())
+                .fold(0.0, f32::max)
+                < 1e-5
+        );
     }
 
     /// 绕参考骨 head 的旋转必须变成绕新骨 head 的同角度旋转，轴向只随全局相似转。
@@ -420,7 +540,11 @@ mod tests {
         let expected = Mat4::from_translation(h_new)
             * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
             * Mat4::from_translation(-h_new);
-        let err = (out - expected).to_cols_array().iter().map(|v| v.abs()).fold(0.0, f32::max);
+        let err = (out - expected)
+            .to_cols_array()
+            .iter()
+            .map(|v| v.abs())
+            .fold(0.0, f32::max);
         assert!(err < 1e-4, "支点没搬到新 head：{err}");
     }
 
@@ -433,7 +557,11 @@ mod tests {
         m.w_axis = Vec3::new(1.0, 2.0, 3.0).extend(1.0);
         let d = mat4_to_delta(m);
         let back = d.to_mat4();
-        let err = (m - back).to_cols_array().iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+        let err = (m - back)
+            .to_cols_array()
+            .iter()
+            .map(|v| v.abs())
+            .fold(0.0_f32, f32::max);
         assert!(err < 1e-5, "delta 往返误差 {err}");
     }
 }

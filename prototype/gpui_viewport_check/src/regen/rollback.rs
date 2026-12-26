@@ -1,5 +1,5 @@
 use super::{
-    LiveSculpt, RenderCommand, StudioSculpt, face_artifact, loader, request_body_reload,
+    LiveSculpt, RenderCommand, StudioSculpt, face_artifact, request_body_reload,
     sculpt_artifact, write_atomic,
 };
 use anyhow::{Context, Result, anyhow, ensure};
@@ -117,7 +117,7 @@ fn restore(path: &Path, original: Option<&[u8]>) -> Result<()> {
 
 fn restore_sculpt(model: &Path, live: &LiveSculpt) -> Result<()> {
     let path = face_artifact(model, "morphs")?;
-    let loaded = loader::load_glb(model)?;
+    let loaded = StudioSculpt::load_render_mesh(model)?;
     let mut previous = StudioSculpt::load(&loaded, &path)?.context("找不到原头壳")?;
     previous.runtime()?;
     previous.activate(&path);
@@ -167,7 +167,7 @@ mod tests {
             crate::project::Group::Annotations,
             crate::project::files::FINGER_DRAFT,
         )?;
-        loader::write_body_annotations(&model, "01", &[])?;
+        crate::loader::write_body_annotations(&model, "01", &[])?;
         let before = fs::read(&body)?;
         write(&backup, b"previous backup")?;
         write(&notes, b"draft")?;

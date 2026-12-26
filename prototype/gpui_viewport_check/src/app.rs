@@ -326,10 +326,27 @@ pub(crate) struct StudioPrototype {
     history: history::EditHistory,
     pub(crate) annotation_expanded: bool,
     pub(crate) correction: correction::CorrectionState,
+    /// Face-preview drawer (four tabs) is showing instead of annotation/correction.
+    pub(crate) preview_open: bool,
+    pub(crate) preview_tab: annotations::FacePanelTab,
+    /// Dev preview hook: bake the expression mesh once the skeleton preview lands.
+    pub(crate) track_job: Option<annotations::TrackJob>,
+    pub(crate) preview_mesh_pending: Option<std::path::PathBuf>,
+    /// Live filter for the preview expression list.
+    pub(crate) expr_query: String,
+    pub(crate) expr_search: Entity<InputState>,
+    pub(crate) expr_category: annotations::ExprCategory,
+    /// Live filter and selected row for the preview shape-key list.
+    pub(crate) shape_query: String,
+    pub(crate) shape_search: Entity<InputState>,
+    pub(crate) shape_selected: Option<String>,
+    /// Controller-tab grouping filter (mock's 控制器分组 chips).
+    pub(crate) ctrl_group: annotations::CtrlGroup,
     /// In-flight marker drag (body plane + wheel depth / face skin snap).
     pub(crate) annotation_drag: Option<annotations::AnnotationDrag>,
     /// Saved baseline of the marker set, for dirty detection and discard.
     pub(crate) annotation_saved: Option<Vec<crate::annotation::AnnotationPoint>>,
+    pub(crate) face_player: Option<annotations::FacePlayer>,
     /// Background save + full-chain regenerate job receiver.
     pub(crate) annotation_job_rx: Option<mpsc::Receiver<annotations::AnnotationJobEvent>>,
     /// Status line shown in the annotation adjustment panel.
@@ -463,6 +480,24 @@ impl StudioPrototype {
             }
         })
         .detach();
+        // Face-preview panel filters. Kept separate from the inspector's shape
+        // filter so editing one list never narrows the other.
+        let expr_search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索表情"));
+        cx.subscribe(&expr_search, |this, _entity, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.expr_query = this.expr_search.read(cx).value().to_string();
+                cx.notify();
+            }
+        })
+        .detach();
+        let shape_search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索形态键"));
+        cx.subscribe(&shape_search, |this, _entity, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.shape_query = this.shape_search.read(cx).value().to_string();
+                cx.notify();
+            }
+        })
+        .detach();
         // Path field of the in-app model picker: it takes a GLB file or the
         // directory to list. Enter applies the text.
         let model_picker_input =
@@ -539,6 +574,7 @@ impl StudioPrototype {
                         // 权重涂抹：取回渲染线程应用的增量，合并进当前这一笔。
                         changed |= view.poll_weight_brush();
                         changed |= view.native_viewport.poll_context();
+                        changed |= view.tick_face_clip();
                         if view.poll_annotation_job() {
                             changed = true;
                         }
@@ -893,8 +929,20 @@ impl StudioPrototype {
             weight_sliders: Vec::new(),
             annotation_expanded: false,
             correction: Default::default(),
+            preview_open: false,
+            preview_tab: Default::default(),
+            track_job: None,
+            preview_mesh_pending: None,
+            expr_query: String::new(),
+            expr_search,
+            expr_category: Default::default(),
+            shape_query: String::new(),
+            shape_search,
+            shape_selected: None,
+            ctrl_group: Default::default(),
             annotation_drag: None,
             annotation_saved: None,
+            face_player: None,
             annotation_job_rx: None,
             annotation_note: String::new(),
             render_command_tx,
@@ -939,9 +987,10 @@ impl StudioPrototype {
                     "pose-hand-r" => PoseView::Hand(false),
                     _ => PoseView::Body,
                 });
-            } else if lower == "annotation" {
-                // Dev-only preview of the annotation workspace.
-                view.open_annotations(cx);
+            } else if lower == "annotation" || lower.starts_with("face-preview") {
+                // Dev-only preview of the annotation workspace / face panel:
+                // deferred to `maybe_start_auto_detect` because the startup
+                // model load still owns `model_open_rx` at construction time.
             } else if lower == "model" {
                 // Dev-only preview of the GLB picker.
                 view.open_model_picker(window, cx);

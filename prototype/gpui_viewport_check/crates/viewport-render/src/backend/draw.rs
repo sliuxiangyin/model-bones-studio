@@ -57,6 +57,10 @@ impl GpuRenderer {
     pub fn set_auto_jaw_snapshot(&mut self, amount: f32, slider: bool) -> bool {
         use model_core::face::morph::jaw_preview;
         let Some(pivot) = self.sculpt.as_ref().and_then(|s| s.lock().ok()?.jaw_preview.as_ref()?.2.clone()) else {return false};
+        if std::env::var("MODEL_BONES_JAW_NATIVE").as_deref() == Ok("1") {
+            if !pivot.set_native(true) { return false; }
+            self.sync_sculpt();
+        }
         if let Ok(value) = std::env::var("MODEL_BONES_JAW_RANGE") {
             let Ok(level) = value.parse::<usize>() else { return false };
             if !pivot.set_range(level) { return false; }
@@ -216,6 +220,7 @@ impl GpuRenderer {
         // pose/camera/aspect/overlay state changed.
         self.sync_controller_overlay(pose, camera, view_projection);
         self.sync_annotation_overlay(camera, view_projection);
+        self.sync_expression_mesh()?;
         if camera_changed || shading_changed {
             let uniform = CameraUniform {
                 view_projection: view_projection.to_cols_array_2d(),
@@ -394,7 +399,7 @@ impl GpuRenderer {
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_bind_group(1, &self.joints_group, &[]);
             pass.set_bind_group(2, &self.texture_group, &[]);
-            pass.set_bind_group(3, &self.morph_group, &[]);
+            pass.set_bind_group(3, self.interactive_morph_group(), &[]);
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.index_count, 0, 0..1);

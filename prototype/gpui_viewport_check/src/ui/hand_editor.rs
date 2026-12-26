@@ -158,7 +158,7 @@ pub(crate) fn editor(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> A
         .into_any_element()
 }
 
-fn normalized(bounds: Bounds<Pixels>, p: Point<Pixels>) -> [f32; 2] {
+pub(super) fn normalized(bounds: Bounds<Pixels>, p: Point<Pixels>) -> [f32; 2] {
     let unit = |v: Pixels, length: Pixels| (f32::from(v) / f32::from(length).max(1.)).clamp(0., 1.);
     [
         unit(p.x - bounds.origin.x, bounds.size.width),

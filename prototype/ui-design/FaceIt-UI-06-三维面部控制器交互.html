@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FaceIt UI 原型 · UI-06 三维面部控制器交互</title>
+<link rel="stylesheet" href="faceit-ui.css">
+</head>
+<body>
+<div class="proto-head">
+  <h1>FaceIt 面部制作 UI 原型 · UI-06 三维面部控制器交互</h1>
+  <div class="sub">在真实标注模式窗口内操作：视口线框为数据语义色（绿常态 / 蓝悬停 / 金选中活动轴 / 粉眼神目标）· 仅原型，不改动 GPUI 源码</div>
+</div>
+<nav class="proto-nav">
+  <span class="tag">原型页面</span>
+  <a href="FaceIt-UI-01-入口与面板总览.html">UI-01～05 入口与面板</a>
+  <a class="on" href="FaceIt-UI-06-三维面部控制器交互.html">UI-06 三维控制器</a>
+  <a href="FaceIt-UI-07-10-形态键时间轴曲线修形.html">UI-07～10 形态键/时间轴/曲线/修形</a>
+  <a href="FaceIt-UI-11-12-弹窗与后台任务.html">UI-11～12 弹窗与任务</a>
+  <a href="FaceIt-UI-原型总览.html">总览与确认清单</a>
+</nav>
+
+<div class="proto-tips">
+  <b>操作：</b>① 直接拖动视口面部的<b>金色下颌手柄</b>上下移动，或 <b>左右嘴角</b> 横向拖动，或<b>粉色眼神目标</b>拖动；
+  ② 拖动右侧面板中的绿色滑块 / 金色二维盘，视口手柄同步移动；
+  ③ 拖动中按 <b>Esc</b> 取消并恢复整份控制快照；④ 点击「归零」复位全部控制量。
+  &nbsp;
+  <button class="btn xs" data-proto="ctrl-neutral">控制器归零</button>
+  <button class="btn xs" onclick="FaceItUI.open('preview','ctrl')">回到控制器面板</button>
+  <button class="btn xs" onclick="FaceItUI.open(null)">收起面板看完整视口</button>
+</div>
+
+<div id="app-root"></div>
+
+<div class="proto-tips">
+  <b>本页覆盖 UI-06：</b>三维控制器线框布局（对齐视口内面部位置）、悬停/选中/拖动状态、金色活动轴、左右嘴角、眼神目标线；
+  控制器分组（全部/眉眼/鼻部/嘴部/下颌）；动态滑块 mouthPucker / mouthFunnel / tongueOut / cheekPuff 双向 −100%～+100%；
+  双眼二维主控与三维跟踪（0% 使用二维主控）；目标位置与距离；自动闭嘴；自定义控制器入口（新建控制器 → 弹窗）。
+  <br><b>说明：</b>线框位置为原型示意，最终位置以 Rust 控制器拟合结果为准；交互规则参考 Blender FaceIt Control Rig 1.7，样式遵循 Studio 规范。
+</div>
+
+<div class="proto-foot">
+  原型状态：<b>控制量</b>与关键帧/时间轴解耦（时间轴默认收起）。拖动只修改当前未保存组合，不覆盖原始 GLB 与已保存轨道。
+</div>
+
+<script src="faceit-ui.js"></script>
+<script>
+  FaceItUI.mount({ drawer: 'preview', tab: 'ctrl', insTab: 'bone', bottom: 'collapsed' });
+</script>
+</body>
+</html>

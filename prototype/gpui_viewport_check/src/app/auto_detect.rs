@@ -205,12 +205,8 @@ fn run(
                     .unwrap_or_else(|e| format!("手指待处理：{e}")),
                 );
             }
-            if !face && let Ok(out) = crate::regen::face_artifact(model, "morphs")
-                && out.is_file()
-                && let Some(note) = crate::cli::generate::refresh_jaw_preview(model, &out, None, &mut |s| progress(tx, &s))
-            {
-                notes.push(note);
-            }
+            // Existing projects load their validated preview through StudioSculpt.
+            // Only a face bake or a changed lip anchor should run the solver.
             progress(tx, "更新标注与蒙皮权重");
             crate::regen::request_body_reload(commands)?;
             Ok(notes.join(" · "))
@@ -231,6 +227,44 @@ impl StudioPrototype {
     pub(crate) fn start_auto_detect(&mut self, cx: &mut Context<Self>) {
         self.start_detection(Job::Body, cx)
     }
+    /// Use the current draft, detecting only when the face has no valid points.
+    pub(crate) fn prepare_face_controls(&mut self, cx: &mut Context<Self>) {
+        if self.annotation_busy() || !self.annotation_adjust_active || !self.preview_open {
+            return;
+        }
+        if !self.part_pending.is_empty() {
+            self.annotation_note = "请先保存部件指定".into();
+            return;
+        }
+        let state = self.annotation_state();
+        self.preview_mesh_pending = None;
+        if state.face_preview.is_some() {
+            if state.preview_mesh.is_none() {
+                self.frame_face_controls();
+                self.request_face_preview(true, None);
+            }
+        } else if state
+            .points
+            .iter()
+            .any(|p| p.set == crate::annotation::AnnotationSet::Face && p.valid)
+        {
+            self.prepare_face_bones();
+        } else {
+            self.start_face_detect(cx);
+            if self.auto_detect_rx.is_some() {
+                self.preview_mesh_pending = self.current_model();
+            }
+        }
+        cx.notify();
+    }
+
+    fn prepare_face_bones(&mut self) {
+        self.request_face_preview(false, None);
+        if self.annotation_job_rx.is_some() {
+            self.preview_mesh_pending = self.current_model();
+        }
+    }
+
     pub(crate) fn start_face_detect(&mut self, cx: &mut Context<Self>) {
         self.start_detection(Job::Face, cx)
     }
@@ -349,6 +383,12 @@ impl StudioPrototype {
                 let state = self.annotation_state();
                 self.annotation_saved = Some(state.points);
             }
+            let continue_preview = self.preview_mesh_pending.take().is_some_and(|model| {
+                result.is_ok()
+                    && self.preview_open
+                    && self.annotation_adjust_active
+                    && self.current_model().as_ref() == Some(&model)
+            });
             self.status = result.unwrap_or_else(|e| {
                 for label in &mut self.detection_labels {
                     if label == "识别中…" {
@@ -374,6 +414,9 @@ impl StudioPrototype {
                 self.record_annotations();
             }
             self.model_note = self.status.clone();
+            if continue_preview && self.annotation_state().face_preview.is_none() {
+                self.prepare_face_bones();
+            }
             return true;
         }
     }
@@ -401,23 +444,57 @@ impl StudioPrototype {
             return false;
         }
         self.auto_detect_checked = true;
-        if std::env::var("STUDIO_UI_PREVIEW").is_ok_and(|v| v.eq_ignore_ascii_case("annotation")) {
-            self.open_annotations(cx);
-            return true;
+        if let Ok(value) = std::env::var("STUDIO_UI_PREVIEW") {
+            let lower = value.to_ascii_lowercase();
+            if lower == "annotation" {
+                self.open_annotations(cx);
+                return true;
+            }
+            if lower == "annotation-rail" {
+                self.open_annotations(cx);
+                self.annotation_expanded = false;
+                return true;
+            }
+            if let Some(tab) = lower.strip_prefix("face-preview") {
+                let (spec, live) = match tab.strip_suffix("-live") {
+                    Some(spec) => (spec, true),
+                    None => (tab, false),
+                };
+                let tab = match spec.trim_start_matches('-') {
+                    "expr" => crate::app::annotations::FacePanelTab::Expr,
+                    "ctrl" => crate::app::annotations::FacePanelTab::Ctrl,
+                    "shape" => crate::app::annotations::FacePanelTab::Shape,
+                    _ => crate::app::annotations::FacePanelTab::Rig,
+                };
+                self.open_annotations(cx);
+                self.open_face_panel(tab);
+                if live {
+                    self.prepare_face_controls(cx);
+                }
+                return true;
+            }
         }
         let Some(model_path) = self.current_model() else {
             return false;
         };
         let needs_jaw = self.shared_rig.get().is_some_and(|rig| {
             rig.sculpt.is_some() && !rig.pivot.as_ref().is_some_and(|p| p.eight_anchor)
-        }) && crate::regen::face_artifact(&model_path, "morphs").is_ok_and(|p| p.is_file());
+        }) && crate::regen::face_artifact(&model_path, "morphs")
+            .is_ok_and(|p| p.is_file());
         match crate::loader::glb_skin_count(&model_path) {
             Ok(skins) if skins > 0 => {
                 let Some(rig) = self.shared_rig.get() else {
                     return false;
                 };
                 if needs_jaw {
-                    self.start_detection(Job::Startup { body: false, face: false, sides: [false; 2] }, cx);
+                    self.start_detection(
+                        Job::Startup {
+                            body: false,
+                            face: false,
+                            sides: [false; 2],
+                        },
+                        cx,
+                    );
                     return true;
                 }
                 self.status = format!("模型含 {skins} 组蒙皮 · 当前使用{}", rig.binding_label);

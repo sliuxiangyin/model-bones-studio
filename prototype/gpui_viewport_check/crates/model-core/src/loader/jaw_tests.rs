@@ -51,7 +51,7 @@ fn probe_points(scale: f32) -> Vec<Vec3> {
         Vec3::new(0.0, -0.300, 5.550) * scale,   // 下巴
         Vec3::new(0.0, 0.300, 6.200) * scale,    // 后脑勺
         Vec3::new(-0.23, -0.450, 5.000) * scale, // 上胸口
-        Vec3::new(0.25, -0.050, 5.780) * scale,   // 脸颊
+        Vec3::new(0.25, -0.050, 5.780) * scale,  // 脸颊
     ]
 }
 
@@ -64,18 +64,38 @@ fn weights(mesh: &BodyMesh) -> SkinWeights {
     let per_vertex = (0..mesh.positions.len())
         .map(|_| {
             [
-                Influence { bone: 1, weight: 0.6 },
-                Influence { bone: 0, weight: 0.4 },
-                Influence { bone: 0, weight: 0.0 },
-                Influence { bone: 0, weight: 0.0 },
+                Influence {
+                    bone: 1,
+                    weight: 0.6,
+                },
+                Influence {
+                    bone: 0,
+                    weight: 0.4,
+                },
+                Influence {
+                    bone: 0,
+                    weight: 0.0,
+                },
+                Influence {
+                    bone: 0,
+                    weight: 0.0,
+                },
             ]
         })
         .collect();
-    SkinWeights { solver: String::new(), palette, per_vertex, jaw_region: None }
+    SkinWeights {
+        solver: String::new(),
+        palette,
+        per_vertex,
+        jaw_region: None,
+    }
 }
 
 fn jaw_weight(slot: &[Influence; 4]) -> f32 {
-    slot.iter().filter(|influence| influence.bone == 1).map(|influence| influence.weight).sum()
+    slot.iter()
+        .filter(|influence| influence.bone == 1)
+        .map(|influence| influence.weight)
+        .sum()
 }
 
 #[test]
@@ -85,7 +105,10 @@ fn jaw_gate_preserves_head_and_blended_vertices_near_chin() {
         triangles: Vec::new(),
     };
     let mut weights = weights(&mesh);
-    weights.per_vertex[0][0] = Influence { bone: 0, weight: 1.0 };
+    weights.per_vertex[0][0] = Influence {
+        bone: 0,
+        weight: 1.0,
+    };
     weights.per_vertex[0][1].weight = 0.0;
     let skeleton = skeleton(7.0);
     // The gate runs both before and after the face rules.
@@ -101,12 +124,24 @@ fn jaw_gate_preserves_head_and_blended_vertices_near_chin() {
 fn jaw_region_gate_keeps_the_chin_and_claims_the_skull() {
     let skeleton = skeleton(7.0);
     let points = probe_points(1.0);
-    let mesh = BodyMesh { positions: points.clone(), triangles: Vec::new() };
+    let mesh = BodyMesh {
+        positions: points.clone(),
+        triangles: Vec::new(),
+    };
     let mut weights = weights(&mesh);
     apply_jaw_region_gate(&mut weights, &mesh, &skeleton, None);
-    assert!(jaw_weight(&weights.per_vertex[0]) > 0.59, "下巴必须留住下颌权重");
-    assert!(jaw_weight(&weights.per_vertex[1]) < 1e-4, "后脑勺不该有下颌权重");
-    assert!(jaw_weight(&weights.per_vertex[2]) < 1e-4, "上胸口不该有下颌权重");
+    assert!(
+        jaw_weight(&weights.per_vertex[0]) > 0.59,
+        "下巴必须留住下颌权重"
+    );
+    assert!(
+        jaw_weight(&weights.per_vertex[1]) < 1e-4,
+        "后脑勺不该有下颌权重"
+    );
+    assert!(
+        jaw_weight(&weights.per_vertex[2]) < 1e-4,
+        "上胸口不该有下颌权重"
+    );
     // 权重仍然合法：降序、和为 1、最多 4 个影响。
     for slot in &weights.per_vertex {
         let sum: f32 = slot.iter().map(|influence| influence.weight).sum();
@@ -122,14 +157,40 @@ fn jaw_region_gate_keeps_the_chin_and_claims_the_skull() {
 fn jaw_only_vertices_fall_back_to_the_cranium() {
     let skeleton = skeleton(7.0);
     let points = probe_points(1.0);
-    let mesh = BodyMesh { positions: points.clone(), triangles: Vec::new() };
+    let mesh = BodyMesh {
+        positions: points.clone(),
+        triangles: Vec::new(),
+    };
     let mut weights = weights(&mesh);
     for slot in weights.per_vertex.iter_mut() {
-        *slot = [Influence { bone: 1, weight: 1.0 }, Influence { bone: 0, weight: 0.0 }, Influence { bone: 0, weight: 0.0 }, Influence { bone: 0, weight: 0.0 }];
+        *slot = [
+            Influence {
+                bone: 1,
+                weight: 1.0,
+            },
+            Influence {
+                bone: 0,
+                weight: 0.0,
+            },
+            Influence {
+                bone: 0,
+                weight: 0.0,
+            },
+            Influence {
+                bone: 0,
+                weight: 0.0,
+            },
+        ];
     }
     apply_jaw_region_gate(&mut weights, &mesh, &skeleton, None);
-    assert!(jaw_weight(&weights.per_vertex[1]) < 1e-4, "后脑勺不该留下下颌权重");
-    let sum: f32 = weights.per_vertex[1].iter().map(|influence| influence.weight).sum();
+    assert!(
+        jaw_weight(&weights.per_vertex[1]) < 1e-4,
+        "后脑勺不该留下下颌权重"
+    );
+    let sum: f32 = weights.per_vertex[1]
+        .iter()
+        .map(|influence| influence.weight)
+        .sum();
     assert!((sum - 1.0).abs() < 1e-4, "收权后权重和必须是 1");
 }
 
@@ -138,12 +199,24 @@ fn jaw_only_vertices_fall_back_to_the_cranium() {
 fn jaw_region_gate_scales_with_the_character() {
     let scale = 3.0;
     let skeleton = skeleton(7.0 * scale);
-    let mesh = BodyMesh { positions: probe_points(scale), triangles: Vec::new() };
+    let mesh = BodyMesh {
+        positions: probe_points(scale),
+        triangles: Vec::new(),
+    };
     let mut weights = weights(&mesh);
     apply_jaw_region_gate(&mut weights, &mesh, &skeleton, None);
-    assert!(jaw_weight(&weights.per_vertex[0]) > 0.59, "下巴必须留住下颌权重");
-    assert!(jaw_weight(&weights.per_vertex[1]) < 1e-4, "后脑勺不该有下颌权重");
-    assert!(jaw_weight(&weights.per_vertex[2]) < 1e-4, "上胸口不该有下颌权重");
+    assert!(
+        jaw_weight(&weights.per_vertex[0]) > 0.59,
+        "下巴必须留住下颌权重"
+    );
+    assert!(
+        jaw_weight(&weights.per_vertex[1]) < 1e-4,
+        "后脑勺不该有下颌权重"
+    );
+    assert!(
+        jaw_weight(&weights.per_vertex[2]) < 1e-4,
+        "上胸口不该有下颌权重"
+    );
 }
 
 /// 头身合并成一张网格的导出模型：面部规则必须只管头部。
@@ -237,7 +310,10 @@ fn jaw_asset_baseline() {
         let (loaded, _) = super::load_glb_profiled(&path).unwrap();
         trace_jaw("final", &loaded.weights);
         if std::env::var_os("MODEL_BONES_JAW_FRAMES").is_some() {
-            dump_frames(&loaded, &std::path::Path::new(&root).join(format!("{name}.json")));
+            dump_frames(
+                &loaded,
+                &std::path::Path::new(&root).join(format!("{name}.json")),
+            );
         }
         if let Some(sheet) = &loaded.mouth_sheet {
             eprintln!("{}", sheet.report());
@@ -251,9 +327,141 @@ fn jaw_asset_baseline() {
     }
 }
 
-#[path = "jaw_heat.rs"]
-mod jaw_heat;
-
 #[path = "jaw_frames.rs"]
 mod jaw_frames;
 use jaw_frames::dump_frames;
+
+#[derive(serde::Deserialize)]
+struct FaceItJawReference {
+    rest: Vec<[f32; 3]>,
+    delta: Vec<[f32; 3]>,
+    neutral: std::collections::HashMap<String, [[f32; 4]; 4]>,
+    opened: std::collections::HashMap<String, [[f32; 4]; 4]>,
+}
+
+#[test]
+#[ignore = "requires paired Blender FaceIt reference exports"]
+fn compare_rust_jaw_skin_to_faceit_reference() {
+    use crate::pose::{
+        RigBind, apply_faceit_delta, compute_joint_matrices, cpu_skin, jaw_pose,
+        jaw_translation_at_head, palette_to_bone_indices,
+    };
+    use glam::Vec3;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../workspace/tests/mouth5-guide");
+    for name in ["role-1_export", "nren-12_preview"] {
+        let model_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../../../assets/characters/{name}.glb"));
+        let loaded = crate::loader::load_glb(&model_path).unwrap();
+        let data: FaceItJawReference = serde_json::from_reader(std::io::BufReader::new(
+            std::fs::File::open(root.join(format!("{name}.ref.json"))).unwrap(),
+        ))
+        .unwrap();
+        let shell = loaded.head_shell.expect("head shell");
+        let welded = crate::loader::welded_head_shell(&loaded).expect("welded shell");
+        assert_eq!(shell.count, welded.raw_to_welded.len());
+        assert_eq!(welded.mesh.positions.len(), data.rest.len());
+        assert_eq!(
+            loaded.weights.per_vertex.len(),
+            loaded.body_mesh.positions.len()
+        );
+        let matrix = |m: &[[f32; 4]; 4]| glam::Mat4::from_cols_array_2d(m).transpose();
+        let opened = matrix(data.opened.get("DEF-jaw").unwrap());
+        let neutral = matrix(data.neutral.get("DEF-jaw").unwrap());
+        let delta = opened * neutral.inverse();
+        let (_, rotation, _translation) = delta.to_scale_rotation_translation();
+        let angle = rotation.to_euler(glam::EulerRot::XYZ).0;
+        let bind = RigBind::build(&loaded.skeleton);
+        // Derive the condyle correction in the current SHA space. This applies
+        // the reference delta to the placed jaw head, instead of copying the
+        // reference matrix translation across coordinate spaces.
+        let translation = jaw_translation_at_head(&bind, delta).unwrap();
+        let mut pose = jaw_pose(&bind, angle, translation).unwrap();
+        for name in [
+            "DEF-lip.B.L",
+            "DEF-lip.B.R",
+            "DEF-lip.B.L.001",
+            "DEF-lip.B.R.001",
+            "DEF-lip.T.L",
+            "DEF-lip.T.R",
+            "DEF-lip.T.L.001",
+            "DEF-lip.T.R.001",
+        ] {
+            if bind.bone_index(name).is_some()
+                && let (Some(open), Some(neutral)) = (data.opened.get(name), data.neutral.get(name))
+            {
+                let lip_delta = matrix(open) * matrix(neutral).inverse();
+                apply_faceit_delta(&bind, &mut pose, name, lip_delta).unwrap();
+            }
+        }
+        let joints = compute_joint_matrices(&bind, &pose);
+        let palette = palette_to_bone_indices(&bind, &loaded.weights);
+        let actual_raw = cpu_skin(&loaded.body_mesh, &loaded.weights, &joints, &palette);
+        let mut actual = vec![Vec3::ZERO; data.rest.len()];
+        let mut counts = vec![0_u32; data.rest.len()];
+        for (raw, &welded_index) in welded.raw_to_welded.iter().enumerate() {
+            let index = welded_index as usize;
+            actual[index] += actual_raw[shell.body_base + raw];
+            counts[index] += 1;
+        }
+        for (position, count) in actual.iter_mut().zip(counts) {
+            *position /= count as f32;
+        }
+        let errors: Vec<f32> = actual
+            .iter()
+            .zip(&data.delta)
+            .enumerate()
+            .map(|(i, (p, d))| p.distance(Vec3::from_array(data.rest[i]) + Vec3::from_array(*d)))
+            .collect();
+        let mut sorted = errors.clone();
+        sorted.sort_by(f32::total_cmp);
+        let mean = errors.iter().sum::<f32>() / errors.len() as f32;
+        let annotation_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../../../workspace/models/{name}/annotations/faceit-landmarks.json"
+        ));
+        let annotation: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(annotation_path).unwrap()).unwrap();
+        let point = |index: usize| {
+            annotation["landmarks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["index"] == index)
+                .and_then(|item| item["position"].as_array())
+                .map(|p| {
+                    Vec3::new(
+                        p[0].as_f64().unwrap() as f32,
+                        p[1].as_f64().unwrap() as f32,
+                        p[2].as_f64().unwrap() as f32,
+                    )
+                })
+                .unwrap()
+        };
+        let left = point(7);
+        let right = point(8);
+        let center = (left + right) * 0.5;
+        let width = left.distance(right);
+        let region: Vec<f32> = errors
+            .iter()
+            .enumerate()
+            .filter_map(|(i, error)| {
+                let p = Vec3::from_array(data.rest[i]);
+                let q = (p - center) / width;
+                (q.x.abs() < 0.75 && q.y.abs() < 0.45 && q.z.abs() < 0.55).then_some(*error)
+            })
+            .collect();
+        let mut mouth = region.clone();
+        mouth.sort_by(f32::total_cmp);
+        let mouth_mean = region.iter().sum::<f32>() / region.len().max(1) as f32;
+        println!(
+            "{name} angle={angle:.8} all_mean={mean:.8} all_p95={all_p95:.8} max={max:.8} mouth_n={mouth_n} mouth_mean={mouth_mean:.8} mouth_p95={mouth_p95:.8}",
+            all_p95 = sorted[sorted.len() * 95 / 100],
+            max = sorted[sorted.len() - 1],
+            mouth_n = region.len(),
+            mouth_p95 = mouth
+                .get(mouth.len() * 95 / 100)
+                .copied()
+                .unwrap_or_default()
+        );
+    }
+}

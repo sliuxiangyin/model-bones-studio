@@ -244,6 +244,12 @@ impl StudioPrototype {
             node_id,
             remove,
         );
+        if !self.part_pending.is_empty()
+            && let Ok(mut state) = self.annotation_overlay.lock()
+            && state.face_preview.is_some()
+        {
+            state.clear_face_preview();
+        }
         self.part_menu_open = None;
         self.record_annotations();
         self.refresh_diagnostics();

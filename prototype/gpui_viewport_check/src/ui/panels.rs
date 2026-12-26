@@ -21,7 +21,7 @@ fn pivot_picker(pivot: Arc<model_core::face::morph::jaw_preview::Pivot>, cx: &mu
         format!("自动 {selected}")
     } else { format!("点 {selected}") };
     let mut side = div().relative().w(px(200.)).h(px(144.)).flex_shrink_0()
-        .child(img(pivot.image.clone()).size_full());
+        .children((!pivot.image.as_os_str().is_empty()).then(|| img(pivot.image.clone()).size_full()));
     for index in 1usize..=9 {
         let choice = pivot.clone();
         side = side.child(div().id(("jaw-site",index)).absolute()
@@ -64,9 +64,27 @@ fn pivot_picker(pivot: Arc<model_core::face::morph::jaw_preview::Pivot>, cx: &mu
                 .child(div().flex().gap_2().child(format!("最大张口 · {level}%"))
                     .child(div().id("jaw-range-reset").cursor_pointer().text_color(palette::accent())
                         .child("恢复默认").on_mouse_down(MouseButton::Left, cx.listener(move |_, _: &MouseDownEvent, _, cx| {
-                            restore.set_range(100); cx.notify();
+                            restore.set_range(if restore.eight_anchor { 140 } else { 100 }); cx.notify();
                         }))))
                 .child(row)
+                .children((pivot.native_available() && !pivot.native_only()).then(|| {
+                    let mut switch = div().flex().gap_1();
+                    for (native, label) in [(false, "FaceIt 原版"), (true, "Rust 原生")] {
+                        let target = pivot.clone();
+                        let active = target.native_active() == native;
+                        switch = switch.child(div().id(("jaw-source", usize::from(native)))
+                            .cursor_pointer().p_1().rounded_md().bg(palette::input())
+                            .text_color(if active { palette::accent() } else { palette::fg() })
+                            .hover(|s| s.bg(palette::hover())).child(label)
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                if target.set_native(native) {
+                                    this.status = format!("张嘴预览 · {label} · 本次会话有效");
+                                    cx.notify();
+                                }
+                            })));
+                    }
+                    switch
+                }))
         }))
         .child(div().flex().gap_2()
             .child(div().id("jaw-previous").cursor_pointer().p_1().child("恢复上一版")
@@ -767,6 +785,7 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
                     "八点嘴型 · 已关闭，请切换到 FaceIt".to_string(),
                 Some(p) if p.eight_anchor && p.automatic != Some(p.selected()) =>
                     "八点嘴型 · 请恢复自动支点".to_string(),
+                Some(p) if p.native_active() => format!("八点嘴型 · Rust 原生 · {}%", p.range().unwrap_or(100)),
                 Some(p) if p.eight_anchor => format!("八点嘴型 · 已启用 · {}%", p.range().unwrap_or(100)),
                 _ if this.auto_detect_rx.is_some() || this.bake_rx.is_some() => "八点嘴型 · 等待生成结果".to_string(),
                 _ => "八点嘴型 · 未加载，请检查标注并重生成形态键".to_string(),

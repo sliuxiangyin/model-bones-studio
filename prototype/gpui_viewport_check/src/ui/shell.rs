@@ -131,8 +131,12 @@ impl Render for StudioPrototype {
             .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
                 // Text typed into the shape filter must not also drive the
                 // view/pose shortcuts ("R" would reset the pose mid-search).
-                if this.model_picker_open || this.bone_search.read(cx).focus_handle(cx).is_focused(window)
-                    || this.morph_search.read(cx).focus_handle(cx).is_focused(window) {
+                if this.model_picker_open
+                    || this.bone_search.read(cx).focus_handle(cx).is_focused(window)
+                    || this.morph_search.read(cx).focus_handle(cx).is_focused(window)
+                    || this.expr_search.read(cx).focus_handle(cx).is_focused(window)
+                    || this.shape_search.read(cx).focus_handle(cx).is_focused(window)
+                {
                     return;
                 }
                 if this.partition.is_some() {

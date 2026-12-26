@@ -1,0 +1,788 @@
+{
+ "c_face_main": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   8.70510482788086
+  ],
+  "collections": [
+   "Layer 31"
+  ]
+ },
+ "c_lower_lips": {
+  "roll": 1.6363412214559503e-05,
+  "delta": [
+   3.1421684698607066e-10,
+   -6.574734210968018,
+   8.392333984375e-05
+  ],
+  "collections": [
+   "Layer 31"
+  ]
+ },
+ "c_lips_lower": {
+  "roll": -8.506275545050457e-12,
+  "delta": [
+   1.8054446826454296e-12,
+   -4.76837158203125e-07,
+   0.49625349044799805
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_lips_outer_lower.L": {
+  "roll": -3.3122300475280086e-13,
+  "delta": [
+   0.0,
+   -3.5762786865234375e-07,
+   0.349606990814209
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_lips_outer_lower.R": {
+  "roll": -4.1839448572389415e-12,
+  "delta": [
+   0.0,
+   -3.5762786865234375e-07,
+   0.349606990814209
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_lips_lower_roll": {
+  "roll": 2.055019043822881e-09,
+  "delta": [
+   0.0,
+   0.0,
+   0.4958813190460205
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_jaw_target_master": {
+  "roll": 7.152565331125516e-07,
+  "delta": [
+   -2.0181569631606833e-13,
+   -5.082767963409424,
+   -4.9584503173828125
+  ],
+  "collections": [
+   "Layer 31"
+  ]
+ },
+ "c_jaw_target": {
+  "roll": 1.4506371364547688e-12,
+  "delta": [
+   0.0,
+   -0.03517866134643555,
+   7.052481174468994
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_brow_outer.L": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.4945335388183594
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_brow_inner.L": {
+  "roll": -1.5099580252808664e-07,
+  "delta": [
+   0.0,
+   0.0,
+   -0.6074390411376953
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_eyebrow_mid": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.4185047149658203
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_eyelid_upper.L": {
+  "roll": -1.5099580252808664e-07,
+  "delta": [
+   0.0,
+   0.0,
+   -0.7367095947265625
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_eyelid_lower.L": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.40342140197753906
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_lips_parent": {
+  "roll": 1.755592893459834e-05,
+  "delta": [
+   -1.4316309249196024e-09,
+   -3.8020925521850586,
+   5.91278076171875e-05
+  ],
+  "collections": [
+   "Layer 31"
+  ]
+ },
+ "c_mouth_controller": {
+  "roll": -3.437528039995641e-13,
+  "delta": [
+   0.0,
+   1.239776611328125e-05,
+   2.986687660217285
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_lips_closed": {
+  "roll": 1.5707976818084717,
+  "delta": [
+   0.9073488712310791,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_lips_corner.L": {
+  "roll": 1.6003664882191515e-07,
+  "delta": [
+   2.384185791015625e-07,
+   1.2576580047607422e-05,
+   0.7736372947692871
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_lips_corner_adjust.L": {
+  "roll": -4.1946188389374583e-07,
+  "delta": [
+   0.0,
+   9.5367431640625e-06,
+   0.37976741790771484
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_lips_corner.R": {
+  "roll": -1.1898560359213661e-07,
+  "delta": [
+   -2.384185791015625e-07,
+   1.2576580047607422e-05,
+   0.7736372947692871
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_lips_corner_adjust.R": {
+  "roll": 4.160135631536832e-07,
+  "delta": [
+   0.0,
+   9.5367431640625e-06,
+   0.37976741790771484
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_lips_upper": {
+  "roll": -1.1017622925102444e-10,
+  "delta": [
+   0.0,
+   -7.152557373046875e-07,
+   0.6535563468933105
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_lips_outer_upper.L": {
+  "roll": 0.06247973442077637,
+  "delta": [
+   0.0,
+   -5.960464477539062e-07,
+   0.4481954574584961
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_lips_outer_upper.R": {
+  "roll": -0.06247973442077637,
+  "delta": [
+   0.0,
+   -5.960464477539062e-07,
+   0.4481954574584961
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_lips_upper_roll": {
+  "roll": -3.141592502593994,
+  "delta": [
+   2.9103830456733704e-11,
+   2.384185791015625e-07,
+   -0.49625301361083984
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_nose_sneer.L": {
+  "roll": 2.3841855067985307e-07,
+  "delta": [
+   0.0,
+   0.0,
+   0.7202510833740234
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_brow_master.L": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.6074371337890625
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_eyelid_upper.R": {
+  "roll": -1.5099580252808664e-07,
+  "delta": [
+   0.0,
+   0.0,
+   -0.7367095947265625
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_eyelid_lower.R": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.40342140197753906
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_nose_sneer.R": {
+  "roll": -2.3841855067985307e-07,
+  "delta": [
+   0.0,
+   0.0,
+   0.7202510833740234
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_brow_outer.R": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.4945335388183594
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_brow_inner.R": {
+  "roll": -1.5099580252808664e-07,
+  "delta": [
+   0.0,
+   0.0,
+   -0.6074390411376953
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_brow_master.R": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.6074371337890625
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_cheek_upper.L": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.4885683059692383
+  ],
+  "collections": [
+   "Layer 1",
+   "Left"
+  ]
+ },
+ "c_cheek_upper.R": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   0.4885683059692383
+  ],
+  "collections": [
+   "Layer 1",
+   "Right"
+  ]
+ },
+ "c_lookat_mch.L": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   -1.639407992362976,
+   0.0
+  ],
+  "collections": [
+   "Layer 31"
+  ]
+ },
+ "c_lookat_mch.R": {
+  "roll": -0.0,
+  "delta": [
+   0.0,
+   -1.639407992362976,
+   0.0
+  ],
+  "collections": [
+   "Layer 31"
+  ]
+ },
+ "c_eye_lookat": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   1.535151481628418
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_eye_lookat.L": {
+  "roll": 2.384185791015625e-07,
+  "delta": [
+   0.0,
+   0.0,
+   1.535099983215332
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_eye_lookat_target.L": {
+  "roll": 2.384185791015625e-07,
+  "delta": [
+   0.0,
+   0.0,
+   1.535151481628418
+  ],
+  "collections": [
+   "Layer 31",
+   "Slider_parents"
+  ]
+ },
+ "c_eye_lookat.R": {
+  "roll": -2.384185791015625e-07,
+  "delta": [
+   0.0,
+   0.0,
+   1.535099983215332
+  ],
+  "collections": [
+   "Layer 1",
+   "Special"
+  ]
+ },
+ "c_eye_lookat_target.R": {
+  "roll": -2.384185791015625e-07,
+  "delta": [
+   0.0,
+   0.0,
+   1.535151481628418
+  ],
+  "collections": [
+   "Layer 31",
+   "Slider_parents"
+  ]
+ },
+ "All_Sliders_Parent": {
+  "roll": 0.0,
+  "delta": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_slider_small_ref_parent": {
+  "roll": 1.100391045838478e-06,
+  "delta": [
+   6.991172790527344,
+   0.0,
+   -1.71661376953125e-05
+  ],
+  "collections": [
+   "Layer 32",
+   "Slider_parents"
+  ]
+ },
+ "c_slider_small_ref": {
+  "roll": 1.5707982778549194,
+  "delta": [
+   1.9099273681640625,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 32",
+   "Special"
+  ]
+ },
+ "c_slider_small_ref_txt": {
+  "roll": -2.3871630219218787e-06,
+  "delta": [
+   0.0,
+   -1.9073486328125e-06,
+   1.0298070907592773
+  ],
+  "collections": [
+   "Layer 32",
+   "Slider_parents"
+  ]
+ },
+ "c_slider_ref_parent": {
+  "roll": 1.100391045838478e-06,
+  "delta": [
+   6.991172790527344,
+   0.0,
+   -1.71661376953125e-05
+  ],
+  "collections": [
+   "Layer 32",
+   "Slider_parents"
+  ]
+ },
+ "c_slider_ref": {
+  "roll": 1.570797085762024,
+  "delta": [
+   1.9099273681640625,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 32",
+   "Special"
+  ]
+ },
+ "c_slider_ref_txt": {
+  "roll": -2.3871630219218787e-06,
+  "delta": [
+   0.0,
+   -1.9073486328125e-06,
+   1.0298070907592773
+  ],
+  "collections": [
+   "Layer 32",
+   "Slider_parents"
+  ]
+ },
+ "c_slider2d_ref_parent": {
+  "roll": 1.100391045838478e-06,
+  "delta": [
+   6.9911651611328125,
+   0.0,
+   -1.811981201171875e-05
+  ],
+  "collections": [
+   "Layer 32",
+   "Slider_parents"
+  ]
+ },
+ "c_slider2d_ref": {
+  "roll": 4.7123894691467285,
+  "delta": [
+   1.9099178314208984,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 32",
+   "Special"
+  ]
+ },
+ "c_slider2d_ref_txt": {
+  "roll": 1.4275341300162836e-06,
+  "delta": [
+   3.814697265625e-06,
+   -1.9073486328125e-06,
+   1.0298080444335938
+  ],
+  "collections": [
+   "Layer 32",
+   "Slider_parents"
+  ]
+ },
+ "c_SwitchLookAt_slider_parent": {
+  "roll": 8.619724667369155e-07,
+  "delta": [
+   6.991172790527344,
+   0.0,
+   -1.52587890625e-05
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_SwitchLookAt_slider": {
+  "roll": 1.5707982778549194,
+  "delta": [
+   1.9099273681640625,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 2",
+   "Special"
+  ]
+ },
+ "c_SwitchLookAt_slider_txt": {
+  "roll": -2.3871630219218787e-06,
+  "delta": [
+   0.0,
+   -1.9073486328125e-06,
+   1.0298080444335938
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_forceMouthClose_slider_parent": {
+  "roll": 1.3388096249400405e-06,
+  "delta": [
+   6.991172790527344,
+   0.0,
+   -1.9073486328125e-05
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_forceMouthClose_slider": {
+  "roll": 1.5707982778549194,
+  "delta": [
+   1.9099273681640625,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 2",
+   "Special"
+  ]
+ },
+ "c_forceMouthClose_slider_txt": {
+  "roll": -2.3871630219218787e-06,
+  "delta": [
+   0.0,
+   -1.9073486328125e-06,
+   1.0298042297363281
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_LookAt2D_slider2d_parent": {
+  "roll": 8.619724667369155e-07,
+  "delta": [
+   6.99116325378418,
+   0.0,
+   -1.71661376953125e-05
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_LookAt2D_slider2d": {
+  "roll": 4.712389945983887,
+  "delta": [
+   1.9099178314208984,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 2",
+   "Special"
+  ]
+ },
+ "c_LookAt2D_slider2d_txt": {
+  "roll": 1.4275341300162836e-06,
+  "delta": [
+   3.814697265625e-06,
+   -1.9073486328125e-06,
+   1.0298080444335938
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_EyeLeft_slider2d_parent": {
+  "roll": 1.100391045838478e-06,
+  "delta": [
+   3.495584487915039,
+   0.0,
+   -9.059906005859375e-06
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_EyeLeft_slider2d": {
+  "roll": 4.712389945983887,
+  "delta": [
+   0.9549579620361328,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 2",
+   "Special"
+  ]
+ },
+ "c_EyeLeft_slider2d_txt": {
+  "roll": 5.242231509328121e-06,
+  "delta": [
+   7.62939453125e-06,
+   -3.814697265625e-06,
+   1.0298075675964355
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_EyeRight_slider2d_parent": {
+  "roll": 1.100391045838478e-06,
+  "delta": [
+   3.495584487915039,
+   0.0,
+   -9.059906005859375e-06
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ },
+ "c_EyeRight_slider2d": {
+  "roll": 4.712389945983887,
+  "delta": [
+   0.9549598693847656,
+   0.0,
+   0.0
+  ],
+  "collections": [
+   "Layer 2",
+   "Special"
+  ]
+ },
+ "c_EyeRight_slider2d_txt": {
+  "roll": 5.242231509328121e-06,
+  "delta": [
+   7.62939453125e-06,
+   -3.814697265625e-06,
+   1.0298075675964355
+  ],
+  "collections": [
+   "Layer 2",
+   "Slider_parents"
+  ]
+ }
+}

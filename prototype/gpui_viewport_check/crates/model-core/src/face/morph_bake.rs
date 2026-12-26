@@ -64,6 +64,14 @@ pub struct MorphSet {
     pub shapes: Vec<MorphDelta>,
 }
 
+#[path = "classic_binding.rs"]
+mod classic_binding;
+pub use classic_binding::{BakedPart, ClassicBinding, ClassicMesh, ClassicPart};
+
+#[path = "oral_bake.rs"]
+mod oral;
+pub use oral::{BindSegments, bind_oral};
+
 /// 权重 sidecar（只取需要的字段）。
 #[derive(Clone, Debug, Deserialize)]
 pub struct WeightRow {
@@ -87,10 +95,17 @@ pub fn bake_with_palette(
     only: &[&str],
 ) -> Result<MorphSet> {
     if influences.len() != positions.len() {
-        anyhow::bail!("顶点数 {} != 权重行数 {}", positions.len(), influences.len());
+        anyhow::bail!(
+            "顶点数 {} != 权重行数 {}",
+            positions.len(),
+            influences.len()
+        );
     }
-    let by_name: HashMap<&str, &super::pose_bake::ExpressionPose> =
-        table.expressions.iter().map(|expr| (expr.name.as_str(), expr)).collect();
+    let by_name: HashMap<&str, &super::pose_bake::ExpressionPose> = table
+        .expressions
+        .iter()
+        .map(|expr| (expr.name.as_str(), expr))
+        .collect();
     // palette 索引 → 该形下每根骨的形变矩阵 (D - I)。每次形切换时重建。
     let mut shapes = Vec::new();
     for expr in &table.expressions {
@@ -98,20 +113,23 @@ pub fn bake_with_palette(
             continue;
         }
         // `subtract`：烘焙成「本形 − 基准形」的位移场（见 ExpressionPose::subtract）。
-        let base = match expr.subtract.as_deref() {
-            None => None,
-            Some(name) => Some(
-                *by_name
-                    .get(name)
-                    .with_context(|| format!("{} 的 subtract 基准 {name} 不在姿态表里", expr.name))?,
-            ),
-        };
+        let base =
+            match expr.subtract.as_deref() {
+                None => None,
+                Some(name) => Some(*by_name.get(name).with_context(|| {
+                    format!("{} 的 subtract 基准 {name} 不在姿态表里", expr.name)
+                })?),
+            };
         // 每根 palette 骨的形变矩阵，缺省为零矩阵（= 无位移）。
         // 普通形：D − I；带 subtract 的形：D − D_base。
         let per_bone: Vec<Mat4> = palette
             .iter()
             .map(|name| {
-                let own = expr.bones.get(name).map(|d| d.to_mat4()).unwrap_or(Mat4::IDENTITY);
+                let own = expr
+                    .bones
+                    .get(name)
+                    .map(|d| d.to_mat4())
+                    .unwrap_or(Mat4::IDENTITY);
                 let sub = base
                     .and_then(|base| base.bones.get(name))
                     .map(|d| d.to_mat4())
@@ -137,7 +155,10 @@ pub fn bake_with_palette(
                 max_disp = max_disp.max(length);
                 centroid += *point;
                 mean_delta += delta;
-                out.push(VertexDelta { vertex: vertex as u32, delta: delta.to_array() });
+                out.push(VertexDelta {
+                    vertex: vertex as u32,
+                    delta: delta.to_array(),
+                });
             }
         }
         let count = out.len();
@@ -169,8 +190,8 @@ pub fn bake_with_palette(
 pub fn load_weights(path: &Path) -> Result<(Vec<String>, Vec<Vec<(usize, f32)>>)> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("读取权重失败：{}", path.display()))?;
-    let file: WeightFile = serde_json::from_str(&text)
-        .with_context(|| format!("解析权重失败：{}", path.display()))?;
+    let file: WeightFile =
+        serde_json::from_str(&text).with_context(|| format!("解析权重失败：{}", path.display()))?;
     let rows = file
         .per_vertex
         .iter()
@@ -187,8 +208,20 @@ mod tests {
     fn identity_pose_gives_zero_delta() {
         let positions = vec![Vec3::new(0.1, 0.2, 5.5), Vec3::new(-0.1, 0.0, 5.6)];
         let influences = vec![
-            vec![WeightRow { bone: 0, weight: 1.0 }],
-            vec![WeightRow { bone: 0, weight: 0.5 }, WeightRow { bone: 1, weight: 0.5 }],
+            vec![WeightRow {
+                bone: 0,
+                weight: 1.0,
+            }],
+            vec![
+                WeightRow {
+                    bone: 0,
+                    weight: 0.5,
+                },
+                WeightRow {
+                    bone: 1,
+                    weight: 0.5,
+                },
+            ],
         ];
         let palette = vec!["B0".to_string(), "B1".to_string()];
         let table: PoseTable = serde_json::from_str(
@@ -203,9 +236,16 @@ mod tests {
     #[test]
     fn pure_translation_scales_by_weight() {
         let positions = vec![Vec3::ZERO];
-        let influences = vec![
-            vec![WeightRow { bone: 0, weight: 0.25 }, WeightRow { bone: 1, weight: 0.75 }],
-        ];
+        let influences = vec![vec![
+            WeightRow {
+                bone: 0,
+                weight: 0.25,
+            },
+            WeightRow {
+                bone: 1,
+                weight: 0.75,
+            },
+        ]];
         let palette = vec!["B0".to_string(), "B1".to_string()];
         let table: PoseTable = serde_json::from_str(
             r#"{"deform_bones":["B0","B1"],"expressions":[{"name":"move","frame":10,"bones":{
@@ -217,15 +257,24 @@ mod tests {
         let out = bake_with_palette(&positions, &influences, &palette, &table, 1e-5, &[]).unwrap();
         let d = &out.shapes[0].deltas[0].delta;
         // 0.25*0.4 = 0.1 (x), 0.75*0.8 = 0.6 (y)
-        assert!((d[0] - 0.1).abs() < 1e-5 && (d[1] - 0.6).abs() < 1e-5, "位移应按权重加权：{d:?}");
+        assert!(
+            (d[0] - 0.1).abs() < 1e-5 && (d[1] - 0.6).abs() < 1e-5,
+            "位移应按权重加权：{d:?}"
+        );
     }
 
     #[test]
     fn sparse_threshold_filters_small_deltas() {
         let positions = vec![Vec3::ZERO, Vec3::ZERO];
         let influences = vec![
-            vec![WeightRow { bone: 0, weight: 1.0 }],
-            vec![WeightRow { bone: 0, weight: 1.0 }],
+            vec![WeightRow {
+                bone: 0,
+                weight: 1.0,
+            }],
+            vec![WeightRow {
+                bone: 0,
+                weight: 1.0,
+            }],
         ];
         let palette = vec!["B0".to_string()];
         let table: PoseTable = serde_json::from_str(
@@ -250,7 +299,8 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let out = bake_with_palette(&positions, &influences, &palette, &table, 1e-5, &["b"]).unwrap();
+        let out =
+            bake_with_palette(&positions, &influences, &palette, &table, 1e-5, &["b"]).unwrap();
         assert_eq!(out.shapes.len(), 1);
         assert_eq!(out.shapes[0].name, "b");
     }
@@ -260,7 +310,10 @@ mod tests {
     #[test]
     fn subtract_removes_base_expression() {
         let positions = vec![Vec3::ZERO];
-        let influences = vec![vec![WeightRow { bone: 0, weight: 1.0 }]];
+        let influences = vec![vec![WeightRow {
+            bone: 0,
+            weight: 1.0,
+        }]];
         let palette = vec!["B0".to_string()];
         let table: PoseTable = serde_json::from_str(
             r#"{"deform_bones":["B0"],"expressions":[
@@ -273,7 +326,15 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let out = bake_with_palette(&positions, &influences, &palette, &table, 1e-5, &["mouthClose"]).unwrap();
+        let out = bake_with_palette(
+            &positions,
+            &influences,
+            &palette,
+            &table,
+            1e-5,
+            &["mouthClose"],
+        )
+        .unwrap();
         assert_eq!(out.shapes.len(), 1);
         // 0.2 - 0.5 - (-0.5) = 0.2：下颌分量被减掉，只剩嘴唇闭合的 0.2
         let d = &out.shapes[0].deltas[0].delta;
@@ -285,7 +346,10 @@ mod tests {
     #[test]
     fn missing_subtract_base_is_an_error() {
         let positions = vec![Vec3::ZERO];
-        let influences = vec![vec![WeightRow { bone: 0, weight: 1.0 }]];
+        let influences = vec![vec![WeightRow {
+            bone: 0,
+            weight: 1.0,
+        }]];
         let palette = vec!["B0".to_string()];
         let table: PoseTable = serde_json::from_str(
             r#"{"deform_bones":["B0"],"expressions":[

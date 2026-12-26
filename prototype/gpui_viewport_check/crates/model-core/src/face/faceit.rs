@@ -717,6 +717,21 @@ struct SidecarLandmark {
     confirmed: bool,
 }
 
+impl FaceItLandmarks {
+    /// Re-detection refreshes the automatic candidate independently of the user's final point.
+    pub fn preserve_adjustments(&mut self, previous: &Self) {
+        for old in previous.landmarks.iter().filter(|p| p.edited || p.confirmed) {
+            let Some(position) = old.position.filter(|p| p.is_finite()) else { continue };
+            let Some(new) = self.landmarks.iter_mut().find(|p| p.index == old.index) else { continue };
+            new.auto_position = new.auto_position.or(new.position)
+                .filter(|p| p.is_finite()).or(old.auto_position);
+            new.position = Some(position);
+            new.edited = old.edited;
+            new.confirmed = old.confirmed;
+        }
+    }
+}
+
 /// 工作目录里的面部特征点数据文件。
 pub fn sidecar_path(glb: &Path) -> Result<PathBuf> {
     crate::project::data_path(
@@ -783,9 +798,17 @@ fn read_sidecar(glb: &Path) -> Result<Option<SidecarFile>> {
 /// 读完整 sidecar（含名称/档位/自动值/是否手动改过），供 Studio 标注显示与微调用。
 /// 旧 sidecar 没有 `auto_position`/`edited` 字段时：自动值取当前位置，未编辑。
 pub fn load_document(glb: &Path) -> Result<Option<FaceItLandmarks>> {
-    let Some(file) = read_sidecar(glb)? else {
-        return Ok(None);
-    };
+    Ok(read_sidecar(glb)?.map(document_points))
+}
+
+#[cfg(test)]
+pub(crate) fn snapshot_document(bytes: &[u8]) -> Result<FaceItLandmarks> {
+    let file: SidecarFile = serde_json::from_slice(bytes)?;
+    anyhow::ensure!(file.version == SIDECAR_VERSION);
+    Ok(document_points(file))
+}
+
+fn document_points(file: SidecarFile) -> FaceItLandmarks {
     let mut landmarks: Vec<MappedLandmark> = TABLE
         .iter()
         .map(|spec| {
@@ -818,14 +841,14 @@ pub fn load_document(glb: &Path) -> Result<Option<FaceItLandmarks>> {
         apply_lip_corner_convergence_to_landmarks(&mut landmarks, file.center_x);
     }
     let finite = |value: Option<[f32; 3]>| value.map(Vec3::from_array).filter(|p| p.is_finite());
-    Ok(Some(FaceItLandmarks {
+    FaceItLandmarks {
         landmarks,
         sides_flipped: file.sides_flipped,
         iris_left: finite(file.iris_left),
         iris_right: finite(file.iris_right),
         center_x: file.center_x,
         mp_points: Vec::new(),
-    }))
+    }
 }
 
 /// 读 sidecar（给后续 S3 骨网放置用）。版本不符返回 `None`。
@@ -1033,6 +1056,28 @@ mod tests {
         // 范式和注释里记的比例：chin_center 在 152→17 的 28.18% 处。
         let expected = chin.z + (5.63 - chin.z) * 0.2818;
         assert!((p2.z - expected).abs() < 1e-4, "chin_center 未按遮罩比例外推：{} vs {}", p2.z, expected);
+    }
+
+    #[test]
+    fn redetection_keeps_final_points_and_refreshes_candidates() {
+        let mut previous = map(&vec![None; MP_POINT_COUNT]);
+        let mut detected = map(&vec![None; MP_POINT_COUNT]);
+        for i in [6, 7, 8] {
+            previous.landmarks[i].position = Some(Vec3::X);
+            previous.landmarks[i].auto_position = Some(Vec3::Y);
+            detected.landmarks[i].position = Some(Vec3::Z);
+            detected.landmarks[i].auto_position = Some(Vec3::Z);
+        }
+        previous.landmarks[7].edited = true;
+        previous.landmarks[8].confirmed = true;
+        previous.landmarks.reverse();
+        detected.preserve_adjustments(&previous);
+        assert_eq!(detected.landmarks[6].position, Some(Vec3::Z));
+        for i in [7, 8] {
+            assert_eq!(detected.landmarks[i].position, Some(Vec3::X));
+            assert_eq!(detected.landmarks[i].auto_position, Some(Vec3::Z));
+        }
+        assert!(detected.landmarks[7].edited && detected.landmarks[8].confirmed);
     }
 
     #[test]

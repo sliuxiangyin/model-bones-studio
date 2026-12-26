@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-pub(super) struct Mesh {
+pub(crate) struct Mesh {
     triangles: Vec<Triangle>,
     nodes: Vec<Node>,
 }
@@ -117,14 +117,14 @@ impl Mesh {
         }
     }
 
-    pub fn nearby(&self, p: Vec3, r: f32, visit: impl FnMut(&Triangle)) {
+    pub(super) fn nearby(&self, p: Vec3, r: f32, visit: impl FnMut(&Triangle)) {
         self.visit(
             |n| p.clamp(n.min, n.max).distance_squared(p) <= r * r,
             visit,
         );
     }
 
-    pub fn line(&self, p: Vec3, d: Vec3, r: f32, mut hit: impl FnMut(f32, f32)) {
+    fn line_candidates(&self, p: Vec3, d: Vec3, r: f32, visit: impl FnMut(&Triangle)) {
         let intersects = |n: &Node| {
             let (mut lo, mut hi) = (-r, r);
             for k in 0..3 {
@@ -145,7 +145,49 @@ impl Mesh {
             }
             true
         };
-        self.visit(intersects, |t| {
+        self.visit(intersects, visit);
+    }
+
+    /// Shear the ray onto its dominant axis, preserving shared edge tests even
+    /// when a near-surface hit would round back onto the starting vertex.
+    pub(crate) fn front_occluded(&self, p: Vec3, ray: Vec3) -> bool {
+        let r = ray.length();
+        if r == 0. {
+            return false;
+        }
+        let d = ray * r.recip();
+        let z = d.abs().max_position();
+        let (mut x, mut y) = ((z + 1) % 3, (z + 2) % 3);
+        if d[z] < 0. {
+            std::mem::swap(&mut x, &mut y);
+        }
+        let (sx, sy, sz) = (d[x] / d[z], d[y] / d[z], d[z].recip());
+        let mut blocked = false;
+        self.line_candidates(p, d, r, |t| {
+            if blocked || t.normal.dot(d) >= -1e-5 {
+                return;
+            }
+            let [a, b, c] = [t.a, t.b, t.c].map(|v| {
+                let v = v - p;
+                Vec3::new(v[x] - v[z] * sx, v[y] - v[z] * sy, v[z] * sz)
+            });
+            let u = c.x * b.y - c.y * b.x;
+            let v = a.x * c.y - a.y * c.x;
+            let w = b.x * a.y - b.y * a.x;
+            if u.min(v).min(w) < 0. && u.max(v).max(w) > 0. {
+                return;
+            }
+            let det = u + v + w;
+            if det != 0. {
+                let distance = (u * a.z + v * b.z + w * c.z) * det.recip();
+                blocked = distance >= 0. && distance < r;
+            }
+        });
+        blocked
+    }
+
+    pub fn line(&self, p: Vec3, d: Vec3, r: f32, mut hit: impl FnMut(f32, f32)) {
+        self.line_candidates(p, d, r, |t| {
             let dot = t.normal.dot(d);
             if dot.abs() < 1e-5 {
                 return;

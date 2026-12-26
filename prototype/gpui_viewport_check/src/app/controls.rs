@@ -275,6 +275,11 @@ impl StudioPrototype {
         if self.sculpt_camera.is_some() {
             return;
         }
+        if self.annotation_adjust_active && self.annotation_state().control_drag.is_some() {
+            self.cancel_annotation_drag();
+            cx.notify();
+            return;
+        }
         // 涂抹进行中：右键先取消这一笔（回滚到按下时的权重），不再处理控制器选择。
         if self.partition_pointer(Point::default(),"cancel",false,false,false){cx.notify();return;}
         if self.weight_brush_cancel() {

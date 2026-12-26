@@ -1,5 +1,45 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+## FaceIt 全量移植 TODO
+
+[Blender FaceIt 迁移专项 TODO](蓝图/Blender-FaceIt-迁移TODO.md) 统一维护 UI、P0～P8 任务、分批执行顺序与验收依据。功能状态见 [STATUS.md](STATUS.md)。
+
+## 2026-12-24 · Studio 独立包对照
+
+- `workspace/tests/native-studio-1224/comparison.png` 对照双模型原版 140% 和 Rust 四档。每组 0/45/90 度各五帧，闭嘴相同，非零帧五组均有差异。独立工程 `tmpln5bebji` 无原版包，默认 140% 各 15 帧与 Rust 切换模式字节一致。
+- `cargo build`、`cargo check`、`cargo test -p model-core` 通过。nren `--check` 两次均退出 1，权重和姿态报告相同，骨架报告仅手标注路径不同。后续校准口周并复测 GUI。
+
+## 2026-12-24 · 原生候选集中验收
+
+`jaw_bind <glb> <faceit-landmarks.json> <新输出.json> --native <assets/faceit>`。输出在 `workspace/tests/rust-native-17khexz3`。原生候选用完整 0 至 1 的影响范围反求下唇，截面按多模型重建阈值 0.01。单模型原入口仍为 0.06。专项 45 通过，4 忽略。两模型映射一致，对比包 `a4d5fa5015091c01` 和 `b9bb7baafc16ac90`，100/120/140/160% 各档三段合计口周平均误差占嘴宽百分比依次为 role-1_export 2.52/2.95/3.37/3.78，nren-12_preview 1.70/1.95/2.22/2.52。后续需缩小模板近似与真实控制骨差异，核对大幅时局部峰值，完成兼容封包与 GPU 验收。
+
+## 2026-12-24 · 唇部局部位移场试验
+
+- 新增 `face/lip_field.rs`，把参考唇骨矩阵差和顶点组权重折叠为纯 Rust 位移场，补充 2 个单元测试。
+- 直接叠加到当前 SHA 下颌结果后，role-1 全模型均值为 `0.00109169`，nren 为 `0.01129603`，均高于当前基线 `0.00101990`、`0.00875271`。因此撤销测试接线，模块暂作为待校准的独立算法保留。
+- 后续先校准参考矩阵的绑定空间和 FaceIt 与 SHA 下颌结果的分解关系，再决定是否接入完整面部局部场。正式预览包、GLB 和权重不变。
+
+## 2026-12-24 · 独立下颌姿态入口
+
+- `rig/pose/state.rs` 新增 `jaw_pose`，将弧度和模型空间平移写入 `PoseState`，复用现有关节矩阵和 CPU 蒙皮，避免新建第二套骨架求值。新增 2 个测试通过。已新增 `skin_jaw` 和 `jaw_translation_at_head`，串联 `jaw_pose`、`compute_joint_matrices` 和 `cpu_skin` 直接输出顶点。真实头壳资产级对照已完成。零平移时 role-1_export 平均 0.00217、P95 0.02306，nren-12_preview 平均 0.01298、P95 0.06078。将 FaceIt delta 作用于当前 SHA jaw head 后，误差降至 0.00102/0.00752 和 0.00875/0.04999。直接采用 FaceIt 矩阵平移会恶化到 0.03346/0.27077，已明确排除。口周分区统计已完成：role-1_export 口周平均 0.00788、P95 0.02507，nren-12_preview 口周平均 0.02233、P95 0.06882，高于各自全模型均值。剩余误差集中在下唇、嘴角和口周权重，下一步优先接入下唇控制骨，再处理 nren 口周权重。
+
+## 2026-12-24 · 姿态表与下颌求值分层
+
+- `face/pose_bake.rs` 增加 `PoseTable::expression` 和 `PoseTable::jaw_open_angle`，下游不再重复读取 `faceit_def_pose.json` 的 `DEF-jaw.rot3`。该 API 只提供参考动作参数，不把 FaceIt 文件 I/O 引入几何校准层。
+- 专项测试累计 37 项通过，4 项忽略。项目索引更新成功，检查仍保留三项既有路径或过期符号问题，未修改无关项目。
+
+## 2026-12-24 · 校准与下唇协同分层复核
+
+- `verify_jaw_calibration.py` 固定候选位移，双模型 18 个支点坐标误差为零，刚体矩阵元素最大误差依次为 3.16e-6、9.74e-5。
+- `workspace/tests/jaw-ui/direct/lip-refresh-9z9_andj` 与 `lip-refresh-8k8ktbhx` 对比四档 `final-*.npz`。Rust 选择采样强度，Blender 回传形变。下唇匹配后角度与顶点最大绝对差均为零，系数最大差 1.11e-16。后续独立替换控制骨求值时继续逐层比较，不能将该结果用作独立蒙皮验收。
+
+- `lip-refresh-vmfquy9h/eight-pxvcrnqb` 固定恢复版头壳与支点参考，重新求解幅度和下唇，GPU 15 帧逐像素一致。`lip-refresh-6ua6jn71/eight-ca89xhuy` 从 GLB 全新导出，标注、拓扑和映射一致，头壳坐标最大差 8e-7，15 帧中 12 帧有差异，合计 8 个像素的最大通道差超过 1。需追溯头壳导出精度，未替换验收包。
+
+## 2026-12-24 · 外部张嘴分层复核
+
+- `workspace/tests/rust-jaw-n5a66mp1/smoothed` 为双模型 Rust 候选。对照 `workspace/tests/jaw-ui/direct/rust-ref-2qinqjmc`，先比标注签名和静止网格。固定原版矩阵后，以嘴宽归一，嘴角中点附近横向 ±0.75、纵向 ±0.55、深度 ±0.45 内平均误差，角色顺序 role-1_export、nren-12_preview。旧求解 5.510%、9.337%，热扩散 0.510%、0.335%，直接使用原始点 0.427%、0.334%。后者仅对照。先解决 nren 眼角离群、口周外误差，再决定权重接入。
+- `workspace/tests/jaw-ui/direct/lip-refresh-69y2ii_j/eight-eqgotjav` 对照恢复包 `a4d5fa5015091c01`。输入同一批下唇协同后的位移，仅比较八点修正。后续支点、下颌和下唇求值需另用独立输入回归。
+
 ## 牙舌联动与舌头自运动（2026-12-24）
 
 范围：用户确认「联动 + 舌头自运动（完整）」，即 P1 参考侧补齐牙舌 + P2 牙舌随颌联动接入运行时 + P3 11 个舌表情独立槽。完整方案、FaceIt 语义证据、代码改动清单、阻塞点与验收标准见 [蓝图：牙舌联动与舌头自运动方案](蓝图/牙舌联动与舌头自运动方案.md)。

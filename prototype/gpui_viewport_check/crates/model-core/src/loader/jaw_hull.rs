@@ -1,12 +1,17 @@
 //! FaceIt 2.3.62 create_facial_hull scale with approximate edge smoothing.
 use super::{Vec3, Weights};
+#[cfg(test)]
 use serde::Deserialize;
-use std::{collections::BTreeSet, path::Path};
+use std::collections::BTreeSet;
+#[cfg(test)]
+use std::path::Path;
 
+#[cfg(test)]
 #[derive(Deserialize)]
 struct Marks {
     landmarks: Vec<Mark>,
 }
+#[cfg(test)]
 #[derive(Deserialize)]
 struct Mark {
     position: [f32; 3],
@@ -18,6 +23,7 @@ struct Mark {
     confirmed: bool,
 }
 
+#[cfg(test)]
 impl Mark {
     fn eligible(&self, rejected: &BTreeSet<usize>) -> bool {
         !self.edited
@@ -50,6 +56,7 @@ fn protect_eye_edits() {
 }
 
 // Keep the hull consistent with fallback endpoints without rewriting annotations.
+#[cfg(test)]
 fn align_eyes(marks: &mut [Mark], rig_path: &Path) -> anyhow::Result<()> {
     #[derive(Deserialize)]
     struct Drivers {
@@ -97,31 +104,73 @@ fn align_eyes(marks: &mut [Mark], rig_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-// Only 72 points. Enumerate supporting planes, including coplanar triples.
-fn inside(points: &[Vec3], v: &[Vec3]) -> Vec<f64> {
+fn inside(points: &[Vec3], v: &[Vec3]) -> anyhow::Result<Vec<f64>> {
+    let eps = points[7].distance(points[8]) * 1e-5;
+    anyhow::ensure!(eps > 0., "invalid mouth width");
+    classify(points, v, eps)
+}
+
+// Avoid adding near-coplanar interior points to Blender's MEDIAN_POINT pivot.
+// Translate before evaluating the supporting planes to retain local precision.
+pub(super) fn classic_inside(points: &[Vec3], v: &[Vec3]) -> anyhow::Result<Vec<f64>> {
+    anyhow::ensure!(points.len() == 72, "经典凸包需要 72 点");
+    classify(points, v, 0.)
+}
+
+fn classify(points: &[Vec3], v: &[Vec3], eps: f32) -> anyhow::Result<Vec<f64>> {
     let mut planes = vec![];
     let mut hull = BTreeSet::new();
-    let eps = points[7].distance(points[8]) * 1e-5;
-    assert!(eps > 0. && points.iter().all(|p| p.is_finite()));
+    anyhow::ensure!(
+        eps.is_finite() && points.iter().all(|p| p.is_finite()),
+        "invalid mouth width or landmarks"
+    );
     for (i, &a) in points.iter().enumerate() {
         for j in i + 1..points.len() {
             for k in j + 1..points.len() {
                 let Some(mut n) = (points[j] - a).cross(points[k] - a).try_normalize() else {
                     continue;
                 };
-                if points.iter().any(|&p| n.dot(p - a) > eps) {
-                    n = -n;
-                }
-                if points.iter().all(|&p| n.dot(p - a) <= eps) {
+                let supports = if eps == 0. {
+                    let origin = a.as_dvec3();
+                    let axis = (points[j].as_dvec3() - origin).cross(points[k].as_dvec3() - origin);
+                    let mut side = 0.;
+                    let valid = points.iter().enumerate().all(|(id, p)| {
+                        if id == i || id == j || id == k {
+                            return true;
+                        }
+                        let d = axis.dot(p.as_dvec3() - origin);
+                        if side == 0. {
+                            side = d;
+                        }
+                        side * d >= 0.
+                    });
+                    if side > 0. {
+                        n = -n;
+                    }
+                    valid && side != 0.
+                } else {
+                    if points.iter().any(|&p| n.dot(p - a) > eps) {
+                        n = -n;
+                    }
+                    points.iter().all(|&p| n.dot(p - a) <= eps)
+                };
+                if supports {
                     planes.push((a, n));
                     hull.extend([i, j, k]);
                 }
             }
         }
     }
-    assert!(hull.len() >= 4 && planes.len() >= 4);
+    anyhow::ensure!(
+        hull.len() >= 4
+            && planes.len() >= 4
+            && points
+                .iter()
+                .any(|&p| planes[0].1.dot(p - planes[0].0).abs() > eps),
+        "degenerate face hull"
+    );
     let center = hull.iter().map(|&i| points[i]).sum::<Vec3>() / hull.len() as f32;
-    v.iter()
+    Ok(v.iter()
         .map(|&p| {
             let q = center + (p - center) / Vec3::new(2., 1.1, 1.2);
             if planes.iter().all(|&(a, n)| n.dot(q - a) <= eps) {
@@ -130,9 +179,10 @@ fn inside(points: &[Vec3], v: &[Vec3]) -> Vec<f64> {
                 0.
             }
         })
-        .collect()
+        .collect())
 }
 
+#[cfg(test)]
 pub(super) fn gate(
     path: &Path,
     fitted: Option<&Path>,
@@ -159,7 +209,16 @@ pub(super) fn gate(
         .map(|m| Vec3::from(m.position))
         .collect();
     anyhow::ensure!(points.len() == 72, "requires 72 final landmarks");
-    let mut mask = inside(&points, v);
+    apply(&points, v, f, rows)
+}
+
+pub(super) fn apply(
+    points: &[Vec3],
+    v: &[Vec3],
+    f: &[[usize; 3]],
+    rows: &mut Weights,
+) -> anyhow::Result<()> {
+    let mut mask = inside(points, v)?;
     let mut adj = vec![BTreeSet::new(); v.len()];
     for t in f {
         for &i in t {
@@ -194,7 +253,10 @@ pub(super) fn gate(
         if root > 0. {
             row.push(("DEF-face".into(), root));
         }
-        assert!((row.iter().map(|x| x.1).sum::<f64>() - 1.).abs() < 1e-8);
+        anyhow::ensure!(
+            (row.iter().map(|x| x.1).sum::<f64>() - 1.).abs() < 1e-8,
+            "invalid hull weights"
+        );
     }
     Ok(())
 }

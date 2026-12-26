@@ -17,7 +17,8 @@
 | `crates/viewport-render/src/service/geometry.rs` | 单读取线程、合并连续请求、隔离回执 |
 | `crates/viewport-render/src/backend/illumination.rs` | 材质预览按需光照任务、精确分位数、RGBA 上传 |
 | `crates/viewport-render/src/backend/resources.rs` | 贴图数组、形态键表与骨架叠加行的共享构建 |
-| `crates/viewport-render/src/backend/reload.rs` | 同一 GPU 设备上换模型的资源重建 |
+| `crates/viewport-render/src/backend/reload.rs` | 同一 GPU 设备上换模型的资源重建、更新定位与预览几何 |
+| `crates/viewport-render/src/backend/expression_mesh.rs` | `capture` 共享焊接结果，`sync_expression_mesh` 独立预览绑定组与单项或组合权重，组合按中性基准累加差值，`expression_gpu_restore` 离屏回读镜像、跟踪与中性恢复 |
 | `crates/viewport-render/src/backend/draw.rs` | 交互帧绘制、叠加实例和呈现，`region_points` 与 `rest_landmark` 提供离屏取景所用的静止数据 |
 | `crates/viewport-render/src/backend/raw.rs` | 离屏原始帧读取 |
 | `crates/viewport-render/src/backend/surface.rs` | 子窗口表面配置、缩放与取帧 |

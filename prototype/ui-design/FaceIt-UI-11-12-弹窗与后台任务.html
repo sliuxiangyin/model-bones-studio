@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FaceIt UI 原型 · UI-11～12 弹窗与后台任务</title>
+<link rel="stylesheet" href="faceit-ui.css">
+</head>
+<body>
+<div class="proto-head">
+  <h1>FaceIt 面部制作 UI 原型 · UI-11～12 弹窗与后台任务</h1>
+  <div class="sub">全部弹窗叠加在当前 Studio 界面（暗色遮罩 + 卡片 #2A2D35）· 覆盖新建表情 / 自定义控制器 / 绑定设置 / 重新生成确认 / 烘焙设置 / 导出 GLB / 任务进度与失败恢复</div>
+</div>
+<nav class="proto-nav">
+  <span class="tag">原型页面</span>
+  <a href="FaceIt-UI-01-入口与面板总览.html">UI-01～05 入口与面板</a>
+  <a href="FaceIt-UI-06-三维面部控制器交互.html">UI-06 三维控制器</a>
+  <a href="FaceIt-UI-07-10-形态键时间轴曲线修形.html">UI-07～10 形态键/时间轴/曲线/修形</a>
+  <a class="on" href="FaceIt-UI-11-12-弹窗与后台任务.html">UI-11～12 弹窗与任务</a>
+  <a href="FaceIt-UI-原型总览.html">总览与确认清单</a>
+</nav>
+
+<div class="proto-tips">
+  <b>打开各弹窗：</b>
+  <button class="btn xs" onclick="FaceItUI.modal('new-expression')">新建表情</button>
+  <button class="btn xs" onclick="FaceItUI.modal('new-controller')">新建自定义控制器</button>
+  <button class="btn xs" onclick="FaceItUI.modal('bind-settings')">绑定设置</button>
+  <button class="btn xs" onclick="FaceItUI.modal('regenerate-confirm')">重新生成确认</button>
+  <button class="btn xs" onclick="FaceItUI.modal('bake-settings')">烘焙设置</button>
+  <button class="btn xs" onclick="FaceItUI.modal('export-glb')">导出独立 GLB</button>
+  <button class="btn xs" onclick="FaceItUI.modal('task-progress')">后台任务进度</button>
+  <button class="btn xs" onclick="FaceItUI.modal('task-error')">后台任务失败</button>
+  <button class="btn xs" onclick="FaceItUI.closeModal()">关闭弹窗</button>
+</div>
+
+<div id="app-root"></div>
+
+<div class="proto-tips">
+  <b>本页覆盖：</b>UI-11 新建表情（名称 / 初始内容 / 左右配对）、自定义控制器（名称 / 关联形态键 / 控制范围 / 排列）、绑定设置（算法 / 平滑轮次 / 阈值 / 归一化 / 保留人工权重）、重新生成确认（备份与保留人工修形）、烘焙设置（帧范围 / 方向 / 输出策略 / 不可逆提示）、导出独立 GLB（路径 / 包含项 / 原始只读）；
+  UI-12 后台任务进度（百分数 + 阶段 + 取消）、失败恢复（错误原因 + 查看备份 + 重试）。
+  <br><b>交互：</b>点击遮罩、按 <b>Esc</b> 或「关闭弹窗」关闭；「后台任务进度」会自动推进到 100% 并显示完成提示。
+</div>
+
+<div class="proto-foot">
+  弹窗尺寸：普通 380px、双列设置 430px；遮罩 rgba(0,0,0,.45)；圆角 10px；间距 4/8/12/16 阶梯；颜色全部语义 token。
+</div>
+
+<script src="faceit-ui.js"></script>
+<script>
+  FaceItUI.mount({ drawer: 'preview', tab: 'expr', insTab: 'object', bottom: null, modal: 'new-expression' });
+</script>
+</body>
+</html>

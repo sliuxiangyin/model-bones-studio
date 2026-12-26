@@ -3,26 +3,41 @@
 //! and offscreen face shots stay in the GPU host crate.
 
 pub mod bones;
+pub mod constraint_pose;
+pub mod control_rig;
 pub mod faceit;
 pub mod faceit_weights;
+pub mod expression_file;
+pub mod expression_set;
 pub mod frame;
+pub mod jaw_calibration;
+mod jaw_geometry;
+#[path = "../loader/jaw_heat.rs"]
+pub mod jaw_heat;
+pub mod lip_eight;
+pub mod lip_field;
+pub mod jaw_native;
+pub mod jaw_package;
 pub mod morph;
 pub mod morph_bake;
-pub mod sculpt;
 pub mod parts;
 pub mod pose_bake;
 pub mod rig_fit;
+pub mod sculpt;
 pub mod shell;
 
-pub use morph::{MorphRuntime, MorphState, MORPH_WEIGHT_SLOTS};
+pub use morph::{MORPH_WEIGHT_SLOTS, MorphRuntime, MorphState};
 
-pub use bones::{audit_lid_band, format_lid_clip_audits, LidBand, LidClipAudit};
-pub use faceit::{format_report as format_faceit_report, map as map_faceit_landmarks, FaceItLandmarks, MappedLandmark};
-pub use rig_fit::{
-    format_report as format_faceit_rig_report, place as place_faceit_rig, FaceItAssets, LocatorInputs,
-    PlacedBone, PlacedRig, Similarity,
+pub use bones::{LidBand, LidClipAudit, audit_lid_band, format_lid_clip_audits};
+pub use faceit::{
+    FaceItLandmarks, MappedLandmark, format_report as format_faceit_report,
+    map as map_faceit_landmarks,
 };
 pub use parts::{
-    assign_bones, check_pending, classify, format_pending, format_report, PendingReport,
-    PartClassification, PartGeometry, PartKind, ACCEPTED_PENDING_PARTS,
+    ACCEPTED_PENDING_PARTS, PartClassification, PartGeometry, PartKind, PendingReport,
+    assign_bones, check_pending, classify, format_pending, format_report,
+};
+pub use rig_fit::{
+    FaceItAssets, LocatorInputs, PlacedBone, PlacedRig, Similarity,
+    format_report as format_faceit_rig_report, place as place_faceit_rig,
 };

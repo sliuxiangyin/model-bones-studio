@@ -64,22 +64,13 @@ impl GpuRenderer {
         }
         let snapshot = defer.then(|| loaded.clone());
         let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
-        let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
-            Arc::new(crate::service::FaceSnapMesh {
-                positions: shell
-                    .mesh
-                    .positions
-                    .iter()
-                    .map(|p| Vec3::new(p.x, p.z, -p.y))
-                    .collect(),
-                triangles: shell.mesh.triangles.clone(),
-            })
-        });
+        let (face_snap, preview_geometry) = expression_mesh::capture(&loaded);
         let morph_state = MorphState::with_shape_count(
             morph_runtime
                 .as_ref()
                 .map_or(0, |runtime| runtime.names.len()),
         );
+        let face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         let LoadedCharacter {
             vertices,
             indices,
@@ -1346,6 +1337,9 @@ impl GpuRenderer {
             cached_controller_overlay: None,
             annotation_buffer,
             annotation_count: 0,
+            face_locators,
+            preview_geometry,
+            expression_gpu: None,
             annotation_overlay: AnnotationOverlayState::default(),
             cached_annotation: None,
             _overlay_source_buffer: overlay_source_buffer,

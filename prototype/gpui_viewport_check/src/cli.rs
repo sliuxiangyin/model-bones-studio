@@ -59,37 +59,7 @@ fn parse_window_size(text: &str) -> Option<Bounds<Pixels>> {
     Some(Bounds::new(point(px(0.), px(0.)), size(px(width), px(height))))
 }
 
-/// S3 摆骨用的定位器输入：眼球枢轴取 C3 校正后的球心，牙齿/舌头取部件顶点。
-pub(crate) fn build_faceit_locators(loaded: &loader::LoadedCharacter) -> model_core::face::rig_fit::LocatorInputs {
-    let mut locators = model_core::face::rig_fit::LocatorInputs::default();
-    for pivot in &loaded.eye_pivots {
-        match pivot.bone {
-            model_core::config::BoneName::EyeL => locators.eye_pivot_l = Some(pivot.center),
-            model_core::config::BoneName::EyeR => locators.eye_pivot_r = Some(pivot.center),
-            _ => {}
-        }
-    }
-    let vertices_of = |kind: model_core::face::PartKind| -> Option<Vec<glam::Vec3>> {
-        let mut points = Vec::new();
-        for classification in loaded.classifications.iter().filter(|item| item.kind == kind) {
-            let Some(part) = loaded
-                .parts
-                .iter()
-                .find(|part| part.node == classification.node && part.primitive == classification.primitive)
-            else {
-                continue;
-            };
-            for vertex in &loaded.vertices[part.vertex_start..part.vertex_start + part.vertex_count] {
-                points.push(face_bones::glb_point_to_sha(glam::Vec3::from_array(vertex.position)));
-            }
-        }
-        (!points.is_empty()).then_some(points)
-    };
-    locators.upper_teeth = vertices_of(model_core::face::PartKind::TeethUpper);
-    locators.lower_teeth = vertices_of(model_core::face::PartKind::TeethLower);
-    locators.tongue = vertices_of(model_core::face::PartKind::Tongue);
-    locators
-}
+pub(crate) use model_core::loader::mouth::build_faceit_locators;
 
 #[path = "binding_cli.rs"]
 mod binding_cli;
@@ -103,7 +73,8 @@ fn face_output(model: &std::path::Path, suffix: &str) -> PathBuf {
 
 pub(crate) fn run() {
     let mut args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|s| s == "--input") {
+    let input_index = args.iter().position(|s| s == "--input");
+    if let Some(i) = input_index {
         let result = args.get(i + 1).ok_or_else(|| anyhow::anyhow!("--input 需要 GLB 路径"))
             .and_then(|path| runtime::select_model(std::path::Path::new(path)));
         if let Err(error) = result { eprintln!("导入失败: {error:#}"); std::process::exit(1); }
@@ -1235,12 +1206,17 @@ pub(crate) fn run() {
     }
 
     // Keep headless checks on their reference model and respect explicit --input.
-    if !args.iter().any(|arg| arg == "--input") {
+    if input_index.is_none() {
         let path = resource_path("assets/characters/role-1_export.glb");
         if let Err(error) = runtime::select_model(&path) {
             eprintln!("无法打开默认模型 {}：{error:#}", path.display());
             std::process::exit(1);
         }
+    }
+
+    // Resolve the native library before GPUI starts its worker threads.
+    if let Err(error) = runtime::configure_mediapipe() {
+        eprintln!("自动标注运行库未就绪：{error:#}");
     }
 
     // AllAssets carries the full Lucide catalog (including lock-keyhole for

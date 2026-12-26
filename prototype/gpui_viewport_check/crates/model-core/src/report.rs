@@ -28,13 +28,33 @@ impl Default for ArtifactReportSink {
 
 impl ReportSink for ArtifactReportSink {
     fn write(&self, report: &str, filename: &str) -> std::io::Result<PathBuf> {
-        let artifacts = crate::runtime::output_dir("artifacts")
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string()))?;
+        let artifacts = crate::runtime::output_dir("artifacts").map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string())
+        })?;
         let path = artifacts.join(filename);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, report)?;
+        // A mapped report cannot be truncated on Windows. Replace it beside the original.
+        crate::project::write_atomic(&path, report.as_bytes()).map_err(|error| {
+            let kind = error
+                .downcast_ref::<std::io::Error>()
+                .map_or(std::io::ErrorKind::Other, std::io::Error::kind);
+            std::io::Error::new(kind, format!("{error:#}"))
+        })?;
         Ok(path)
     }
+}
+
+#[test]
+fn replace_report_keeps_open_reader_on_previous_version() -> std::io::Result<()> {
+    use std::io::Read;
+    let sink = ArtifactReportSink;
+    let name = format!("report-reader-{}.txt", std::process::id());
+    let path = sink.write("previous", &name)?;
+    let mut reader = std::fs::File::open(&path)?;
+    sink.write("new", &name)?;
+    let mut old = String::new();
+    reader.read_to_string(&mut old)?;
+    assert_eq!(old, "previous");
+    assert_eq!(std::fs::read_to_string(&path)?, "new");
+    drop(reader);
+    std::fs::remove_file(path)
 }

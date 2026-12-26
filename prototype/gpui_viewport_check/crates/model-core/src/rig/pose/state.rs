@@ -5,6 +5,8 @@
 use glam::{Mat3, Mat4, Quat, Vec3};
 
 use crate::skeleton::DraftSkeleton;
+#[cfg(test)]
+use crate::skinning::Influence;
 use crate::skinning::{BodyMesh, SkinWeights};
 
 #[derive(Clone, PartialEq)]
@@ -80,7 +82,11 @@ impl PoseState {
     /// Set a bone's uniform local scale (root scale controller).
     pub fn set_scale(&mut self, index: usize, scale: f32) {
         if let Some(slot) = self.scales.get_mut(index) {
-            *slot = if scale.is_finite() { scale.max(0.05) } else { 1.0 };
+            *slot = if scale.is_finite() {
+                scale.max(0.05)
+            } else {
+                1.0
+            };
         }
     }
 
@@ -312,6 +318,78 @@ pub fn facial_joints(
     joints
 }
 
+/// Apply one FaceIt-style world-space bone delta to the matching SHA bone.
+/// Rotation is converted through the existing parent-aware pose path, while
+/// translation is evaluated at the placed bone head to keep spaces separate.
+pub fn apply_faceit_delta(
+    bind: &RigBind,
+    pose: &mut PoseState,
+    name: &str,
+    delta: Mat4,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(delta.is_finite(), "invalid FaceIt bone delta");
+    let index = bind
+        .bone_index(name)
+        .ok_or_else(|| anyhow::anyhow!("bone missing: {name}"))?;
+    pose.apply_world_delta(bind, index, Mat3::from_mat4(delta));
+    pose.set_translation(
+        index,
+        delta.transform_point3(bind.bone_head(index)) - bind.bone_head(index),
+    );
+    Ok(())
+}
+
+/// Convert a reference jaw delta into a translation at the placed SHA jaw head.
+/// The matrix itself stays in the reference space. Only its displacement at the
+/// current head is transferred to the SHA pose.
+pub fn jaw_translation_at_head(bind: &RigBind, delta: Mat4) -> anyhow::Result<Vec3> {
+    anyhow::ensure!(delta.is_finite(), "invalid jaw delta");
+    let index = bind
+        .bone_index("jaw")
+        .ok_or_else(|| anyhow::anyhow!("jaw bone missing"))?;
+    let head = bind.bone_head(index);
+    Ok(delta.transform_point3(head) - head)
+}
+
+/// Build the SHA jaw pose from an evaluated angle and condyle translation.
+/// The caller owns the calibration that supplies these values. Keeping this
+/// helper here lets the same pose reach CPU probes and the GPU upload path.
+pub fn jaw_pose(
+    bind: &RigBind,
+    angle_radians: f32,
+    translation: Vec3,
+) -> anyhow::Result<PoseState> {
+    anyhow::ensure!(
+        angle_radians.is_finite() && translation.is_finite(),
+        "invalid jaw pose"
+    );
+    let index = bind
+        .bone_index("jaw")
+        .ok_or_else(|| anyhow::anyhow!("jaw bone missing"))?;
+    let mut pose = PoseState::rest(bind.bone_count());
+    pose.set_axis_rotation(index, 0, -angle_radians.to_degrees());
+    pose.set_translation(index, translation);
+    Ok(pose)
+}
+
+/// Evaluate the posed body directly from the reusable CPU skinning path.
+pub fn skin_jaw(
+    mesh: &BodyMesh,
+    weights: &SkinWeights,
+    bind: &RigBind,
+    angle_radians: f32,
+    translation: Vec3,
+) -> anyhow::Result<Vec<Vec3>> {
+    anyhow::ensure!(
+        mesh.positions.len() == weights.per_vertex.len(),
+        "mesh and weights differ"
+    );
+    let pose = jaw_pose(bind, angle_radians, translation)?;
+    let joints = compute_joint_matrices(bind, &pose);
+    let palette = palette_to_bone_indices(bind, weights);
+    Ok(cpu_skin(mesh, weights, &joints, &palette))
+}
+
 /// Evaluate joint matrices `J_i = W_i · B_i⁻¹` for the current pose.
 pub fn compute_joint_matrices(bind: &RigBind, pose: &PoseState) -> Vec<Mat4> {
     let n = bind.bone_count();
@@ -355,6 +433,107 @@ pub fn palette_to_bone_indices(bind: &RigBind, weights: &SkinWeights) -> Vec<usi
 
 /// Linear-blend skinning on the CPU, in SHA space. Used by the headless pose
 /// probes; the GPU path mirrors the same math in the vertex shader.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::skeleton::DraftSkeleton;
+
+    fn bind() -> RigBind {
+        let skeleton = DraftSkeleton {
+            status: crate::skeleton::RigStatus::Draft,
+            character_height: 1.,
+            bones: vec![crate::skeleton::SkeletonBone {
+                name: "jaw".into(),
+                parent: None,
+                head: Vec3::ZERO,
+                tail: Vec3::Y,
+                deform: true,
+                axes: Mat3::IDENTITY,
+            }],
+        };
+        RigBind::build(&skeleton)
+    }
+
+    #[test]
+    fn jaw_pose_converts_angle_and_translation() {
+        let bind = bind();
+        let pose = jaw_pose(&bind, 0.5, Vec3::new(0., -0.1, -0.2)).unwrap();
+        assert!((pose.axis_degrees(0)[0] + 0.5_f32.to_degrees()).abs() < 1e-5);
+        assert_eq!(pose.translation(0), Vec3::new(0., -0.1, -0.2));
+        assert!(jaw_pose(&bind, f32::NAN, Vec3::ZERO).is_err());
+    }
+
+    #[test]
+    fn faceit_delta_applies_to_matching_bone() {
+        let bind = bind();
+        let mut pose = PoseState::rest(bind.bone_count());
+        apply_faceit_delta(
+            &bind,
+            &mut pose,
+            "jaw",
+            Mat4::from_translation(Vec3::new(0.2, 0., 0.)),
+        )
+        .unwrap();
+        assert!((pose.translation(0).x - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn jaw_translation_uses_placed_head() {
+        let bind = bind();
+        let delta = Mat4::from_translation(Vec3::new(0.2, -0.1, 0.3));
+        assert_eq!(
+            jaw_translation_at_head(&bind, delta).unwrap(),
+            delta.w_axis.truncate()
+        );
+    }
+
+    #[test]
+    fn skin_jaw_uses_pose_and_weights() {
+        let bind = bind();
+        let mesh = BodyMesh {
+            positions: vec![Vec3::new(0., 1., 1.)],
+            triangles: vec![],
+        };
+        let weights = SkinWeights {
+            solver: "test".into(),
+            palette: vec!["jaw".into()],
+            per_vertex: vec![[
+                Influence {
+                    bone: 0,
+                    weight: 1.0,
+                },
+                Influence {
+                    bone: 0,
+                    weight: 0.0,
+                },
+                Influence {
+                    bone: 0,
+                    weight: 0.0,
+                },
+                Influence {
+                    bone: 0,
+                    weight: 0.0,
+                },
+            ]],
+            jaw_region: None,
+        };
+        let rest = skin_jaw(&mesh, &weights, &bind, 0., Vec3::ZERO).unwrap()[0];
+        let moved = skin_jaw(&mesh, &weights, &bind, 0.5, Vec3::new(0., -0.1, 0.)).unwrap()[0];
+        assert_eq!(rest, mesh.positions[0]);
+        assert!(moved.distance(rest) > 0.1);
+    }
+
+    #[test]
+    fn jaw_pose_requires_jaw_bone() {
+        let skeleton = DraftSkeleton {
+            status: crate::skeleton::RigStatus::Draft,
+            character_height: 1.,
+            bones: vec![],
+        };
+        assert!(jaw_pose(&RigBind::build(&skeleton), 0.2, Vec3::ZERO).is_err());
+    }
+}
+
 pub fn cpu_skin(
     mesh: &BodyMesh,
     weights: &SkinWeights,

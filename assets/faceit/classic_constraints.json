@@ -1,0 +1,1921 @@
+{
+  "source": "FaceIt 2.3.62 classic FaceitRig, Blender 5.2.3 LTS",
+  "properties": {
+    "pose.bones[\"jaw_master\"][\"mouth_lock\"]": 0.0,
+    "pose.bones[\"eyes\"][\"eyes_follow\"]": 1.0
+  },
+  "stacks": {
+    "DEF-brow.B.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.L.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.L.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.L.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.L.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.L.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.L.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.L.004",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.L.004",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.R.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.R.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.R.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.R.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.R.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.B.R.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.B.R.004",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.B.R.004",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.L.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.L.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose",
+        "tail": 0,
+        "bulge": 0.0
+      }
+    ],
+    "DEF-brow.T.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.R.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-brow.T.R.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose",
+        "tail": 0,
+        "bulge": 0.0
+      }
+    ],
+    "DEF-cheek.B.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "cheek.B.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "cheek.B.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.B.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.B.R": [
+      {
+        "kind": "STRETCH_TO",
+        "target": "cheek.B.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.B.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.T.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "cheek.T.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "cheek.T.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.T.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.T.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "cheek.T.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "cheek.T.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-cheek.T.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-chin": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "chin.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "chin.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-chin.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "chin.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "chin.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-chin.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lips.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lips.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-chin.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lips.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lips.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-face": [],
+    "DEF-forehead.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-forehead.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-forehead.L.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-forehead.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-forehead.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-forehead.R.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "brow.T.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "brow.T.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-jaw": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "chin",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "chin",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-jaw.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "jaw.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "jaw.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-jaw.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "chin.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "chin.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-jaw.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "jaw.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "jaw.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-jaw.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "chin.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "chin.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.L": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.L.001"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.L.001",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.L.001",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.L.001": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.L.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.L.002",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.L.002",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.L.002": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.L.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.L.003",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.L.003",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.L.003": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "DEF-lid.B.L.001"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.L",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.L",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.R": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.R.001"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.R.001",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.R.001",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.R.001": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.R.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.R.002",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.R.002",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.R.002": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.R.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.R.003",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.R.003",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.B.R.003": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.B.R.003"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.R",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.R",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.L": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.L.001"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.L.001",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.L.001",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.L.001": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.L.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.L.002",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.L.002",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.L.002": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.L.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.L.003",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.L.003",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.L.003": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.L.003"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.L",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.L",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.R": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.R.001"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.R.001",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.R.001",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.R.001": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.R.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.R.002",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.R.002",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.R.002": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.R.002"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.T.R.003",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.T.R.003",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lid.T.R.003": [
+      {
+        "kind": "ROTATION_BEFORE",
+        "target": "lid.T.R.003"
+      },
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "MCH-lid.B.R",
+        "tail": 1
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "MCH-lid.B.R",
+        "tail": 1,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.B.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lip.B.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lip.B.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.B.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lips.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lips.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.B.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lip.B.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lip.B.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.B.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lips.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lips.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.T.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lip.T.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lip.T.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.T.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lips.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lips.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.T.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lip.T.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lip.T.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-lip.T.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lips.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "lips.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.001",
+        "tail": 0,
+        "bulge": 0.0
+      }
+    ],
+    "DEF-nose.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.004",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.004",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.004": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.005",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.005",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.L.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.L.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.R.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.R.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-nose.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "nose.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "nose.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-teeth.B": [],
+    "DEF-teeth.T": [],
+    "DEF-temple.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "jaw.L",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "jaw.L",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-temple.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "jaw.R",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "jaw.R",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-tongue": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "tongue.001",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "tongue.001",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-tongue.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "tongue.002",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "tongue.002",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF-tongue.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "tongue.003",
+        "tail": 0
+      },
+      {
+        "kind": "STRETCH_TO",
+        "target": "tongue.003",
+        "tail": 0,
+        "bulge": 1.0
+      }
+    ],
+    "DEF_eye.L": [],
+    "DEF_eye.R": [],
+    "DEF_forhead_01.L": [],
+    "DEF_forhead_01.R": [],
+    "DEF_forhead_02.L": [],
+    "DEF_forhead_02.R": [],
+    "DEF_forhead_03.L": [],
+    "DEF_forhead_03.R": [],
+    "DEF_forhead_04.L": [],
+    "DEF_forhead_04.R": [],
+    "MCH-eye.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "eye.L",
+        "tail": 0
+      }
+    ],
+    "MCH-eye.L.001": [
+      {
+        "kind": "WORLD_LOCATION",
+        "target": "MCH-eye.L",
+        "tail": 1
+      }
+    ],
+    "MCH-eye.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "eye.R",
+        "tail": 0
+      }
+    ],
+    "MCH-eye.R.001": [
+      {
+        "kind": "WORLD_LOCATION",
+        "target": "MCH-eye.R",
+        "tail": 1
+      }
+    ],
+    "MCH-eyes_parent": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "DEF-face",
+        "influence": 1.0,
+        "properties": [
+          "pose.bones[\"eyes\"][\"eyes_follow\"]"
+        ]
+      }
+    ],
+    "MCH-jaw_master": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "jaw_master",
+        "influence": 1.0,
+        "properties": []
+      },
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "MCH-mouth_lock",
+        "influence": 0.0,
+        "properties": [
+          "pose.bones[\"jaw_master\"][\"mouth_lock\"]"
+        ]
+      }
+    ],
+    "MCH-jaw_master.001": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "jaw_master",
+        "influence": 0.75,
+        "properties": []
+      },
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "MCH-mouth_lock",
+        "influence": 0.0,
+        "properties": [
+          "pose.bones[\"jaw_master\"][\"mouth_lock\"]"
+        ]
+      }
+    ],
+    "MCH-jaw_master.002": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "jaw_master",
+        "influence": 0.3499999940395355,
+        "properties": []
+      },
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "MCH-mouth_lock",
+        "influence": 0.0,
+        "properties": [
+          "pose.bones[\"jaw_master\"][\"mouth_lock\"]"
+        ]
+      }
+    ],
+    "MCH-jaw_master.003": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "jaw_master",
+        "influence": 0.10000000149011612,
+        "properties": []
+      },
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "MCH-mouth_lock",
+        "influence": 0.0,
+        "properties": [
+          "pose.bones[\"jaw_master\"][\"mouth_lock\"]"
+        ]
+      }
+    ],
+    "MCH-jaw_master.004": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "jaw_master",
+        "influence": 0.02500000037252903,
+        "properties": []
+      }
+    ],
+    "MCH-lid.B.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.L",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.L.001",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.L.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.L.002",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.L.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.L.003",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.R",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.R.001",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.R.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.R.002",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.B.R.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.B.R.003",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.L": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.L",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.L.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.L.001",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.L.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.L.002",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.L.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.L.003",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.R": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.R",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.R.001": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.R.001",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.R.002": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.R.002",
+        "tail": 0
+      }
+    ],
+    "MCH-lid.T.R.003": [
+      {
+        "kind": "DAMPED_TRACK",
+        "target": "lid.T.R.003",
+        "tail": 0
+      }
+    ],
+    "MCH-mouth_lock": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "jaw_master",
+        "influence": 0.20000000298023224,
+        "properties": []
+      }
+    ],
+    "MCH-tongue.001": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "tongue_master",
+        "influence": 0.6666666865348816,
+        "properties": []
+      }
+    ],
+    "MCH-tongue.002": [
+      {
+        "kind": "COPY_TRANSFORMS",
+        "target": "tongue_master",
+        "influence": 0.3333333432674408,
+        "properties": []
+      }
+    ],
+    "brow.B.L": [],
+    "brow.B.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.B.L.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.B.L.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.T.L.002",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.B.L.003": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.B.L.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.B.L.004": [],
+    "brow.B.R": [],
+    "brow.B.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.B.R.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.B.R.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.T.R.002",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.B.R.003": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.B.R.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.B.R.004": [],
+    "brow.T.L": [],
+    "brow.T.L.001": [],
+    "brow.T.L.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.T.L.001",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.T.L.003",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.T.L.003": [],
+    "brow.T.R": [],
+    "brow.T.R.001": [],
+    "brow.T.R.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.T.R.001",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "brow.T.R.003",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "brow.T.R.003": [],
+    "cheek.B.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lips.L",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "cheek.B.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lips.R",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "cheek.T.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "cheek.B.L.001",
+        "influence": 0.0,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "cheek.T.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "cheek.B.R.001",
+        "influence": 0.0,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "chin": [],
+    "chin.001": [],
+    "chin.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.B",
+        "influence": 0.5,
+        "signs": [
+          -1,
+          -1,
+          -1
+        ]
+      }
+    ],
+    "chin.L": [],
+    "chin.R": [],
+    "eye.L": [],
+    "eye.R": [],
+    "eyes": [],
+    "jaw": [],
+    "jaw.L": [],
+    "jaw.L.001": [],
+    "jaw.R": [],
+    "jaw.R.001": [],
+    "jaw_master": [],
+    "lid.B.L": [],
+    "lid.B.L.001": [
+      {
+        "kind": "ROTATION_AFTER",
+        "target": "lid.B.L.002"
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.B.L.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.B.L.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "MCH-eye.L.001",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "cheek.T.L.001",
+        "influence": 0.10000000149011612,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.B.L.003": [
+      {
+        "kind": "ROTATION_AFTER",
+        "target": "lid.B.L.002"
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.B.L.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.B.R": [],
+    "lid.B.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.B.R.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.B.R.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "MCH-eye.R.001",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "cheek.T.R.001",
+        "influence": 0.10000000149011612,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.B.R.003": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.B.R.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.T.L": [],
+    "lid.T.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.T.L.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "ROTATION_AFTER",
+        "target": "lid.T.L.002"
+      }
+    ],
+    "lid.T.L.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "MCH-eye.L.001",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.T.L.003": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.T.L.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "ROTATION_AFTER",
+        "target": "lid.T.L.002"
+      }
+    ],
+    "lid.T.R": [],
+    "lid.T.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.T.R.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.T.R.002": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "MCH-eye.R.001",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lid.T.R.003": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lid.T.R.002",
+        "influence": 0.6000000238418579,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "lip.B": [],
+    "lip.B.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lips.L",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.B",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "ROTATION_ADD",
+        "target": "lip.B"
+      },
+      {
+        "kind": "COPY_SCALE",
+        "target": "lip.B"
+      }
+    ],
+    "lip.B.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lips.R",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.B",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "ROTATION_ADD",
+        "target": "lip.B"
+      },
+      {
+        "kind": "COPY_SCALE",
+        "target": "lip.B"
+      }
+    ],
+    "lip.T": [],
+    "lip.T.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lips.L",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.T",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "ROTATION_ADD",
+        "target": "lip.T"
+      },
+      {
+        "kind": "COPY_SCALE",
+        "target": "lip.T"
+      }
+    ],
+    "lip.T.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lips.R",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.T",
+        "influence": 0.5,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "kind": "ROTATION_ADD",
+        "target": "lip.T"
+      },
+      {
+        "kind": "COPY_SCALE",
+        "target": "lip.T"
+      }
+    ],
+    "lips.L": [],
+    "lips.R": [],
+    "master_eye.L": [],
+    "master_eye.R": [],
+    "nose": [],
+    "nose.001": [],
+    "nose.002": [],
+    "nose.003": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "nose.002",
+        "influence": 0.5,
+        "signs": [
+          -1,
+          -1,
+          -1
+        ]
+      }
+    ],
+    "nose.004": [],
+    "nose.005": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.T",
+        "influence": 0.5,
+        "signs": [
+          -1,
+          -1,
+          -1
+        ]
+      }
+    ],
+    "nose.L": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "nose.L.001",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "nose.L.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.T.L.001",
+        "influence": 0.20000000298023224,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "nose.R": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "nose.R.001",
+        "influence": 0.25,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "nose.R.001": [
+      {
+        "kind": "LOCAL_OFFSET",
+        "target": "lip.T.R.001",
+        "influence": 0.20000000298023224,
+        "signs": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "nose_master": [],
+    "teeth.B": [],
+    "teeth.T": [],
+    "tongue": [],
+    "tongue.001": [],
+    "tongue.002": [],
+    "tongue.003": [],
+    "tongue_master": []
+  }
+}

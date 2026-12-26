@@ -49,11 +49,7 @@ pub fn run_face_detection(
     let loaded = crate::loader::load_glb(model_path)?;
     snap_detected(&loaded, &mut set);
     if let Some(previous) = faceit_landmarks::load_document(model_path)? {
-        for (dst, src) in set.landmarks.iter_mut().zip(previous.landmarks) {
-            if (src.edited || src.confirmed) && src.position.is_some() && src.index == dst.index {
-                *dst = src;
-            }
-        }
+        set.preserve_adjustments(&previous);
     }
     progress(STAGES[1]);
     faceit_landmarks::save(model_path, &set)?;

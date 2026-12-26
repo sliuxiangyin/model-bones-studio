@@ -126,6 +126,8 @@ pub enum RenderCommand {
 /// Rig data shared from the render thread to the UI thread for bone picking,
 /// component labels and pose buttons.
 pub struct SharedRig {
+    pub preview_geometry: Option<Arc<model_core::loader::expression_preview::PreviewGeometry>>,
+    pub face_locators: Arc<model_core::face::rig_fit::LocatorInputs>,
     /// Actual solver after automatic selection, refreshed on model reload.
     pub binding_label: &'static str,
     pub bone_stats: Vec<BoneStats>,
@@ -254,6 +256,8 @@ fn publish_rig(renderer: &GpuRenderer, shared_rig: &SharedRigHandle) {
         });
     let morph_owner = renderer.sculpt.as_ref().map(|s| s.lock().unwrap().owner());
     shared_rig.set(SharedRig {
+        preview_geometry: renderer.preview_geometry.clone(),
+        face_locators: renderer.face_locators.clone(),
         partition_source,
 
         binding_label: match renderer.weights.solver.as_str() {
@@ -817,6 +821,20 @@ pub fn spawn_renderer(
             // BlendShape weights: applied by name so the UI never has to know
             // the sidecar ordering.
             let sculpt_changed = renderer.sync_sculpt();
+            // A new jaw package can reuse every morph name but has a different pivot handle.
+            if sculpt_changed {
+                let next = renderer.sculpt.as_ref().and_then(|s| {
+                    let names = &renderer.morph_runtime.as_ref()?.names;
+                    s.lock().ok()?.jaw_preview.as_ref()?.pivot_for(names)
+                });
+                let current = shared_rig.get().and_then(|rig| rig.pivot.clone());
+                let changed = match (&current, &next) {
+                    (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(a, b),
+                    (None, None) => false,
+                    _ => true,
+                };
+                if changed { publish_rig(&renderer, &shared_rig); }
+            }
             if sculpt_changed
                 && let Ok(mut names) = morph_names.lock()
                 && names.as_slice() != renderer.morph_names()

@@ -207,7 +207,11 @@ impl StudioPrototype {
         state.points.clone_from(&draft.points);
         state.selected = None;
         state.hover = None;
-        state.touch();
+        if self.part_pending != draft.part_pending {
+            state.clear_face_preview();
+        } else {
+            state.touch();
+        }
         drop(state);
         self.body_detected = draft.body_detected;
         self.face_draft.clone_from(&draft.face_draft);

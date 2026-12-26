@@ -49,6 +49,69 @@ pub(super) fn dump_frames(model: &crate::loader::LoadedCharacter, output: &std::
     serde_json::to_writer(std::fs::File::create(output).unwrap(), &(frames, faces)).unwrap();
 }
 
+fn isolated_snapshot() -> anyhow::Result<std::path::PathBuf> {
+    use anyhow::{Context, ensure};
+    use std::{env, path::PathBuf};
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../workspace/tests/faceit-p0")
+        .canonicalize()?;
+    let root = PathBuf::from(env::var_os("FACEIT_SNAPSHOT").context("FACEIT_SNAPSHOT")?)
+        .canonicalize()?;
+    ensure!(root.parent() == Some(base.as_path()) && root.join("snapshot.json").is_file());
+    let work = PathBuf::from(env::var_os("MODEL_BONES_STUDIO_WORKDIR").context("workdir")?);
+    ensure!(work.canonicalize()? == root.join("scratch"));
+    Ok(root)
+}
+
+#[test]
+#[ignore = "needs an isolated FaceIt P0 snapshot"]
+fn export_snapshot_parts() -> anyhow::Result<()> {
+    use crate::loader::{MouthKind, mouth::build_faceit_locators, mouth_parts};
+    use serde_json::json;
+    let root = isolated_snapshot()?;
+    for name in ["role-1_export", "nren-12_preview", "role-1"] {
+        let path = root.join("assets/characters").join(format!("{name}.glb"));
+        let model = crate::loader::load_glb(&path)?;
+        let loc = build_faceit_locators(&model);
+        let parts = mouth_parts(&model);
+        for (kind, points) in [(MouthKind::TeethUpper, loc.upper_teeth),
+            (MouthKind::TeethLower, loc.lower_teeth), (MouthKind::Tongue, loc.tongue)] {
+            let expected = parts.iter().filter(|p| p.kind == kind).flat_map(|p| &p.positions);
+            assert!(expected.eq(points.as_deref().unwrap_or_default()));
+        }
+        let eyes = [loc.eye_pivot_l, loc.eye_pivot_r].map(|p| p.map(|v| v.to_array()));
+        let mut groups = Vec::new();
+        for part in parts {
+            assert!(part.positions.iter().all(|p| p.is_finite()));
+            groups.push(json!({"group":part.kind.faceit_group(), "node":part.node,
+                "primitive":part.primitive, "positions":part.positions.iter().map(|v| v.to_array()).collect::<Vec<_>>(),
+                "triangles":part.triangles}));
+        }
+        println!("{name} eyes={eyes:?} groups={:?}", groups.iter().map(|g| &g["group"]).collect::<Vec<_>>());
+        let file = std::fs::File::create_new(root.join(format!("{name}.parts.json")))?;
+        serde_json::to_writer(file, &json!({"eyes":eyes,"parts":groups}))?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs an isolated FaceIt P0 snapshot"]
+fn export_snapshot_shells() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    use std::fs;
+    let root = isolated_snapshot()?;
+    let output = root.join("shells");
+    fs::create_dir_all(&output)?;
+    for name in ["role-1_export", "nren-12_preview", "role-1"] {
+        let path = root.join("assets/characters").join(format!("{name}.glb"));
+        let file = output.join(format!("{name}.glb.json"));
+        ensure!(!file.exists() && !file.with_extension("map.json").exists());
+        let model = crate::loader::load_glb(&path)?;
+        dump_frames(&model, &file);
+    }
+    Ok(())
+}
+
 fn bake_reference(data: &Reference, root: &std::path::Path, name: &str) {
     use crate::face::morph_bake::{WeightRow, bake_with_palette};
     use crate::face::pose_bake::{PoseTable, mat4_to_delta};

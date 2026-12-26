@@ -213,7 +213,7 @@ impl Amplitude {
 
 #[path = "jaw_range.rs"]
 mod jaw_range;
-pub use jaw_range::LEVELS;
+pub use jaw_range::{LEVELS, decode_native};
 
 pub struct Pivot {
     ranges: Option<jaw_range::Ranges>,
@@ -229,6 +229,7 @@ impl Pivot {
     }
     pub fn choose(&self, index: usize) {
         if index <= GRID.len() {
+            if Some(index) != self.automatic && self.native_active() { self.set_native(false); }
             self.selected.store(index, Ordering::Relaxed);
         }
     }
@@ -303,6 +304,13 @@ impl Preview {
         parts: &[MouthPart],
     ) -> Option<Self> {
         let model = sidecar.parent()?.parent()?;
+        let independent = model.join("morphs/jaw-native.json");
+        if independent.is_file() {
+            match jaw_range::independent(model, positions, map) {
+                Ok(preview) => return Some(preview),
+                Err(error) => eprintln!("独立张嘴包无效 {} {error:#}", independent.display()),
+            }
+        }
         let key = model.file_name()?.to_str()?;
         let file = model
             .parent()?
@@ -424,7 +432,12 @@ impl Preview {
         let selected = site.or(automatic).unwrap_or(0);
         let level = site.and_then(|_| level.parse().ok()).unwrap_or(100);
         let ranges = automatic.and_then(|index| {
-            jaw_range::Ranges::load(&file, &signature, index, positions.len(), level)
+            let mut ranges = jaw_range::Ranges::load(&file, &signature, index, positions.len(), level)?;
+            if sample.lip_sides.is_some() {
+                let candidate = model.join("morphs").join(format!("jaw-native-{signature}.json"));
+                ranges.attach(&candidate, index, positions, map);
+            }
+            Some(ranges)
         });
         Some(Self(
             delta,

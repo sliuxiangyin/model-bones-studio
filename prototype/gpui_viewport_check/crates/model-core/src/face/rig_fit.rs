@@ -30,11 +30,17 @@ use serde::{Deserialize, Serialize};
 // ---- 内嵌资产（随仓库版本化，不走运行时路径） --------------------------------
 
 const RIG_JSON: &str = include_str!("../../../../../../assets/faceit/faceit_rig.json");
-const PLACEMENT_JSON: &str = include_str!("../../../../../../assets/faceit/faceit_bone_placement.json");
-const LANDMARKS_JSON: &str = include_str!("../../../../../../assets/faceit/faceit_landmarks_dump.json");
+const PLACEMENT_JSON: &str =
+    include_str!("../../../../../../assets/faceit/faceit_bone_placement.json");
+const LANDMARKS_JSON: &str =
+    include_str!("../../../../../../assets/faceit/faceit_landmarks_dump.json");
 
 /// FaceIt 语义地标数（`facial_landmarks_asymmetric` 顶点数）。
 pub const LANDMARK_COUNT: usize = 72;
+
+#[path = "landmark_layout.rs"]
+mod landmark_layout;
+pub use landmark_layout::{LandmarkLayout, SYMMETRIC_COUNT};
 
 // ---- 资产结构 ----------------------------------------------------------------
 
@@ -49,6 +55,8 @@ struct RigBoneFile {
     parent: Option<String>,
     deform: bool,
     use_connect: bool,
+    #[serde(default)]
+    matrix_local: Option<[[f32; 4]; 4]>,
     head: [f32; 3],
     tail: [f32; 3],
 }
@@ -87,7 +95,7 @@ pub struct FaceItAssets {
     bones: Vec<RigBoneFile>,
     entries: Vec<PlacementEntry>,
     /// 参考地标遮罩顶点（FaceIt 骨架空间，y 恒为 0）。
-    reference_landmarks: Vec<Vec3>,
+    layout: LandmarkLayout,
 }
 
 impl FaceItAssets {
@@ -97,18 +105,10 @@ impl FaceItAssets {
             serde_json::from_str(PLACEMENT_JSON).context("faceit_bone_placement.json 解析失败")?;
         let dump: LandmarksDump =
             serde_json::from_str(LANDMARKS_JSON).context("faceit_landmarks_dump.json 解析失败")?;
-        let mesh = dump
-            .meshes
-            .iter()
-            .find(|mesh| mesh.object == "facial_landmarks_asymmetric")
-            .context("dump 里没有 facial_landmarks_asymmetric")?;
-        if mesh.verts.len() != LANDMARK_COUNT {
-            anyhow::bail!("参考地标顶点数 {} != {LANDMARK_COUNT}", mesh.verts.len());
-        }
         Ok(Self {
             bones: rig.bones,
             entries: placement.entries,
-            reference_landmarks: mesh.verts.iter().map(|v| Vec3::from_array(*v)).collect(),
+            layout: LandmarkLayout::from_dump(&dump)?,
         })
     }
 
@@ -117,11 +117,19 @@ impl FaceItAssets {
     }
 
     pub fn deform_bone_names(&self) -> Vec<&str> {
-        self.bones.iter().filter(|bone| bone.deform).map(|bone| bone.name.as_str()).collect()
+        self.bones
+            .iter()
+            .filter(|bone| bone.deform)
+            .map(|bone| bone.name.as_str())
+            .collect()
     }
 
     pub fn reference_landmarks(&self) -> &[Vec3] {
-        &self.reference_landmarks
+        self.layout.asymmetric()
+    }
+
+    pub fn landmark_layout(&self) -> &LandmarkLayout {
+        &self.layout
     }
 }
 
@@ -213,7 +221,10 @@ impl PlacedRig {
 
     /// 参与蒙皮/烘焙的变形骨（未删除）。
     pub fn deform_bones(&self) -> Vec<&PlacedBone> {
-        self.bones.iter().filter(|bone| bone.deform && !bone.removed).collect()
+        self.bones
+            .iter()
+            .filter(|bone| bone.deform && !bone.removed)
+            .collect()
     }
 }
 
@@ -229,7 +240,11 @@ pub fn fit_frontal(pairs: &[(Vec3, Vec3)]) -> Option<(f32, f32, Vec3, f32)> {
     }
     let n = pairs.len() as f32;
     let mean = |which: bool| -> Vec3 {
-        pairs.iter().map(|(src, dst)| if which { *src } else { *dst }).sum::<Vec3>() / n
+        pairs
+            .iter()
+            .map(|(src, dst)| if which { *src } else { *dst })
+            .sum::<Vec3>()
+            / n
     };
     let mu_s = mean(true);
     let mu_d = mean(false);
@@ -253,7 +268,10 @@ pub fn fit_frontal(pairs: &[(Vec3, Vec3)]) -> Option<(f32, f32, Vec3, f32)> {
     let (sin, cos) = theta.sin_cos();
 
     // 深度偏移取中位数：参考骨网的深度分布与我们不同，均值会被极值带偏。
-    let mut depth_offsets: Vec<f32> = pairs.iter().map(|(src, dst)| dst.y - scale * src.y).collect();
+    let mut depth_offsets: Vec<f32> = pairs
+        .iter()
+        .map(|(src, dst)| dst.y - scale * src.y)
+        .collect();
     depth_offsets.sort_by(|a, b| a.total_cmp(b));
     let depth_offset = depth_offsets[depth_offsets.len() / 2];
 
@@ -301,7 +319,11 @@ pub fn fit_frontal_robust(pairs: &[(Vec3, Vec3)]) -> Option<(f32, f32, Vec3, f32
         sorted.sort_by(|a, b| a.total_cmp(b));
         let median = sorted[sorted.len() / 2];
         let cutoff = (median * 3.0).max(1e-6);
-        let next: Vec<usize> = keep.iter().copied().filter(|&index| residuals[index] <= cutoff).collect();
+        let next: Vec<usize> = keep
+            .iter()
+            .copied()
+            .filter(|&index| residuals[index] <= cutoff)
+            .collect();
         let rms = {
             let sum: f32 = keep.iter().map(|&index| residuals[index].powi(2)).sum();
             (sum / keep.len() as f32).sqrt()
@@ -326,7 +348,11 @@ pub fn fit_similarity_3d(pairs: &[(Vec3, Vec3)]) -> Option<(f32, Quat, Vec3, f32
     }
     let n = pairs.len() as f32;
     let mean = |which: bool| -> Vec3 {
-        pairs.iter().map(|(src, dst)| if which { *src } else { *dst }).sum::<Vec3>() / n
+        pairs
+            .iter()
+            .map(|(src, dst)| if which { *src } else { *dst })
+            .sum::<Vec3>()
+            / n
     };
     let mu_s = mean(true);
     let mu_d = mean(false);
@@ -450,7 +476,12 @@ fn jacobi_eigen_4(mut a: [[f32; 4]; 4]) -> ([f32; 4], [[f32; 4]; 4]) {
 /// 返回（过滤后的地标, 被拒清单）。被拒的地标在摆骨里等同于缺失：相关骨退回到
 /// 「参考静止态过相似变换」的位置，并在报表里点名，等人工标注修。
 pub fn usable_landmarks(landmarks: &[Option<Vec3>]) -> (Vec<Option<Vec3>>, Vec<(usize, String)>) {
-    let mut depths: Vec<f32> = landmarks.iter().flatten().map(|point| point.y).filter(|y| y.is_finite()).collect();
+    let mut depths: Vec<f32> = landmarks
+        .iter()
+        .flatten()
+        .map(|point| point.y)
+        .filter(|y| y.is_finite())
+        .collect();
     if depths.is_empty() {
         return (landmarks.to_vec(), Vec::new());
     }
@@ -472,7 +503,10 @@ pub fn usable_landmarks(landmarks: &[Option<Vec3>]) -> (Vec<Option<Vec3>>, Vec<(
                 None
             }
             Some(point) => {
-                rejected.push((index, format!("深度 y={:+.4} 超出面部包络（上限 {:+.4}）", point.y, limit)));
+                rejected.push((
+                    index,
+                    format!("深度 y={:+.4} 超出面部包络（上限 {:+.4}）", point.y, limit),
+                ));
                 None
             }
             None => None,
@@ -502,11 +536,43 @@ pub fn place_with(
     locators: &LocatorInputs,
     mirror_pairs: &[(usize, usize)],
 ) -> Result<PlacedRig> {
+    place_inner(assets, landmarks, locators, mirror_pairs, true, None)
+}
+
+/// Offline parity probe only. Smart Bind consumes the supplied 72 points verbatim.
+/// Keep depth rejection enabled for normal editing and binding.
+pub fn place_reference_points(points: &[Vec3], locators: &LocatorInputs) -> Result<PlacedRig> {
+    anyhow::ensure!(points.iter().all(|p| p.is_finite()), "non-finite landmarks");
+    let input: Vec<_> = points.iter().copied().map(Some).collect();
+    place_inner(&FaceItAssets::load()?, &input, locators, &[], false, None)
+}
+
+#[path = "classic_placement.rs"]
+mod classic_placement;
+#[path = "classic_rest.rs"]
+mod classic_rest;
+#[path = "classic_constraints.rs"]
+mod classic_constraints;
+pub use classic_constraints::ClassicConstraints;
+pub use classic_placement::{place_classic_edit, place_classic_rest};
+
+fn place_inner(
+    assets: &FaceItAssets,
+    landmarks: &[Option<Vec3>],
+    locators: &LocatorInputs,
+    mirror_pairs: &[(usize, usize)],
+    filter_depth: bool,
+    classic_scale: Option<f32>,
+) -> Result<PlacedRig> {
     if landmarks.len() != LANDMARK_COUNT {
         anyhow::bail!("地标数 {} != {LANDMARK_COUNT}", landmarks.len());
     }
     // 深度离群的地标先过可用性闸门，再做镜像修复。
-    let (mut landmarks, rejected_landmarks) = usable_landmarks(landmarks);
+    let (mut landmarks, rejected_landmarks) = if filter_depth {
+        usable_landmarks(landmarks)
+    } else {
+        (landmarks.to_vec(), Vec::new())
+    };
     // 对称面：取「两侧都可用」的镜像对的中线 x 的中位数。
     let mut planes: Vec<f32> = mirror_pairs
         .iter()
@@ -560,13 +626,30 @@ pub fn place_with(
     let mut pairs: Vec<(Vec3, Vec3)> = Vec::new();
     let mut pair_names: Vec<String> = Vec::new();
     for bone in assets.bones.iter().filter(|bone| bone.deform) {
-        let Some(&landmark_index) = last_landmark_entry.get(bone.name.as_str()) else { continue };
-        let Some(target) = landmarks[landmark_index as usize] else { continue };
+        let Some(&landmark_index) = last_landmark_entry.get(bone.name.as_str()) else {
+            continue;
+        };
+        let Some(target) = landmarks[landmark_index as usize] else {
+            continue;
+        };
         pairs.push((Vec3::from_array(bone.head), target));
         pair_names.push(bone.name.clone());
     }
-    let (scale, in_plane_rotation_deg, translation, rms) = fit_frontal_robust(&pairs)
-        .context("正面相似拟合失败：有效对应点不足（sidecar 缺深度点太多？）")?;
+    let (scale, in_plane_rotation_deg, translation, rms) = if let Some(scale) = classic_scale {
+        let error = pairs
+            .iter()
+            .map(|(a, b)| (*a * scale).distance_squared(*b))
+            .sum::<f32>();
+        (
+            scale,
+            0.,
+            Vec3::ZERO,
+            (error / pairs.len().max(1) as f32).sqrt(),
+        )
+    } else {
+        fit_frontal_robust(&pairs)
+            .context("正面相似拟合失败：有效对应点不足（sidecar 缺深度点太多？）")?
+    };
     let similarity = Similarity {
         scale,
         in_plane_rotation_deg,
@@ -584,8 +667,16 @@ pub fn place_with(
     fit_residuals.sort_by(|a, b| b.1.total_cmp(&a.1));
 
     // ---- 2. 初始骨位 = 参考静止态过相似变换 ----------------------------------
-    let mut heads: Vec<Vec3> = assets.bones.iter().map(|bone| transform(Vec3::from_array(bone.head))).collect();
-    let mut tails: Vec<Vec3> = assets.bones.iter().map(|bone| transform(Vec3::from_array(bone.tail))).collect();
+    let mut heads: Vec<Vec3> = assets
+        .bones
+        .iter()
+        .map(|bone| transform(Vec3::from_array(bone.head)))
+        .collect();
+    let mut tails: Vec<Vec3> = assets
+        .bones
+        .iter()
+        .map(|bone| transform(Vec3::from_array(bone.tail)))
+        .collect();
     let mut head_source: Vec<String> = vec!["rest+similarity".to_string(); assets.bones.len()];
     let mut tail_source: Vec<String> = vec!["rest+similarity".to_string(); assets.bones.len()];
     let mut removed: Vec<bool> = vec![false; assets.bones.len()];
@@ -606,9 +697,14 @@ pub fn place_with(
     }
 
     // 相连子骨的 head 跟着父骨 tail 走。
-    let connected_children = |parent: usize, children: &Vec<Vec<usize>>, bones: &Vec<RigBoneFile>| {
-        children[parent].iter().copied().filter(|&child| bones[child].use_connect).collect::<Vec<_>>()
-    };
+    let connected_children =
+        |parent: usize, children: &Vec<Vec<usize>>, bones: &Vec<RigBoneFile>| {
+            children[parent]
+                .iter()
+                .copied()
+                .filter(|&child| bones[child].use_connect)
+                .collect::<Vec<_>>()
+        };
 
     // ---- 3. 逐条吸附 ---------------------------------------------------------
     for entry in &assets.entries {
@@ -621,12 +717,22 @@ pub fn place_with(
             103 => {
                 let tip = bone_head(&heads, &index_of, "nose.002");
                 let top = bone_head(&heads, &index_of, "nose");
-                tip.map(|tip| tip + (tip - top.unwrap_or(tip)) * 0.7)
+                tip.map(|tip| {
+                    let top = top.unwrap_or(tip);
+                    let start = if classic_scale.is_some() { top } else { tip };
+                    start + (tip - top) * 0.7
+                })
             }
             104 => median_of(&heads, &index_of, &["nose.004", "lip.T"]),
             105 => median_of(&heads, &index_of, &["nose.002", "nose.004"]),
-            106 => locators.upper_teeth.as_ref().map(|verts| teeth_target(verts)),
-            107 => locators.lower_teeth.as_ref().map(|verts| teeth_target(verts)),
+            106 => locators
+                .upper_teeth
+                .as_ref()
+                .map(|verts| teeth_target(verts)),
+            107 => locators
+                .lower_teeth
+                .as_ref()
+                .map(|verts| teeth_target(verts)),
             // 108 舌头与 112–115 在循环外单独处理（FaceIt 源码里 108 直接 continue）。
             108 | 112..=115 => continue,
             other => {
@@ -656,7 +762,11 @@ pub fn place_with(
             }
             continue;
         };
-        let label = if index < 100 { format!("landmark:{index}") } else { format!("locator:{index}") };
+        let label = if index < 100 {
+            format!("landmark:{index}")
+        } else {
+            format!("locator:{index}")
+        };
 
         // `all`：整根骨平移到该点（方向与长度不变）。
         for name in &entry.all {
@@ -688,7 +798,11 @@ pub fn place_with(
             heads[bone] = target;
             head_source[bone] = label.clone();
             if assets.bones[bone].use_connect {
-                if let Some(parent) = assets.bones[bone].parent.as_deref().and_then(|p| index_of.get(p)) {
+                if let Some(parent) = assets.bones[bone]
+                    .parent
+                    .as_deref()
+                    .and_then(|p| index_of.get(p))
+                {
                     tails[*parent] = target;
                     tail_source[*parent] = format!("{label} (connect)");
                 }
@@ -722,10 +836,22 @@ pub fn place_with(
                 .filter_map(|name| index_of.get(name.as_str()).copied())
                 .collect();
             // 最靠前的点（Blender/SHA 的 y 越小越靠前），x 取 x 极值中点（非对称模式）。
-            let front = verts.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+            let front = verts
+                .iter()
+                .copied()
+                .min_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap();
             let x_mid = {
-                let max_x = verts.iter().copied().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
-                let min_x = verts.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+                let max_x = verts
+                    .iter()
+                    .copied()
+                    .max_by(|a, b| a.x.total_cmp(&b.x))
+                    .unwrap();
+                let min_x = verts
+                    .iter()
+                    .copied()
+                    .min_by(|a, b| a.x.total_cmp(&b.x))
+                    .unwrap();
                 (max_x.x + min_x.x) * 0.5
             };
             let target = Vec3::new(x_mid, front.y, front.z);
@@ -737,16 +863,31 @@ pub fn place_with(
                     head_source[bone] = "locator:108 (translate)".to_string();
                 }
                 // 把舌骨链的进深范围缩放到舌头顶点范围（×0.9，源码 new_range *=.9）。
-                let bone_max = tongue_bones.iter().map(|&b| heads[b]).max_by(|a, b| a.y.total_cmp(&b.y));
-                let bone_min = tongue_bones.iter().map(|&b| heads[b]).min_by(|a, b| a.y.total_cmp(&b.y));
-                let vert_max = verts.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
-                let vert_min = verts.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+                let bone_max = tongue_bones
+                    .iter()
+                    .map(|&b| heads[b])
+                    .max_by(|a, b| a.y.total_cmp(&b.y));
+                let bone_min = tongue_bones
+                    .iter()
+                    .map(|&b| heads[b])
+                    .min_by(|a, b| a.y.total_cmp(&b.y));
+                let vert_max = verts
+                    .iter()
+                    .copied()
+                    .max_by(|a, b| a.y.total_cmp(&b.y))
+                    .unwrap();
+                let vert_min = verts
+                    .iter()
+                    .copied()
+                    .min_by(|a, b| a.y.total_cmp(&b.y))
+                    .unwrap();
                 if let (Some(b_max), Some(b_min)) = (bone_max, bone_min) {
                     let old_range = b_max.y - b_min.y;
                     if old_range.abs() > 1e-6 {
                         let new_range = (vert_max.y - vert_min.y) * 0.9;
                         for &bone in &tongue_bones {
-                            let new_y = ((heads[bone].y - b_min.y) * new_range / old_range) + vert_min.y;
+                            let new_y =
+                                ((heads[bone].y - b_min.y) * new_range / old_range) + vert_min.y;
                             let add = new_y - heads[bone].y;
                             heads[bone].y += add;
                             tails[bone].y += add;
@@ -759,8 +900,18 @@ pub fn place_with(
                 warnings.push("骨网里没有 tongue 骨，跳过舌头定位".to_string());
             }
             // 112–115：tail 钉到该条 all[0] 骨的 head。
-            for entry in assets.entries.iter().filter(|entry| (112..=115).contains(&entry.index)) {
-                let Some(first) = entry.all.first().and_then(|name| index_of.get(name.as_str())) else { continue };
+            for entry in assets
+                .entries
+                .iter()
+                .filter(|entry| (112..=115).contains(&entry.index))
+            {
+                let Some(first) = entry
+                    .all
+                    .first()
+                    .and_then(|name| index_of.get(name.as_str()))
+                else {
+                    continue;
+                };
                 let pos = heads[*first];
                 for name in &entry.tail {
                     if let Some(&bone) = index_of.get(name.as_str()) {
@@ -817,7 +968,13 @@ pub fn place_with(
         })
         .collect();
 
-    Ok(PlacedRig { bones, similarity, warnings, rejected_landmarks, fit_residuals })
+    Ok(PlacedRig {
+        bones,
+        similarity,
+        warnings,
+        rejected_landmarks,
+        fit_residuals,
+    })
 }
 
 fn bone_head(heads: &[Vec3], index_of: &HashMap<&str, usize>, name: &str) -> Option<Vec3> {
@@ -825,7 +982,10 @@ fn bone_head(heads: &[Vec3], index_of: &HashMap<&str, usize>, name: &str) -> Opt
 }
 
 fn median_of(heads: &[Vec3], index_of: &HashMap<&str, usize>, names: &[&str]) -> Option<Vec3> {
-    let points: Vec<Vec3> = names.iter().filter_map(|name| bone_head(heads, index_of, name)).collect();
+    let points: Vec<Vec3> = names
+        .iter()
+        .filter_map(|name| bone_head(heads, index_of, name))
+        .collect();
     if points.is_empty() {
         return None;
     }
@@ -834,11 +994,27 @@ fn median_of(heads: &[Vec3], index_of: &HashMap<&str, usize>, names: &[&str]) ->
 
 /// FaceIt 的牙齿定位：进深（y）极值两点取中点，x 再取 x 极值中点（非对称模式）。
 fn teeth_target(verts: &[Vec3]) -> Vec3 {
-    let max_y = verts.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
-    let min_y = verts.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    let max_y = verts
+        .iter()
+        .copied()
+        .max_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap();
+    let min_y = verts
+        .iter()
+        .copied()
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap();
     let mut target = (max_y + min_y) * 0.5;
-    let max_x = verts.iter().copied().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
-    let min_x = verts.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    let max_x = verts
+        .iter()
+        .copied()
+        .max_by(|a, b| a.x.total_cmp(&b.x))
+        .unwrap();
+    let min_x = verts
+        .iter()
+        .copied()
+        .min_by(|a, b| a.x.total_cmp(&b.x))
+        .unwrap();
     target.x = (max_x.x + min_x.x) * 0.5;
     target
 }
@@ -922,7 +1098,10 @@ mod tests {
         let (fit_scale, fit_rotation, fit_translation, rms) = fit_similarity_3d(&pairs).unwrap();
         assert!((fit_scale - scale).abs() < 1e-4, "scale {fit_scale}");
         assert!(rms < 1e-5, "rms {rms}");
-        assert!((fit_rotation.dot(rotation)).abs() > 0.99999, "rotation mismatch");
+        assert!(
+            (fit_rotation.dot(rotation)).abs() > 0.99999,
+            "rotation mismatch"
+        );
         assert!(fit_translation.distance(translation) < 1e-4);
     }
 
@@ -936,7 +1115,10 @@ mod tests {
             Vec3::new(1.0, 1.0, 1.0),
         ];
         // 目标 = 镜像（x 取反），纯旋转拟合无法精确命中，但 det 必须是 +1。
-        let pairs: Vec<(Vec3, Vec3)> = sources.iter().map(|s| (*s, Vec3::new(-s.x, s.y, s.z))).collect();
+        let pairs: Vec<(Vec3, Vec3)> = sources
+            .iter()
+            .map(|s| (*s, Vec3::new(-s.x, s.y, s.z)))
+            .collect();
         let (_, rotation, _, _) = fit_similarity_3d(&pairs).unwrap();
         let det = glam::Mat3::from_quat(rotation).determinant();
         assert!((det - 1.0).abs() < 1e-4, "det {det}");
@@ -958,13 +1140,18 @@ mod tests {
         let transform = |point: Vec3| rotation * point * scale + translation;
 
         // 遮罩是平面（y=0）的正面轮廓；按到中心的归一化半径给一个凸面深度。
-        let center_z = assets.reference_landmarks().iter().map(|p| p.z).sum::<f32>()
+        let center_z = assets
+            .reference_landmarks()
+            .iter()
+            .map(|p| p.z)
+            .sum::<f32>()
             / assets.reference_landmarks().len() as f32;
         let landmarks: Vec<Option<Vec3>> = assets
             .reference_landmarks()
             .iter()
             .map(|point| {
-                let radius = ((point.x / 0.72).powi(2) + ((point.z - center_z) / 0.8).powi(2)).sqrt();
+                let radius =
+                    ((point.x / 0.72).powi(2) + ((point.z - center_z) / 0.8).powi(2)).sqrt();
                 let depth = -0.5 * (1.0 - radius * radius).max(0.0);
                 Some(transform(Vec3::new(point.x, depth, point.z)))
             })
@@ -973,9 +1160,18 @@ mod tests {
         let locators = LocatorInputs {
             eye_pivot_l: Some(transform(Vec3::new(0.04, -0.21, 0.15))),
             eye_pivot_r: Some(transform(Vec3::new(-0.04, -0.21, 0.15))),
-            upper_teeth: Some(vec![transform(Vec3::new(0.02, -0.05, 0.08)), transform(Vec3::new(-0.02, -0.03, 0.09))]),
-            lower_teeth: Some(vec![transform(Vec3::new(0.02, -0.06, 0.05)), transform(Vec3::new(-0.02, -0.04, 0.06))]),
-            tongue: Some(vec![transform(Vec3::new(0.0, -0.09, 0.05)), transform(Vec3::new(0.01, -0.02, 0.04))]),
+            upper_teeth: Some(vec![
+                transform(Vec3::new(0.02, -0.05, 0.08)),
+                transform(Vec3::new(-0.02, -0.03, 0.09)),
+            ]),
+            lower_teeth: Some(vec![
+                transform(Vec3::new(0.02, -0.06, 0.05)),
+                transform(Vec3::new(-0.02, -0.04, 0.06)),
+            ]),
+            tongue: Some(vec![
+                transform(Vec3::new(0.0, -0.09, 0.05)),
+                transform(Vec3::new(0.01, -0.02, 0.04)),
+            ]),
         };
 
         let rig = place_with(&assets, &landmarks, &locators, &mirror_pairs).unwrap();
@@ -992,8 +1188,14 @@ mod tests {
                 111 => locators.eye_pivot_r,
                 102 | 109 => None, // 依赖 jaw.L/R 的当前 head，单独校验
                 103 | 104 | 105 => None,
-                106 => locators.upper_teeth.as_ref().map(|verts| teeth_target(verts)),
-                107 => locators.lower_teeth.as_ref().map(|verts| teeth_target(verts)),
+                106 => locators
+                    .upper_teeth
+                    .as_ref()
+                    .map(|verts| teeth_target(verts)),
+                107 => locators
+                    .lower_teeth
+                    .as_ref()
+                    .map(|verts| teeth_target(verts)),
                 _ => continue,
             };
             for name in entry.head.iter().chain(entry.all.iter()) {
@@ -1002,14 +1204,23 @@ mod tests {
         }
         let mut offenders = Vec::new();
         for bone in rig.deform_bones() {
-            let Some(target) = last_target.get(bone.name.as_str()) else { continue };
+            let Some(target) = last_target.get(bone.name.as_str()) else {
+                continue;
+            };
             let Some(target) = target else { continue };
             let head = Vec3::from_array(bone.head);
             if head.distance(*target) > 1e-5 {
-                offenders.push(format!("{} head {:?} != target {:?}", bone.name, head, target));
+                offenders.push(format!(
+                    "{} head {:?} != target {:?}",
+                    bone.name, head, target
+                ));
             }
         }
-        assert!(offenders.is_empty(), "head 未钉在目标上：\n{}", offenders.join("\n"));
+        assert!(
+            offenders.is_empty(),
+            "head 未钉在目标上：\n{}",
+            offenders.join("\n")
+        );
 
         // 唯一一对相连骨必须满足 子.head == 父.tail。
         let parent = rig.bone("DEF_forhead_01.L").unwrap();
@@ -1024,7 +1235,13 @@ mod tests {
     #[test]
     fn usability_gate_rejects_depth_outliers() {
         let mut landmarks: Vec<Option<Vec3>> = (0..LANDMARK_COUNT)
-            .map(|index| Some(Vec3::new(index as f32 * 0.01, -0.34 + (index % 5) as f32 * 0.01, 5.9)))
+            .map(|index| {
+                Some(Vec3::new(
+                    index as f32 * 0.01,
+                    -0.34 + (index % 5) as f32 * 0.01,
+                    5.9,
+                ))
+            })
             .collect();
         landmarks[41] = Some(Vec3::new(0.3, 0.11, 5.9)); // 穿到后脑
         landmarks[42] = Some(Vec3::new(-0.3, 0.13, 5.9));
@@ -1045,13 +1262,39 @@ mod tests {
         let landmarks: Vec<Option<Vec3>> = assets
             .reference_landmarks()
             .iter()
-            .map(|point| Some(Vec3::new(point.x * 7.0, point.y * 7.0 - 0.3, point.z * 7.0 + 5.9)))
+            .map(|point| {
+                Some(Vec3::new(
+                    point.x * 7.0,
+                    point.y * 7.0 - 0.3,
+                    point.z * 7.0 + 5.9,
+                ))
+            })
             .collect();
-        let rig = place_with(&assets, &landmarks, &LocatorInputs::default(), &mirror_pairs).unwrap();
-        let removed: Vec<&str> = rig.bones.iter().filter(|bone| bone.removed).map(|bone| bone.name.as_str()).collect();
-        assert!(removed.contains(&"DEF-teeth.T"), "上牙骨应被标记 removed：{removed:?}");
-        assert!(removed.contains(&"DEF-teeth.B"), "下牙骨应被标记 removed：{removed:?}");
-        assert!(removed.contains(&"DEF-tongue"), "舌骨应被标记 removed：{removed:?}");
+        let rig = place_with(
+            &assets,
+            &landmarks,
+            &LocatorInputs::default(),
+            &mirror_pairs,
+        )
+        .unwrap();
+        let removed: Vec<&str> = rig
+            .bones
+            .iter()
+            .filter(|bone| bone.removed)
+            .map(|bone| bone.name.as_str())
+            .collect();
+        assert!(
+            removed.contains(&"DEF-teeth.T"),
+            "上牙骨应被标记 removed：{removed:?}"
+        );
+        assert!(
+            removed.contains(&"DEF-teeth.B"),
+            "下牙骨应被标记 removed：{removed:?}"
+        );
+        assert!(
+            removed.contains(&"DEF-tongue"),
+            "舌骨应被标记 removed：{removed:?}"
+        );
         assert!(!rig.warnings.is_empty());
         // 眼球枢轴缺失只警告，不删骨。
         assert!(!removed.contains(&"DEF_eye.L"));

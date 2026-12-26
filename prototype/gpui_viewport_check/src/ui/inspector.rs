@@ -301,7 +301,13 @@ fn tree_row_element(
                         .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
-                        .child("nren-12 角色 GLB"),
+                        .child(
+                            this.model_path
+                                .as_deref()
+                                .and_then(|path| path.file_name())
+                                .map(|name| name.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "GLB".to_owned()),
+                        ),
                 )
                 .child(
                     div()

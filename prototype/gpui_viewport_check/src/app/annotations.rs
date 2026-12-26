@@ -2,6 +2,13 @@
 //! dragging (body plane + wheel depth, face skin snapping), reset/discard and
 //! the save → full-chain regenerate job.
 
+mod face_preview;
+mod face_panel;
+mod control_editor;
+mod playback;
+pub(crate) use face_panel::{CtrlGroup, ExprCategory, FacePanelTab, preview_channel_names};
+pub(crate) use playback::FacePlayer;
+pub(crate) use control_editor::{ClipAction,DragKind,RigEdit};
 mod session;
 use session::Completion;
 use std::sync::mpsc;
@@ -16,7 +23,10 @@ use crate::render::{
     AnnotationOverlayState, FaceSnapMesh, compute_view_projection_aspect, project_to_screen_size,
 };
 
+pub(crate) use control_editor::TrackJob;
 pub(crate) enum AnnotationJobEvent {
+    TrackDone(String),
+    FacePreview(face_preview::PreviewResult),
     Progress(String),
     Done(Result<String, String>),
 }
@@ -128,6 +138,7 @@ impl StudioPrototype {
     }
 
     pub(crate) fn cancel_annotation_drag(&mut self) {
+        self.finish_control_drag(true);
         let Some(drag) = self.annotation_drag.take() else {
             return;
         };
@@ -225,13 +236,23 @@ impl StudioPrototype {
             if self.close_hand_editor() {
                 return true;
             }
+            if self
+                .annotation_overlay
+                .lock()
+                .is_ok_and(|state| state.control_drag.is_some())
+            {
+                self.finish_control_drag(true);
+                self.annotation_note = "已取消控制器拖动并恢复原控制组合".into();
+                return true;
+            }
             if self.annotation_drag.is_some() {
                 self.cancel_annotation_drag();
                 self.annotation_note = "已取消当前拖动".into();
                 return true;
             }
             if let Ok(mut state) = self.annotation_overlay.lock() {
-                if state.selected.take().is_some() | state.hover.take().is_some() {
+                let hover_changed = state.control_hover.take().is_some();
+                if state.selected.take().is_some() | state.hover.take().is_some() | hover_changed {
                     state.touch();
                 }
             }
@@ -318,7 +339,9 @@ impl StudioPrototype {
         if self.annotation_busy() || self.hand_editor_active() {
             return true;
         }
+        if self.control_pointer(position,true).is_some(){cx.notify();return true;}
         let state = self.annotation_state();
+        if state.preview_controls.is_some(){return false;}
         let Some(key) = self.annotation_pick(position, &state) else {
             if state.selected.is_some() {
                 if let Ok(mut guard) = self.annotation_overlay.lock() {
@@ -388,6 +411,7 @@ impl StudioPrototype {
         if self.annotation_busy() {
             return true;
         }
+        if self.control_pointer(position,false).is_some(){cx.notify();return true;}
         if self.annotation_drag.is_some() {
             let Some((px, py)) = self.image_pixel(position) else {
                 return true;
@@ -462,6 +486,7 @@ impl StudioPrototype {
     }
 
     pub(crate) fn annotation_pointer_up(&mut self) -> bool {
+        if self.finish_control_drag(false){return true;}
         let Some(drag) = self.annotation_drag.take() else {
             return false;
         };
@@ -604,6 +629,25 @@ impl StudioPrototype {
         let mut changed = false;
         loop {
             match rx.try_recv() {
+                Ok(AnnotationJobEvent::TrackDone(message)) => {
+                    self.track_job = None;
+                    self.annotation_note = message;
+                    return true;
+                }
+                Ok(AnnotationJobEvent::FacePreview(result)) => {
+                    self.annotation_note = result.publish(self);
+                    if self.preview_mesh_pending.take().is_some_and(|model| {
+                        self.preview_open && self.annotation_adjust_active
+                            && self.current_model().as_ref() == Some(&model)
+                    }) {
+                        let state = self.annotation_state();
+                        if state.face_preview.is_some() && state.preview_mesh.is_none() {
+                            self.frame_face_controls();
+                            self.request_face_preview(true, None);
+                        }
+                    }
+                    return true;
+                }
                 Ok(AnnotationJobEvent::Progress(message)) => {
                     self.annotation_note = message;
                     changed = true;
@@ -614,6 +658,10 @@ impl StudioPrototype {
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    if self.track_job.take().is_some() {
+                        self.annotation_note = "烘焙线程异常退出，请检查轨道文件".into();
+                        return true;
+                    }
                     done = Some(Err(
                         "重算线程异常终止，保存和回滚状态未确认，请核对文件".into()
                     ));

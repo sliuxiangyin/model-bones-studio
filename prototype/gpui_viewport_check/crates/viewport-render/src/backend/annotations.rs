@@ -68,6 +68,23 @@ pub struct AnnotationOverlayState {
     /// SHA bone, two hand landmark indices and reason, grouped by side.
     pub finger_issues: [Vec<(&'static str, usize, usize, &'static str)>; 2],
     pub show_face: bool,
+    /// Draw the preview face bones; the face landmarks stay controlled by `show_face`.
+    pub show_face_bones: bool,
+    pub face_preview: Option<std::sync::Arc<FacePreview>>,
+    pub preview_index: usize,
+    pub control_frame: u32,
+    pub custom_slider: Option<std::sync::Arc<model_core::face::control_rig::CustomSlider>>,
+    pub control_layout: Option<std::sync::Arc<model_core::face::control_rig::ControlLayout>>,
+    /// `None` restores the pre-drag state when the drag is cancelled.
+    pub gaze_grab: f32,
+    pub rig_config: model_core::face::control_rig::RigConfig,
+    pub control_drag: Option<(String, Option<model_core::face::control_rig::Controls>)>,
+    /// Controller driver selected for viewport editing (falls back to the pose label).
+    pub control_selected: Option<String>,
+    pub control_hover: Option<String>,
+    pub expression_set: model_core::face::expression_set::ExpressionSet,
+    pub preview_controls: Option<model_core::face::control_rig::Controls>,
+    pub preview_mesh: Option<face_preview::PreviewMesh>,
     /// Key (`body:<id>` / `face:<index>`) of the selected / hovered marker.
     pub selected: Option<String>,
     pub warnings: Vec<(String, model_core::annotation::DiagnosticLevel)>,
@@ -96,6 +113,20 @@ impl Default for AnnotationOverlayState {
             weighted_fingers: [0; 2],
             finger_issues: Default::default(),
             show_face: true,
+            show_face_bones: true,
+            face_preview: None,
+            preview_index: 0,
+            control_frame: 1,
+            custom_slider: None,
+            control_layout: None,
+            gaze_grab: 0.,
+            rig_config: Default::default(),
+            control_drag: None,
+            control_selected: None,
+            control_hover: None,
+            expression_set: Default::default(),
+            preview_controls: None,
+            preview_mesh: None,
             selected: None,
             warnings: Vec::new(),
             hover: None,
@@ -110,8 +141,23 @@ impl Default for AnnotationOverlayState {
     }
 }
 
+#[path = "face_preview.rs"]
+mod face_preview;
+pub use face_preview::FacePreview;
+
 impl AnnotationOverlayState {
     pub fn touch(&mut self) {
+        if self.face_preview.as_ref().is_some_and(|p| !p.matches(&self.points)) {
+            self.face_preview = None;
+            self.preview_mesh = None;
+            self.preview_controls = None;
+            self.control_layout = None;
+            self.control_drag = None;
+            self.control_selected = None;
+            self.control_hover = None;
+            self.preview_index = 0;
+        }
+        if self.preview_controls.is_none(){self.custom_slider=None;self.control_drag=None;}
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -404,6 +450,17 @@ pub(crate) fn build_annotation_instances(
         }
     }
     if state.show_face {
+        if state.show_face_bones
+            && let Some(preview) =
+                state.preview_pose().filter(|_| state.preview_controls.is_none())
+        {
+            for &[a, b] in &preview.lines {
+                if let (Some(start), Some(end)) = (project_point(a, view_projection), project_point(b, view_projection)) {
+                    push_line(&mut out, start, end, 1.8, rgba([44, 222, 190], 0.92));
+                    push_dot(&mut out, start, 2.2, rgba([255, 201, 88], 0.95));
+                }
+            }
+        }
         for (a, b) in lip_sides::connections(&face_index) {
             let (Some(ia), Some(ib)) = (
                 face_index.get(a as usize).copied().flatten(),
@@ -448,9 +505,63 @@ pub(crate) fn build_annotation_instances(
         }
         push_marker(&mut out, at, point, selected, hovered);
     }
+    push_control_widgets(&mut out, state, view_projection);
     out.truncate(ANNOTATION_INSTANCE_CAPACITY);
     out
 }
+
+fn push_control_widgets(out: &mut Vec<OverlayInstance>, state: &AnnotationOverlayState, view_projection: Mat4) {
+    let mut axes = state.control_axes();
+    if !axes.is_empty() && let Some(layout) = &state.control_layout && let Some(c) = state.effective_controls() {
+        if let Some(hover) = &state.control_hover {
+            axes.sort_by_key(|(name, _)| (state.control_selected.as_ref() == Some(name), name == hover));
+        }
+        layout.attach_widgets(&c, &mut axes);
+    }
+    for (name, handle) in axes {
+        let project = |p| project_point(p, view_projection);
+        let hovered = state.control_hover.as_deref() == Some(name.as_str());
+        let selected = state.control_selected.as_deref() == Some(name.as_str());
+        let owns_widget = !handle.lines.is_empty();
+        let (line, axis, knob, width, dot) = if selected {
+            (
+                rgba([255, 200, 73], 0.72),
+                rgba([255, 200, 73], 0.95),
+                rgba([255, 200, 73], 1.0),
+                2.5,
+                6.0,
+            )
+        } else if hovered {
+            (
+                rgba([79, 143, 247], 0.9),
+                rgba([79, 143, 247], 0.95),
+                rgba([79, 143, 247], 1.0),
+                2.0,
+                5.0,
+            )
+        } else {
+            (
+                rgba([74, 222, 128], 0.72),
+                rgba([74, 222, 128], 0.92),
+                rgba([74, 222, 128], 1.0),
+                1.6,
+                4.5,
+            )
+        };
+        for [a, b] in handle.lines {
+            if let (Some(from), Some(to)) = (project(a), project(b)) {
+                push_line(out, from, to, width, line);
+            }
+        }
+        if let (Some(a), Some(b)) = (project(handle.start), project(handle.end)) {
+            push_line(out, a, b, width + 0.4, axis);
+        }
+        if owns_widget && let Some(p) = project(handle.center) {
+            push_dot(out, p, dot, knob);
+        }
+    }
+}
+
 
 impl GpuRenderer {
     /// Rebuild the body skeleton + skin weights in place after a saved marker
@@ -561,7 +672,7 @@ mod tests {
     use super::*;
     use model_core::annotation::{AnnotationSide, body_key};
 
-    fn sample_point(
+    pub(super) fn sample_point(
         set: AnnotationSet,
         index: usize,
         name: &str,

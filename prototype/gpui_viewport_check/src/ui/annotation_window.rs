@@ -1,5 +1,7 @@
 //! In-viewport annotation drawer. Layout and native clipping share one rectangle.
 mod correction;
+mod face_panel;
+mod face_preview;
 
 use super::annotation_groups;
 use crate::{
@@ -21,10 +23,19 @@ use gpui_kit::{
 /// with the pose drawer so both panels sit in the same in-viewport slot.
 pub(super) const PANEL_WIDTH: f32 = 300.0;
 pub(super) const COLLAPSED_WIDTH: f32 = 26.0;
+/// Pose and weight drawers keep two icon rows; shared `rail_top` stays on it.
 pub(super) const RAIL_HEIGHT: f32 = 2.0 * 28.0;
+const RAIL_ROW_HEIGHT: f32 = 28.0;
+/// Annotation rail: 标注 / 面部预览 / 校正, three rows (84 px).
+const FACE_RAIL_HEIGHT: f32 = 3.0 * RAIL_ROW_HEIGHT;
 
 pub(super) fn rail_top(height: f32) -> f32 {
     152.0_f32.min((height - RAIL_HEIGHT).max(0.0))
+}
+
+/// Rail top for the three-icon annotation bar, never clipped by short viewports.
+fn face_rail_top(height: f32) -> f32 {
+    152.0_f32.min((height - FACE_RAIL_HEIGHT).max(0.0))
 }
 
 impl StudioPrototype {
@@ -33,8 +44,14 @@ impl StudioPrototype {
         if self.app_mode == AppMode::Annotate {
             self.annotation_expanded = true;
             self.correction.open = false;
+            self.preview_open = false;
         }
         cx.notify();
+    }
+
+    pub(crate) fn face_view_width(&self) -> Option<f32> {
+        let (_, _, width, _) = self.image_rect?;
+        Some(drawer_rect(self).map_or(width, |rect| rect.x))
     }
 
     fn detection_blocked(&self) -> bool {
@@ -60,8 +77,8 @@ pub(super) fn drawer_rect(
         // all the way down to the status bar.
         (0.0, PANEL_WIDTH, h)
     } else {
-        let y = rail_top(h);
-        (y, COLLAPSED_WIDTH, RAIL_HEIGHT)
+        let y = face_rail_top(h);
+        (y, COLLAPSED_WIDTH, FACE_RAIL_HEIGHT)
     };
     Some(crate::app::native_viewport::OverlayCutout {
         x: (w - width).max(0.0),
@@ -98,8 +115,7 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
                 .rounded_lg()
                 .bg(palette::topbar())
                 .items_center()
-                .child(rail_button(false, rect.height, cx))
-                .child(rail_button(true, rect.height, cx))
+                .child(rail_bar(cx))
                 .into_any_element(),
         );
     }
@@ -114,6 +130,9 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
                 .into_any_element(),
         );
     }
+    if app.preview_open {
+        return Some(panel.child(face_panel::panel(app, cx)).into_any_element());
+    }
     let header = drawer_header(app.correction.open, cx);
     Some(
         panel
@@ -124,26 +143,58 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
     )
 }
 
-fn rail_button(correction: bool, height: f32, cx: &Context<StudioPrototype>) -> Button {
-    let (id, icon, label) = if correction {
-        ("expand-correction", IconName::SlidersHorizontal, "校正")
-    } else {
-        ("expand-annotations", IconName::Crosshair, "标注")
+#[derive(Clone, Copy)]
+enum RailKind {
+    Annotation,
+    Preview,
+    Correction,
+}
+
+fn rail_bar(cx: &Context<StudioPrototype>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .w_full()
+        .child(rail_button(RailKind::Annotation, cx))
+        .child(rail_button(RailKind::Preview, cx))
+        .child(div().w(px(18.)).h(px(1.)).bg(palette::border()))
+        .child(rail_button(RailKind::Correction, cx))
+        .into_any_element()
+}
+
+fn rail_button(kind: RailKind, cx: &Context<StudioPrototype>) -> Button {
+    let (id, icon, label) = match kind {
+        RailKind::Annotation => ("expand-annotations", IconName::Crosshair, "标注"),
+        RailKind::Preview => ("expand-face-panel", IconName::Eye, "面部预览"),
+        RailKind::Correction => ("expand-correction", IconName::SlidersHorizontal, "校正"),
     };
-    let row = (height * 0.5 - 1.).max(0.);
     Button::new(id)
         .ghost()
-        .size(px(22.))
-        .h(px(row))
+        .w(px(COLLAPSED_WIDTH))
+        .h(px(RAIL_ROW_HEIGHT))
         .p_0()
         .rounded_md()
         .text_color(palette::muted())
-        .icon(Icon::new(icon).with_size(px(row.min(13.))))
+        .icon(Icon::new(icon).with_size(px(13.)))
         .accessibility_label(label)
         .tooltip(label)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.annotation_expanded = true;
-            this.correction.open = correction;
+            match kind {
+                RailKind::Annotation => {
+                    this.correction.open = false;
+                    this.preview_open = false;
+                }
+                RailKind::Preview => {
+                    this.correction.open = false;
+                    this.preview_open = true;
+                }
+                RailKind::Correction => {
+                    this.correction.open = true;
+                    this.preview_open = false;
+                }
+            }
             cx.notify();
         }))
 }
@@ -173,6 +224,7 @@ fn drawer_header(correction: bool, cx: &Context<StudioPrototype>) -> AnyElement 
                 .label("返回标注")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.correction.open = false;
+                    this.preview_open = false;
                     cx.notify();
                 }))
         }))
@@ -190,6 +242,7 @@ fn drawer_header(correction: bool, cx: &Context<StudioPrototype>) -> AnyElement 
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.annotation_expanded = false;
                     this.correction.open = false;
+                    this.preview_open = false;
                     cx.notify();
                 })),
         )
@@ -400,7 +453,11 @@ impl RenderOnce for FingerDetails {
     }
 }
 
-fn section(title: &'static str, hint: Option<&'static str>, _cx: &Context<StudioPrototype>) -> Div {
+pub(super) fn section(
+    title: &'static str,
+    hint: Option<&'static str>,
+    _cx: &Context<StudioPrototype>,
+) -> Div {
     div().flex().flex_col().flex_shrink_0().gap(px(6.)).child(
         div()
             .flex()
@@ -580,5 +637,13 @@ mod tests {
         assert_eq!(super::rail_top(720.), 152.);
         assert_eq!(super::rail_top(160.), 104.);
         assert_eq!(super::rail_top(20.), 0.);
+    }
+
+    #[test]
+    fn face_rail_with_three_icons_stays_on_screen() {
+        assert_eq!(super::FACE_RAIL_HEIGHT, 84.);
+        assert_eq!(super::face_rail_top(720.), 152.);
+        assert_eq!(super::face_rail_top(200.), 116.);
+        assert_eq!(super::face_rail_top(60.), 0.);
     }
 }

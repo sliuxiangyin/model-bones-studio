@@ -222,14 +222,19 @@ pub(crate) fn save_and_rebuild(
     }));
     let mut snapshot = rollback::Snapshot::default();
     let mut reload_attempted = false;
+    let started = std::time::Instant::now();
+    let rebuild_jaw = face_dirty || sides_dirty;
+    if rebuild_jaw {
+        eprintln!("[Rust 八点嘴型] 开始保存并重算 {}", model.display());
+    }
     let outcome = (|| -> Result<String> {
+        use crate::cli::generate::jaw_update;
+        if face_dirty || sides_dirty {
+            snapshot.track_atomic(&lip_sides::path(model)?)?;
+            snapshot.track_atomic(&face_artifact(model, "morphs")?.with_file_name(jaw_update::FILE))?;
+        }
         if sides_dirty {
-            let file = lip_sides::path(model)?;
-            snapshot.track_atomic(&file)?;
-            lip_sides::write(&file, points).context("保存下唇侧点")?;
-            if !face_dirty && !body_dirty && draft.parts.is_none() && !draft.notes.dirty {
-                return Ok("已保存下唇侧点，保留原绑定和形态键".into());
-            }
+            lip_sides::write(&lip_sides::path(model)?, points).context("保存下唇侧点")?;
         }
         let next = if let Some(plan) = &draft.parts {
             status("写回部件绑定".into());
@@ -249,7 +254,7 @@ pub(crate) fn save_and_rebuild(
                 .notes
                 .save(model, &next)
                 .with_context(|| format!("保存手部草稿 {}", path.display()))?;
-            if !body_dirty && !face_dirty && draft.parts.is_none() {
+            if !body_dirty && !face_dirty && !sides_dirty && draft.parts.is_none() {
                 return Ok("已保存待补草稿，未生成不完整指链".into());
             }
         }
@@ -273,20 +278,35 @@ pub(crate) fn save_and_rebuild(
             }
             return Ok(format!("已保存并重算：{}", done.join(" · ")));
         }
+        if sides_dirty {
+            if body_dirty || draft.parts.is_some() {
+                reload_attempted = true;
+                request_body_reload(command_tx).context("重载身体绑定失败")?;
+            }
+            jaw_update::refresh(model, live.as_ref(), &mut status)?;
+            return Ok("已保存下唇侧点，Rust 八点嘴型已更新，保留原形态键".into());
+        }
         status("重算身体骨架与蒙皮权重".into());
         reload_attempted = true;
         request_body_reload(command_tx).context("保存后重载渲染器失败")?;
         Ok("已保存并重算：模型绑定与蒙皮权重".into())
     })();
 
-    outcome.map_err(|error| {
+    let result = outcome.map_err(|error| {
         snapshot.rollback(
             error,
             model,
             reload_attempted.then_some(command_tx),
             live.as_ref().filter(|_| face_dirty && reload_attempted),
         )
-    })
+    });
+    if rebuild_jaw {
+        match &result {
+            Ok(_) => eprintln!("[Rust 八点嘴型] 工程保存成功，总耗时 {:?}", started.elapsed()),
+            Err(error) => eprintln!("[Rust 八点嘴型] 保存流程失败 {} {error:#}", model.display()),
+        }
+    }
+    result
 }
 
 /// 面部链路重建：按 72 地标重摆 FaceIt 骨网 → 权重 → 姿态表 → 烘焙 52 形键。

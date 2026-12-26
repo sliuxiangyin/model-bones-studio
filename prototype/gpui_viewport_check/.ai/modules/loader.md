@@ -1,5 +1,9 @@
 # 资源与模型
 
+`weights.rs` 和 `jaw_tests.rs` 归 [蒙皮](skinning.md)。`apply_jaw_region_gate` 两次范围限制可在测试构建用 MODEL_BONES_JAW_TRACE 采样。`jaw_asset_baseline` 双模型口裂、下颌权重和归一化诊断的隔离方式见根实施计划。
+
+经典主网格绑定在 `crates/model-core/src/loader/classic_bind.rs` 的 `bind_classic_head`。复用 `selection_heat.rs` 带符号热扩散、`jaw_hull.rs` 凸包和 `selection_transfer.rs` 求值后转移。`prepare_head` 同时保留全局平滑前的权重供 `bind_lashes` 转移，睫毛和舌头复用 `selection_smooth.rs` 的 `expand_groups`。经典选区见 `jaw_hull.rs` 的 `classic_inside`，建边顺序与根骨平滑见 `classic_heat_samples.rs` 的 `classic_raw_heat` 在根骨处理前分别以参考骨段、自主骨段对照原始 ARMATURE_AUTO 权重。`classic_bind.rs` 的 `smoothing_order`、`smooth_root`。`tools/faceit_root_probe.py` 仅供 `classic_root_stages` 开发对照。旧八点 `jaw_heat::bind` 保持原入口。
+
 正常导入看 `read_character` 与 `read_with_partition`，先读 `partition::confirmed`，缺失时才用初步骨架检测并由 `partition::initialize` 保存。正式标签驱动手部提示、最终骨架和权重。草稿预计算看 `load_partition_candidate`，`Record::publish` 在资源准备完成后检查修订并备份分区与权重。
 
 `crates/model-core/src/project.rs` 管理工作目录、路径索引、系统锁和分组文件。`crates/model-core/src/project/content.rs` 的 `check_model` 在 `read_character` 加载标注前校验内容。形态键读取见 `crates/viewport-render/src/backend/progressive.rs`，重建和回滚共用 `src/regen.rs` 的 `face_artifact`。
@@ -25,9 +29,15 @@
 | `src/glb_info.rs` | GLB 容器与结构摘要（不加载模型即可诊断导出） |
 | `crates/model-core/src/export.rs` | 导出静止网格与 SHA 蒙皮 GLB |
 | `crates/model-core/src/loader/painted.rs` | 手绘权重文件校验、保存、重载和 GLB 副本导出 |
-| `crates/model-core/src/loader/jaw_heat.rs` | `heat_assets` 使用拟合骨架和焊接网格生成测试权重，`diffuse` 迭代求解 |
+| `crates/model-core/src/loader/jaw_heat.rs` | `face::jaw_heat::bind` 独立候选，`diffuse` 迭代求解，`smooth_skin` 邻接平滑，`heat_assets` 保留早期对照 |
 | `crates/model-core/src/loader/jaw_hull.rs` | `gate` 用 72 点凸包限制面部作用域，`align_eyes` 仅对拟合拒绝且未经人工编辑或确认的眼睑、眼角点使用拟合骨端，仅测试 |
 | `crates/model-core/src/loader/jaw_frames.rs` | 五档控制器网格、原始顶点映射与 `replay_faceit_jaw` 原版矩阵回放 |
-| `crates/model-core/src/loader/jaw_tests.rs` | `jaw_asset_baseline` 双模型口裂、下颌权重和归一化诊断，隔离方式见根实施计划 |
-| `crates/model-core/src/loader/weights.rs` | `apply_jaw_region_gate` 两次范围限制，测试构建可用 MODEL_BONES_JAW_TRACE 采样 |
+| `crates/model-core/src/loader/classic_bind.rs` | 头壳和睫毛绑定 |
+| `crates/model-core/src/loader/mouth.rs` | 口腔部件读取，复用 SHA 坐标和局部三角形提取 |
+| `crates/model-core/src/loader/expression_asset.rs` | `encode_shapes` / `decode_shapes` 保存 CSR 位移，校验标注、几何、定位和通道 |
+| `crates/model-core/src/loader/expression_preview.rs` | `PreviewGeometry` 从已加载模型采集几何，`bake_set` 为四套预设调用经典批量绑定，`bake` 默认 ARKit，`merge` 按 GPU 顶点区间合并 CSR |
+| `crates/model-core/src/loader/selection_heat.rs` | 头壳与舌头共用 `auto_weights` 进行百倍缩放、骨段检查和带符号求解。复用 `jaw_heat.rs` 的 `heat_rows`、`source`。八点嘴型保留 `solve` 的扩散与归一化 |
+| `crates/model-core/src/loader/selection_smooth.rs` | 权重扩张与平滑 |
+| `crates/model-core/src/loader/classic_heat_samples.rs` | `classic_raw_heat` 对照原始自动权重 |
+| `crates/model-core/src/loader/selection_transfer.rs` | `evaluate_source` 求值源点，`tongue_source_hits` 对照最近邻，`evaluated_transfer` 单验参考几何转移 |
 | `crates/model-core/tests/painted_weights.rs` | 双模型副本权重读写、原件保护和导出访问器回归 |

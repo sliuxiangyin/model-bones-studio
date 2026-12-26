@@ -1,6 +1,6 @@
 //! Cached, read-only correction queries in SHA metres (+Z up, -Y front).
 mod body;
-mod mesh;
+pub(crate) mod mesh;
 mod quality;
 #[cfg(test)]
 mod tests;

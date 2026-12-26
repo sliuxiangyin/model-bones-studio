@@ -1,6 +1,32 @@
 # 按问题选入口
 
-标注状态、分组待保存、主动重算和下唇侧点编辑见[标注与重算](modules/annotation.md) 的 `annotation_state`、`changed_groups`、`rebuild_binding`。下唇侧点试验 `lip_guides.py` 与下唇等开口实验见[形态键与修形](modules/morph.md) 的 `match_opening`、`five_review`（五点外缘）、`lip_eight.py`（八点动态约束）与 `matched_gpu`。
+控制器页准备预览和实窗 `face-preview-ctrl-live` 共用 `prepare_face_controls` → `poll_auto_detect`（无有效面部点时）→ `request_face_preview` → `poll_annotation_job`。聚焦与抽屉避让查 `frame_face_controls` 和 `face_view_width`。
+
+模板互操作查 `RigConfig::import_template` 和 `export_template`。整段转换查 `start_track` → `convert_with` → `ControlClip::bake_targets` / `inverse_targets`，`TrackJob` 处理取消与提交互斥，开发期权重轨道只读写当前 v3，旧版提示从已保存关键帧重新烘焙。逐帧目标开关查 `Controls::target_mask`、`ControlClip::insert` 和 `expression_gpu_restore`。部件覆盖曲线查 `bake_object_curves`，共享控制器冲突查 `validate_objects`。
+
+控制器配置由 `edit_rig` → `apply_rig` → `RigConfig::validate` → `store::replace` 保存，预览重建时 `load_config`。滑块骨见 `slider_bones`，目标屏蔽见 `mask_controls`，主从眼神位移见 `bind_gaze` → `eye_direction`，视口拖动见 `gaze_step`。
+
+表情时间轴由 `timeline` → `toggle_face_clip` → `tick_face_clip` / `seek_face_clip` → `ControlClip::sample`，移帧和复制见 `relocate`。双眼主控见 `set_gaze_pad`，三维目标见 `set_look_at` → `ControlRig::eye_rotation` → `track_y`。`ClipAction::Mirror` 调用 `Controls::mirrored`，整段镜像见 `edit_saved_clip` → `ControlClip::mirrored`。
+
+形态键网格读写由 `shape_asset` → `transfer_shapes` → `encode_shapes` / `decode_shapes` → `publish_preview_mesh`。
+
+四套预设由 `ExpressionSet` → `preview_set` / `bake_set`。动态滑块由 `generate_sliders` 创建，`ControlRig::set_fraction` 将拖动位置映射到控制量。控制器由 `ControlLayout::fit` → `active_handle` → `control_pointer`（组合轴枚举见 `control_axes`，按骨合并线框见 `attach_widgets`，最近轴拾取见 `nearest_axis`，跨中点换向见 `opposite_axis` → `captured_axis`），无组合时 `effective_controls` 兜底，选中/悬停通道为 `control_selected` / `control_hover`，面板拖动见 `drag_face_axis`。轨道由 `edit_control_key` → `ControlClip::sample` / `read`，批量转换见 `control_store.rs` → `bake_track` / `inverse_track`。
+
+组合表情从 `mixer` → `adjust_face_control` → `ControlRig::weight` → `sync_expression_mesh`，见 face、annotation、viewport 地图。
+
+面部骨架只读预览从 `annotation_content` → `toggle_face_preview` → `preview_deform_bones` → `publish_face_preview`，表情切换见 `step_preview`。入口文件见下方标注与重算地图。网格预览由 `PreviewGeometry::bake` → `publish_preview_mesh` → `sync_expression_mesh` → `interactive_morph_group`，参见 loader 与 viewport 地图。
+
+面部预览独立抽屉（UI-01/02）从 `open_annotations` / `open_face_panel` → `face_panel::panel` 按 `FacePanelTab` 分派 `rig` / `expr` / `ctrl` / `shape`；选择表情见 `select_face_expression`，恢复中性 / 控制器归零见 `reset_face_controls`，骨架线框显隐见 `toggle_face_bones`（`show_face_bones`），组合行选中通道见 `select_face_channel`，形态键权重轴与 ± 按钮见 `set_face_shape_weight` / `DragKind::Shape`，控制器滑块与眼神轴见 `DragKind::{Slider, Gaze, Tracking, Target, Depth, AutoClose}` / `drag_face_axis`。标注抽屉只剩自动识别、`correction::finger_binding` 与 `annotation_groups::part_groups`。开发预览：`STUDIO_UI_PREVIEW=annotation|annotation-rail|face-preview-{rig,expr,ctrl,shape}[-live]`，统一在 `maybe_start_auto_detect` 等模型与标注状态就绪后展开（`-live` 先出骨架预览，落地后由 `preview_mesh_pending` 续烘网格；`tools/capture-face-check.ps1` 截图）。
+
+标注保存后的嘴型刷新见 `regen::save_and_rebuild` → `generate::jaw_update` → `jaw_package::Source::generate` → `StudioSculpt::install_jaw` → `sync_sculpt`。
+
+闭眼接触查 `contact_guard`，独立导出查 `export_glb`。经典 FaceIt 编辑态摆骨与应用中性姿态见 [face](modules/face.md) 的 `place_classic_edit`、`place_classic_rest`、`ClassicConstraints::fit`、`classic_bind_segments`、`ClassicConstraints::fit_applied`。头壳与独立部件共用 `ClassicBinding::fit`，多图元共用表情表见 `ClassicBinding::bake_parts`，主网格热扩散与睫毛转移见 [loader](modules/loader.md) 的 `prepare_head`、`bind_lashes`。根骨选区与平滑对照见 `classic_root_stages`，父空间端点见 `parent_segment`，姿态位置与方向见 `apply_parent`、`track_y` 和 `stretch`，头壳与舌头自动权重见 `auto_weights`，原始热扩散对照见 `classic_raw_heat`，静止修改器见 `reference_rest_channels`，连续动作见 `classic_local_frames` 和 `classic_timeline_tracks`。
+
+经典 FaceIt 牙舌绑定（`bind_oral`、`BindModifier`）、动作文件、眨眼、骨架求值与全调色板烘焙见 [face](modules/face.md) 的 `classic_local_peaks`、`PoseGraph` 和 `pose_table`。
+
+Rust 张嘴移植见 [face](modules/face.md) 的 `jaw_bind --native`、`jaw_range::independent`、`Pivot::set_native`、`jaw_native::Inputs::generate`、`place_reference_points`、`jaw_calibration`、`jaw_geometry`、`jaw_calibrate`、`lip_eight` 与 [loader](modules/loader.md) 的 `jaw_heat::bind`。原版矩阵下的权重比较与独立运动求解分开验收。
+
+标注状态、分组待保存、主动重算和下唇侧点编辑见[标注与重算](modules/annotation.md) 的 `annotation_state`、`changed_groups`、`rebuild_binding`。下唇侧点试验 `lip_guides.py` 与下唇等开口实验见[形态键与修形](modules/morph.md) 的 `sculpt_pointer`、`match_opening`、`five_review`（五点外缘）、`lip_eight.py`（八点动态约束）与 `matched_gpu`。
 
 耳前支点选择见 `src/ui/panels.rs` 的 `pivot_picker`、`Preview::pivot_for`、`Pivot::set_range`（最大张口四档，`tools/jaw_range.py --pack-only`）、`Amplitude::load`、`Pivot::apply`、`pose_weights`、`set_auto_jaw_snapshot`（jawOpen 滑块与下颌控制器对照，离线 `tools/jaw_amplitude.py`）。FaceIt 张口皮肤预览见 [morph](modules/morph.md) 的 `Preview::load`、`Preview::append`、`jaw_preview::route` 和 `src/face/shot.rs` 的 `jaw_series`。下颌权重与嘴角口裂诊断见 [loader](modules/loader.md) 的 `jaw_asset_baseline`、`replay_faceit_jaw`、`heat_assets`（Bone Heat 与标注凸包，眼周对照见 `tools/jaw_rig_trial.py`）和 [face](modules/face.md) 的 `MouthSheet::build_guided`、`lip_guide::constrain`。
 

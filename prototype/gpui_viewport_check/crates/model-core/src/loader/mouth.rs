@@ -87,23 +87,52 @@ impl MouthPart {
     }
 }
 
+/// Use the resolved Studio part assignments for both rig fitting and reference capture.
+pub fn build_faceit_locators(loaded: &LoadedCharacter) -> crate::face::rig_fit::LocatorInputs {
+    use crate::config::BoneName;
+    let mut locators = crate::face::rig_fit::LocatorInputs::default();
+    for pivot in &loaded.eye_pivots {
+        match pivot.bone {
+            BoneName::EyeL => locators.eye_pivot_l = Some(pivot.center),
+            BoneName::EyeR => locators.eye_pivot_r = Some(pivot.center),
+            _ => {}
+        }
+    }
+    for (kind, part) in assigned_parts(loaded) {
+        let target = match kind {
+            MouthKind::TeethUpper => &mut locators.upper_teeth,
+            MouthKind::TeethLower => &mut locators.lower_teeth,
+            MouthKind::Tongue => &mut locators.tongue,
+        };
+        if part.vertex_count > 0 {
+            target.get_or_insert_with(Vec::new).extend(positions(part, loaded));
+        }
+    }
+    locators
+}
+
+fn assigned_parts(loaded: &LoadedCharacter) -> impl Iterator<Item = (MouthKind, &MeshPart)> {
+    loaded.classifications.iter().filter_map(|entry| {
+        let kind = MouthKind::of(entry.kind)?;
+        let part = loaded.parts.iter().find(|p| p.node == entry.node && p.primitive == entry.primitive)?;
+        let end = part.vertex_start.checked_add(part.vertex_count)?;
+        (end <= loaded.vertices.len()).then_some((kind, part))
+    })
+}
+
+pub(super) fn positions<'a>(part: &MeshPart, loaded: &'a LoadedCharacter) -> impl Iterator<Item = Vec3> + 'a {
+    loaded.vertices[part.vertex_start..part.vertex_start + part.vertex_count]
+        .iter()
+        .map(|vertex| glb_point_to_sha(Vec3::from_array(vertex.position)))
+}
+
 /// 按部件分类取出牙与舌头。
 ///
 /// 只认已经分出上下牙的分类：`PartKind::Teeth`（分不出高低）不猜——FaceIt 那边
 /// 也是按上/下两张嘴分别绑定的，混成一块就没法复刻它的联动语义。
 pub fn mouth_parts(loaded: &LoadedCharacter) -> Vec<MouthPart> {
     let mut out = Vec::new();
-    for entry in &loaded.classifications {
-        let Some(kind) = MouthKind::of(entry.kind) else {
-            continue;
-        };
-        let Some(part) = loaded
-            .parts
-            .iter()
-            .find(|part| part.node == entry.node && part.primitive == entry.primitive)
-        else {
-            continue;
-        };
+    for (kind, part) in assigned_parts(loaded) {
         if let Some(found) = build(kind, part, loaded) {
             out.push(found);
         }
@@ -113,16 +142,23 @@ pub fn mouth_parts(loaded: &LoadedCharacter) -> Vec<MouthPart> {
 }
 
 fn build(kind: MouthKind, part: &MeshPart, loaded: &LoadedCharacter) -> Option<MouthPart> {
+    let positions = positions(part, loaded).collect();
+    let triangles = local_triangles(part, loaded)?; // Primitive-local indices, never GPU offsets.
+    Some(MouthPart {
+        kind,
+        node: part.node.clone(),
+        primitive: part.primitive,
+        gpu_base: part.vertex_start,
+        vertex_count: part.vertex_count,
+        positions,
+        triangles,
+    })
+}
+
+fn local_triangles(part: &MeshPart, loaded: &LoadedCharacter) -> Option<Vec<[u32; 3]>> {
     let end = part.vertex_start + part.vertex_count;
-    if end > loaded.vertices.len() {
-        return None;
-    }
-    let positions: Vec<Vec3> = loaded.vertices[part.vertex_start..end]
-        .iter()
-        .map(|vertex| glb_point_to_sha(Vec3::from_array(vertex.position)))
-        .collect();
     let triangles: Vec<[u32; 3]> = loaded.indices
-        [part.index_start..part.index_start + part.index_count]
+        .get(part.index_start..part.index_start.checked_add(part.index_count)?)?
         .chunks_exact(3)
         .filter_map(|tri| {
             let mut local = [0u32; 3];
@@ -136,15 +172,7 @@ fn build(kind: MouthKind, part: &MeshPart, loaded: &LoadedCharacter) -> Option<M
             Some(local)
         })
         .collect();
-    Some(MouthPart {
-        kind,
-        node: part.node.clone(),
-        primitive: part.primitive,
-        gpu_base: part.vertex_start,
-        vertex_count: part.vertex_count,
-        positions,
-        triangles,
-    })
+    Some(triangles)
 }
 
 #[cfg(test)]

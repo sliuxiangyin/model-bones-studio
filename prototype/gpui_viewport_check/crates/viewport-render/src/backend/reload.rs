@@ -76,17 +76,8 @@ impl GpuRenderer {
         // Morph sidecar next to the GLB, same naming rule as the first load.
         let snapshot = defer.then(|| loaded.clone());
         let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
-        let face_snap = crate::loader::welded_head_shell(&loaded).map(|shell| {
-            Arc::new(crate::service::FaceSnapMesh {
-                positions: shell
-                    .mesh
-                    .positions
-                    .iter()
-                    .map(|p| Vec3::new(p.x, p.z, -p.y))
-                    .collect(),
-                triangles: shell.mesh.triangles.clone(),
-            })
-        });
+        let (face_snap, preview_geometry) = expression_mesh::capture(&loaded);
+        let face_locators = Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         let region_bits = skin_view::region_bits(&loaded.display_regions);
         let LoadedCharacter {
             vertices,
@@ -196,6 +187,10 @@ impl GpuRenderer {
         self.center = center;
         self.radius = radius;
         self.face_snap = face_snap;
+        self.face_locators = face_locators;
+        self.preview_geometry = preview_geometry;
+        self.expression_gpu = None;
+        self.annotation_overlay.clear_face_preview();
         self.landmarks = landmarks;
         self.skeleton = skeleton;
         self.body_mesh = body_mesh;

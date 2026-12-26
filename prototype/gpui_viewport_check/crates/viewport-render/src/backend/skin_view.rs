@@ -216,7 +216,7 @@ impl GpuRenderer {
         pass.set_bind_group(0, &self.camera_group, &[]);
         pass.set_bind_group(1, joints, &[]);
         pass.set_bind_group(2, &self.texture_group, &[]);
-        pass.set_bind_group(3, &self.morph_group, &[]);
+        pass.set_bind_group(3, self.interactive_morph_group(), &[]);
         if triangles {
             pass.set_vertex_buffer(0, self.index_buffer.slice(..));
             pass.draw(0..3, 0..self.index_count / 3);

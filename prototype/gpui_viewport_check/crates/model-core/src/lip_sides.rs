@@ -82,6 +82,11 @@ fn decode(mut entries: [Entry; 2]) -> Result<[AnnotationPoint; 2]> {
         ..point(e.index, e.position.into())
     }))
 }
+#[cfg(test)]
+pub(crate) fn snapshot_pair(path: &Path) -> Result<[AnnotationPoint; 2]> {
+    saved(path)?.ok_or_else(|| anyhow::anyhow!("缺少下唇侧点快照"))
+}
+
 fn saved(path: &Path) -> Result<Option<[AnnotationPoint; 2]>> {
     if !path.try_exists()? {
         return Ok(None);
@@ -147,6 +152,54 @@ pub fn append(model: &Path, points: &mut Vec<AnnotationPoint>) -> Result<()> {
         points.extend(pair)
     } else {
         estimate(points)
+    }
+    Ok(())
+}
+
+/// Preserve user anchors. Unedited estimates follow the current lip on the welded shell.
+pub fn project_automatic(
+    file: &Path,
+    marks: &[Vec3],
+    shell: &crate::face::shell::WeldedShell,
+) -> Result<()> {
+    let width = marks[7].distance(marks[8]);
+    ensure!(width > 1e-6, "嘴角标注重合");
+    let mut pair =
+        saved(file)?.unwrap_or_else(|| [point(LEFT, Vec3::ZERO), point(RIGHT, Vec3::ZERO)]);
+    let mut changed = !file.is_file();
+    for (entry, corner) in pair.iter_mut().zip([8, 7]) {
+        if entry.edited || entry.confirmed {
+            continue;
+        }
+        let x = marks[6].lerp(marks[corner], 0.66);
+        let mut best = None;
+        let mut distance = (width * 0.14).powi(2);
+        for face in &shell.mesh.triangles {
+            let [a, b, c] = face.map(|i| shell.mesh.positions[i as usize]);
+            let normal = (b - a).cross(c - a);
+            let area = normal.length_squared();
+            if area <= 1e-22 {
+                continue;
+            }
+            let w = Vec3::new(
+                (b - x).cross(c - x).dot(normal),
+                (c - x).cross(a - x).dot(normal),
+                (a - x).cross(b - x).dot(normal),
+            )
+            .max(Vec3::ZERO);
+            let q = (a * w.x + b * w.y + c * w.z) / (w.x + w.y + w.z);
+            let d = q.distance_squared(x);
+            if d <= distance {
+                distance = d;
+                best = Some(q);
+            }
+        }
+        let q = best.context("下唇侧点离网格过远，请校正标注")?;
+        changed |= entry.position.distance(q) > width * 1e-5;
+        *entry = point(entry.index, q);
+    }
+    if changed {
+        write(file, &pair)?;
     }
     Ok(())
 }

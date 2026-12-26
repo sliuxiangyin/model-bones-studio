@@ -94,6 +94,7 @@ mod smplx;
 mod weights;
 /// 口腔部件（上下牙、舌头）的几何提取。
 pub mod mouth;
+pub mod expression_preview;
 pub use binding::{BindingMode, configure_binding, load_glb_with_binding};
 pub use mouth::{mouth_parts, MouthKind, MouthPart};
 use binding_cache::{BindingInputs, Strategy};

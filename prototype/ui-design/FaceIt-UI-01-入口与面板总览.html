@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FaceIt UI 原型 · UI-01～05 入口与面部预览面板</title>
+<link rel="stylesheet" href="faceit-ui.css">
+</head>
+<body>
+<div class="proto-head">
+  <h1>FaceIt 面部制作 UI 原型 · UI-01～05 入口与面板</h1>
+  <div class="sub">基于当前 Studio 标注模式界面（菜单栏 / 工具栏 / 视口 / 标注抽屉 / 检查器 / 状态栏）· 规范 V1.4 · 仅原型，不改动 GPUI 源码</div>
+</div>
+<nav class="proto-nav">
+  <span class="tag">原型页面</span>
+  <a class="on" href="FaceIt-UI-01-入口与面板总览.html">UI-01～05 入口与面板</a>
+  <a href="FaceIt-UI-06-三维面部控制器交互.html">UI-06 三维控制器</a>
+  <a href="FaceIt-UI-07-10-形态键时间轴曲线修形.html">UI-07～10 形态键/时间轴/曲线/修形</a>
+  <a href="FaceIt-UI-11-12-弹窗与后台任务.html">UI-11～12 弹窗与任务</a>
+  <a href="FaceIt-UI-原型总览.html">总览与确认清单</a>
+</nav>
+
+<div class="proto-tips">
+  <b>操作：</b>点击视口右缘图标条（罗盘下方 152px）切换面板：<b>标注</b> / <b>面部预览（新增）</b> / <b>校正</b>；面板展开后点标题栏 × 收起。
+  &nbsp;快捷状态：
+  <button class="btn xs" data-proto="drawer:annotation">标注面板</button>
+  <button class="btn xs" data-proto="drawer:preview">预览 · 骨架</button>
+  <button class="btn xs" onclick="FaceItUI.open('preview','rig')">骨架 Tab</button>
+  <button class="btn xs" onclick="FaceItUI.open('preview','expr')">表情 Tab</button>
+  <button class="btn xs" onclick="FaceItUI.open('preview','ctrl')">控制器 Tab</button>
+  <button class="btn xs" onclick="FaceItUI.open('preview','shape')">形态键 Tab</button>
+  <button class="btn xs" onclick="FaceItUI.open(null)">收起面板</button>
+</div>
+
+<div id="app-root"></div>
+
+<div class="proto-tips">
+  <b>本页覆盖：</b>UI-01 标注/预览双图标入口 · UI-02 面部预览面板（300px，与标注共用视口右侧位置）· UI-03 骨架 Tab · UI-04 表情 Tab（真实 52/46/21/11 预设名，可搜索、分类、单选、叠加、镜像）· UI-05 控制器 Tab（分组、动态滑块、眼神、自动闭嘴）。
+  <br><b>改造点：</b>标注面板只保留 自动识别 / 指骨绑定检查 / 自动绑定 / 取消·保存；原来的面部预览、表情预览、计算权重并预览网格、形态键按钮全部移入独立「面部预览」面板。
+</div>
+
+<div class="proto-foot">
+  界面基准：<b>1917×1023 实际标注模式截图 + src/ui 源码</b>（menubar 36 / topbar 32 / 检查器 280 / 抽屉 300 / 状态栏 26）。组件尺寸与颜色取自 <b>palette.rs</b> 与 <b>UI-样式规范 V1.4</b>。
+</div>
+
+<script src="faceit-ui.js"></script>
+<script>
+  FaceItUI.mount({ drawer: 'annotation', insTab: 'bone' });
+</script>
+</body>
+</html>

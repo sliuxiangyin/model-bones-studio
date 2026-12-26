@@ -308,6 +308,9 @@ pub struct GpuRenderer {
     /// Editable body/face annotation markers (CPU-assembled, depth-tested).
     annotation_buffer: wgpu::Buffer,
     annotation_count: u32,
+    pub(crate) preview_geometry: Option<std::sync::Arc<model_core::loader::expression_preview::PreviewGeometry>>,
+    expression_gpu: Option<expression_mesh::PreviewGpu>,
+    pub(crate) face_locators: std::sync::Arc<model_core::face::rig_fit::LocatorInputs>,
     annotation_overlay: AnnotationOverlayState,
     cached_annotation: Option<annotations::AnnotationOverlayKey>,
     /// P2: static source table + compute pass that projects endpoints into
@@ -438,6 +441,7 @@ impl GpuRenderer {
 }
 
 mod annotations;
+mod expression_mesh;
 mod controllers;
 mod draw;
 mod init;
