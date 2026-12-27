@@ -7,7 +7,7 @@
 点位拖动从 app 查起，覆盖层看后端，保存与重算看 regen。视口抽屉与原生裁切共用 drawer_rect。
 
 | `src/app/detection_draft.rs` | 分组预览、单侧候选合并；changed_groups 对比保存基线，统一身体、面部、左右手状态与保存判断。主动重算入口见 annotations/session.rs 的 rebuild_binding |
-| `src/app/hand_editor.rs` | 单手取景会话、框选和逐点补录 |
+| `src/app/hand_editor.rs` | 单手取景会话（常驻 worker 复用渲染器）、框选和逐点补录 |
 | `src/ui/hand_editor.rs` | 抽屉内局部图、框选及点位预览 |
 | `src/app/auto_detect.rs` | 启动补缺和抽屉内三项独立识别调度，`prepare_face_controls` 串联草稿识别、面骨和网格预览 |
 

@@ -226,7 +226,14 @@ impl GpuRenderer {
             self.expression_gpu = None;
             return Ok(());
         };
-        let runtime = &mesh.0;
+        let direct = !state.saved_shape_sets.is_empty()
+            && state.preview_controls.is_none()
+            && state.preview_index == 0;
+        let runtime = if direct {
+            &state.mixed_preview.as_ref().unwrap_or(mesh).0
+        } else {
+            &mesh.0
+        };
         let excluded = if let Some(c) = &state.preview_controls {
             c.target_mask
                 .as_ref()
@@ -292,7 +299,19 @@ impl GpuRenderer {
             let mut uniform = MorphWeightsUniform {
                 weights: [[0.; 4]; MORPH_WEIGHT_SLOTS / 4],
             };
-            if state.preview_controls.is_some() && !state.rig_config.connected {
+            if direct {
+                let mut base = 1.;
+                for (slot, name) in mesh.0.names.iter().enumerate().skip(1) {
+                    let w = state.shape_weights.get(name).copied().unwrap_or_default();
+                    uniform.weights[slot / 4][slot % 4] = w;
+                    base -= w;
+                }
+                uniform.weights[0][0] = base;
+                if state.mixed_preview.is_some() {
+                    let slot = mesh.0.names.len();
+                    uniform.weights[slot / 4][slot % 4] = 1.;
+                }
+            } else if state.preview_controls.is_some() && !state.rig_config.connected {
                 uniform.weights[0][0] = 1.;
             } else if let Some(c) = &state.preview_controls {
                 let rig = model_core::face::control_rig::ControlRig::embedded()?;

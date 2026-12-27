@@ -1108,87 +1108,22 @@ fn model_actions(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEl
             .child("面部")
             .into_any_element(),
     );
-    if this.bake_confirm {
-        let legacy = this.shared_rig.get().is_some_and(|r| {
-            r.sculpt
-                .as_ref()
-                .is_some_and(|s| s.lock().unwrap().legacy())
-        });
-        body.push(inspector_note(
-            cx,
-            if legacy {
-                "旧版没有可重放的手动参数。将备份旧表并重算 52 键，旧修形仅保留在备份中。"
-            } else {
-                "将备份原表，重算 52 键并自动校准眼睑。是否保留手动校准参数？"
-            },
-            false,
-        ));
-        if !legacy {
-            body.push(
-                Button::new("bake-keep")
-                    .primary()
-                    .small()
-                    .label("保留参数并生成")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.begin_bake(true);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
-        body.push(
-            div()
-                .flex()
-                .gap_1()
-                .child(
-                    Button::new("bake-reset")
-                        .small()
-                        .label("备份后全自动生成")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.begin_bake(false);
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("bake-cancel")
-                        .small()
-                        .ghost()
-                        .label("取消")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.bake_confirm = false;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-        );
-    } else {
-        body.push(
-            Button::new("bake-shapes")
-                .small()
-                .label(if busy {
-                    "生成中…"
-                } else {
-                    "重新生成形态键"
-                })
-                .disabled(busy || annotation_active || this.sculpt_camera.is_some() || this.partition.is_some())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.bake_rx.is_none() && this.sculpt_camera.is_none() {
-                        this.bake_confirm = true;
-                        this.bake_note.clear();
-                        cx.notify();
-                    }
-                }))
-                .into_any_element(),
-        );
-        body.push(
-            Button::new("rebind-skeleton")
-                .small()
-                .label("重新绑定骨骼")
-                .disabled(true)
-                .tooltip("功能暂未开放")
-                .into_any_element(),
-        );
-    }
+    body.push(
+        Button::new("open-shape-sets")
+            .small()
+            .label("选择表情集与生成形态键")
+            .disabled(busy || this.annotation_busy() || this.sculpt_camera.is_some() || this.partition.is_some())
+            .on_click(cx.listener(|this, _, _, cx| {
+                if !this.annotation_session_open() {
+                    this.open_annotations(cx);
+                }
+                if this.annotation_session_open() {
+                    this.open_face_panel(crate::app::annotations::FacePanelTab::Shape);
+                }
+                cx.notify();
+            }))
+            .into_any_element(),
+    );
     if !annotation_active && !this.annotation_note.is_empty() {
         body.push(inspector_note(cx, this.annotation_note.clone(), false));
     }

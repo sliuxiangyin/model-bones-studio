@@ -419,6 +419,7 @@ impl StudioPrototype {
 
         // The markers of the new model are a fresh baseline.
         self.annotation_saved = None;
+        self.shape_restore_pending = true;
         self.annotation_adjust_active = false;
         self.annotation_suspended = false;
         self.annotation_drag = None;

@@ -1,6 +1,6 @@
 //! Temporary single-hand session. Only explicit acceptance changes the annotation draft.
 use super::StudioPrototype;
-use crate::hand::capture::{self, Frame};
+use crate::hand::capture::{Frame, ShotRequest, Worker};
 use glam::Vec3;
 use gpui_kit::{Context, RenderImage};
 use std::{
@@ -62,10 +62,7 @@ impl Notes {
     }
 }
 
-enum Reply {
-    Shot(Arc<Frame>, image::RgbaImage),
-    Detection([Vec3; 21], Vec<Uv>),
-}
+type Face = ([Vec3; 21], Vec<Uv>);
 
 enum Drag {
     Corner(Uv),
@@ -82,7 +79,9 @@ pub(crate) struct HandEditor {
     turn: i32,
     frame: Option<Arc<Frame>>,
     pub(crate) image: Option<Arc<RenderImage>>,
-    pending: Option<Receiver<anyhow::Result<Reply>>>,
+    worker: Option<Worker>,
+    shot_pending: bool,
+    pending: Option<Receiver<anyhow::Result<Face>>>,
     pub(crate) roi: Option<Roi>,
     drag: Option<Drag>,
     pub(crate) manual: bool,
@@ -94,8 +93,10 @@ pub(crate) struct HandEditor {
 impl StudioPrototype {
     pub(crate) fn open_hand_editor(&mut self, left: bool, cx: &mut Context<Self>) {
         if let Some(model) = self.current_model() {
+            let worker = Worker::spawn(model.clone());
             self.hand_editor = HandEditor {
                 model: Some(model),
+                worker: Some(worker),
                 left,
                 ..Default::default()
             };
@@ -192,14 +193,14 @@ impl StudioPrototype {
 
 impl HandEditor {
     pub(crate) fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.shot_pending || self.pending.is_some()
     }
 
-    fn run(&mut self, work: impl FnOnce() -> anyhow::Result<Reply> + Send + 'static) {
+    fn run(&mut self, work: impl FnOnce() -> anyhow::Result<Face> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         self.drag = None;
         match std::thread::Builder::new()
-            .name("hand-preview".into())
+            .name("hand-detect".into())
             .spawn(move || {
                 let _ = tx.send(work());
             }) {
@@ -243,24 +244,24 @@ impl HandEditor {
         };
         self.flip ^= flip;
         self.turn = (self.turn + i32::from(rotate)) % 4;
-        let (overview, focus) = (self.overview, self.focus);
-        let (left, flip, turn) = (self.left, self.flip, self.turn);
         self.reset_box();
         self.image = None;
         self.frame = None;
         self.note = "正在准备手部特写…".into();
-        self.run(move || {
-            let frame = if overview {
-                capture::overview(&model, left)?
-            } else {
-                capture::frame(&model, left, flip, turn, focus)?
-            };
-            let mut bgra = frame.image.clone();
-            for pixel in bgra.pixels_mut() {
-                pixel.0.swap(0, 2);
-            }
-            Ok(Reply::Shot(Arc::new(frame), bgra))
-        });
+        if self.worker.is_none() {
+            self.worker = Some(Worker::spawn(model));
+        }
+        let request = ShotRequest {
+            left: self.left,
+            overview: self.overview,
+            flip: self.flip,
+            turn: self.turn,
+            focus: self.focus,
+        };
+        match &self.worker {
+            Some(worker) if worker.request(request) => self.shot_pending = true,
+            _ => self.note = "手部任务中断".into(),
+        }
     }
 
     pub(crate) fn detect(&mut self) {
@@ -281,35 +282,55 @@ impl HandEditor {
                 "关节坐标无效，请重新框选"
             );
             let marks = points.iter().map(|p| frame.project(*p)).collect();
-            Ok(Reply::Detection(points, marks))
+            Ok((points, marks))
         });
     }
 
     fn poll(&mut self) -> bool {
-        let Some(rx) = &self.pending else {
+        if let Some(rx) = &self.pending {
+            let result = match rx.try_recv() {
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("手部任务中断")),
+                Ok(result) => result,
+            };
+            self.pending = None;
+            match result {
+                Ok((points, marks)) => {
+                    self.points = points.to_vec();
+                    self.marks = marks;
+                    self.note = "已识别 21 点，请核对左右侧和五指位置。".into();
+                }
+                Err(error) => self.note = format!("{error:#}。请重试或调整取景。"),
+            }
+            return true;
+        }
+        if !self.shot_pending {
             return false;
+        }
+        let received = match &self.worker {
+            Some(worker) => worker.try_recv(),
+            None => Err(TryRecvError::Disconnected),
         };
-        let result = match rx.try_recv() {
+        let result = match received {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("手部任务中断")),
             Ok(result) => result,
         };
-        self.pending = None;
+        self.shot_pending = false;
         match result {
-            Ok(Reply::Shot(frame, image)) => {
-                self.frame = Some(frame);
-                self.image = Some(Arc::new(RenderImage::new(vec![image::Frame::new(image)])));
+            Ok(frame) => {
+                let mut bgra = frame.image.clone();
+                for pixel in bgra.pixels_mut() {
+                    pixel.0.swap(0, 2);
+                }
+                self.frame = Some(Arc::new(frame));
+                self.image = Some(Arc::new(RenderImage::new(vec![image::Frame::new(bgra)])));
                 self.note = if self.overview {
                     "从全身图框住指定侧的手腕、手掌和全部指尖，再点击定位特写。"
                 } else {
-                    "框住手腕、手掌和全部指尖。未画框时识别整图。"
+                    "只显示该侧手部。框住手腕、手掌和全部指尖；未画框时识别整只手。"
                 }
                 .into();
-            }
-            Ok(Reply::Detection(points, marks)) => {
-                self.points = points.to_vec();
-                self.marks = marks;
-                self.note = "已识别 21 点，请核对左右侧和五指位置。".into();
             }
             Err(error) => self.note = format!("{error:#}。请重试或调整取景。"),
         }

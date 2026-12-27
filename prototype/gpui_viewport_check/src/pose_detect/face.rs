@@ -1,11 +1,4 @@
-//! 面部自动识别：MediaPipe Face Landmarker → FaceIt 72 地标 → 面部骨网与形态键。
-//!
-//! 与命令行的 `--faceit-landmarks` / `--faceit-rig` / `--faceit-bake` 是同一套
-//! 实现，视口里点一次与命令行跑三次得到同样的产物。
-//!
-//! 面部检测顺带给出**下颌尖端**与**眼球枢轴**——SHA 身体候选里的
-//! `jaw` / `eye_l` / `eye_r` 正由它们提供，比几何比例估算准。识别完成后
-//! 这三点会回填进 body sidecar（来源记为 `mediapipe_face`）。
+//! 面部自动识别仅写入地标与身体候选点。
 
 use std::path::Path;
 
@@ -13,14 +6,13 @@ use anyhow::{Context, Result};
 
 use crate::face_annotate;
 use crate::faceit_landmarks;
-use crate::regen;
+
 
 /// 面部识别阶段名（进度显示用）。
-pub const STAGES: [&str; 4] = [
+pub const STAGES: [&str; 3] = [
     "头部取景与面部检测",
     "写入 72 地标",
     "回填下颌与眼球",
-    "面部骨网与形态键",
 ];
 
 pub(crate) fn preview(
@@ -36,12 +28,8 @@ pub(crate) fn preview(
     Ok((set, face_points(&anchors)))
 }
 
-/// 跑一次面部识别：检测 → 写 sidecar → 回填身体候选 → 重摆骨网 → 重算权重 → 烘焙 52 形键。
-///
-/// `live` 是视口里正在用的形态键工程：给了它，烘焙结果直接进当前画面。
 pub fn run_face_detection(
     model_path: &Path,
-    live: Option<regen::LiveSculpt>,
     mut progress: impl FnMut(&str),
 ) -> Result<String> {
     progress(STAGES[0]);
@@ -58,8 +46,7 @@ pub fn run_face_detection(
     let backfilled = backfill_face_points(model_path, &loaded, &points)?;
     drop(loaded);
 
-    progress(STAGES[3]);
-    let chain = regen::rebuild_face_chain(model_path, live, |message| progress(&message))?;
+    let chain = String::from("面部标注已保存，请在形态键页选择表情集并生成");
     Ok(if backfilled > 0 {
         format!("{chain} · 回填 {backfilled} 个身体候选点")
     } else {

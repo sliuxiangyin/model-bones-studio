@@ -46,7 +46,7 @@ pub(super) fn classic_edit_axes(
     assets: &FaceItAssets,
     points: &[Vec3],
     locators: &LocatorInputs,
-) -> Result<(PlacedRig, HashMap<String, Vec3>)> {
+) -> Result<(PlacedRig, PlacedRig)> {
     let factor = scale(points)?;
     for verts in [
         &locators.upper_teeth,
@@ -84,7 +84,14 @@ pub(super) fn classic_edit_axes(
         tongue: part(&locators.tongue),
     };
     let input: Vec<_> = points.iter().copied().map(local).map(Some).collect();
-    let mut rig = place_inner(assets, &input, &local_inputs, &[], false, Some(1.))?;
+    let mut rig = place_inner(
+        assets,
+        &input,
+        &local_inputs,
+        &[],
+        false,
+        Some((factor, inverse)),
+    )?;
     let id = |name: &str| {
         assets
             .bones
@@ -112,9 +119,11 @@ pub(super) fn classic_edit_axes(
         }
     }
     let jaw = id("jaw_master")?;
-    let direction = (Vec3::from(bones[jaw].tail) - Vec3::from(bones[jaw].head))
-        .try_normalize()
-        .context("下颌方向退化")?;
+    // EditBone.align_orientation uses mathutils.Vector.normalized (normalize_vn).
+    let axis = Vec3::from(bones[jaw].tail) - Vec3::from(bones[jaw].head);
+    let length = axis.as_dvec3().length() as f32;
+    ensure!(length > 0., "下颌方向退化");
+    let direction = axis * length.recip();
     let group = assets
         .entries
         .iter()
@@ -128,9 +137,8 @@ pub(super) fn classic_edit_axes(
             bones[i].tail = (head + direction * length).to_array();
         }
     }
-    let mut axes = HashMap::new();
-    for b in bones {
-        axes.insert(b.name.clone(), Vec3::from(b.tail) - Vec3::from(b.head));
+    let axes = rig.clone();
+    for b in &mut rig.bones {
         b.head = (Vec3::from(b.head) * factor).to_array();
         b.tail = (Vec3::from(b.tail) * factor).to_array();
     }
@@ -184,7 +192,9 @@ impl PlacedRig {
                 .with_context(|| format!("编辑骨缺失 {}", input.name))?;
             let head = Vec3::from(bone.head);
             let tail = Vec3::from(bone.tail);
-            let length = if let Some(parent) = input.parent.as_deref() {
+            let length = if let Some(length) = input.length {
+                length
+            } else if let Some(parent) = input.parent.as_deref() {
                 let p = rest_by_name.get(parent).context("父骨静止矩阵缺失")?;
                 let anchor = active.get(parent).context("父骨尾端缺失")?.tail;
                 super::classic_rest::parent_segment(*p, anchor.into(), head, tail)?
@@ -317,15 +327,36 @@ mod tests {
             let before = rows.clone();
             let poses = preview_deform_bones(&rows, &locators).with_context(|| name)?;
             let layout = crate::face::control_rig::ControlLayout::fit(&rows, &locators)?;
-            for name in layout.heads.keys(){
-                let space=layout.space(name)?;
-                assert!(space.matrix.is_finite() && space.tail.is_finite() && space.roll.is_finite());
-                assert!(space.matrix.w_axis.truncate().distance(space.tail)>0.);
+            for name in layout.heads.keys() {
+                let space = layout.space(name)?;
+                assert!(
+                    space.matrix.is_finite() && space.tail.is_finite() && space.roll.is_finite()
+                );
+                assert!(space.matrix.w_axis.truncate().distance(space.tail) > 0.);
             }
-            if let Ok(dir)=std::env::var("FACEIT_CONTROL_COMPARE"){
-                let points=crate::face::jaw_package::draft_points(&rows)?;
-                let data:std::collections::BTreeMap<_,_>=layout.heads.keys().map(|n|{let b=layout.space(n).unwrap();(n,serde_json::json!([b.matrix.to_cols_array(),b.tail.to_array(),b.roll]))}).collect();
-                std::fs::write(std::path::Path::new(&dir).join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"points":points.iter().map(|p|p.to_array()).collect::<Vec<_>>(),"bones":data,"left":locators.eye_pivot_l.map(|p|p.to_array()),"right":locators.eye_pivot_r.map(|p|p.to_array())}))?)?;
+            if let Ok(dir) = std::env::var("FACEIT_CONTROL_COMPARE") {
+                let points = crate::face::jaw_package::draft_points(&rows)?;
+                let data: std::collections::BTreeMap<_, _> = layout
+                    .heads
+                    .keys()
+                    .map(|n| {
+                        let b = layout.space(n).unwrap();
+                        (
+                            n,
+                            serde_json::json!([
+                                b.matrix.to_cols_array(),
+                                b.tail.to_array(),
+                                b.roll
+                            ]),
+                        )
+                    })
+                    .collect();
+                std::fs::write(
+                    std::path::Path::new(&dir).join(format!("{name}.json")),
+                    serde_json::to_vec(
+                        &serde_json::json!({"points":points.iter().map(|p|p.to_array()).collect::<Vec<_>>(),"bones":data,"left":locators.eye_pivot_l.map(|p|p.to_array()),"right":locators.eye_pivot_r.map(|p|p.to_array())}),
+                    )?,
+                )?;
             }
             assert_eq!(layout.heads.len(), 66 + 4 * 3);
             assert_eq!(layout.heads["c_jaw_target"], rows[0].position);
@@ -339,8 +370,13 @@ mod tests {
                     "{}",
                     pose.label
                 );
-                let axis = layout.axis_handle(&Default::default(), &pose.label).context("缺少拾取轴")?;
-                assert_eq!((axis.start, axis.end, axis.center), (h.start, h.end, h.center));
+                let axis = layout
+                    .axis_handle(&Default::default(), &pose.label)
+                    .context("缺少拾取轴")?;
+                assert_eq!(
+                    (axis.start, axis.end, axis.center),
+                    (h.start, h.end, h.center)
+                );
                 assert!(axis.lines.is_empty());
                 assert!(h.lines.iter().flatten().all(|v| v.is_finite()));
                 if pose.label.starts_with("eyeLook") {
@@ -458,7 +494,11 @@ mod tests {
             let t = template(&assets)?;
             assert_eq!(t.properties(), &d.properties);
             let (rig, graph) = t.fit(&assets, &points, &l)?;
-            check_stacks(&graph, &d.bones)?;
+            let stacks_check = check_stacks(&graph, &d.bones);
+            if let Err(error) = stacks_check {
+                println!("{name} {error}");
+                ok = false;
+            }
             for local in [false, true] {
                 let mut errors = Vec::new();
                 for b in &graph {
@@ -571,6 +611,20 @@ mod tests {
     include!("classic_batch_samples.rs");
 
     impl PlacedRig {
+        pub(crate) fn reference_stages(
+            root: &std::path::Path,
+            name: &str,
+        ) -> Result<[BindSegments; 3]> {
+            let (points, locators, reference) = sample(root, name)?;
+            let assets = FaceItAssets::load()?;
+            let mut rig = place_classic_edit(&assets, &points, &locators)?;
+            for b in rig.bones.iter_mut().filter(|b| !b.removed) {
+                [b.head, b.tail] = reference.edit[&b.name]
+                    .map(|p| (Vec3::from(p) * Vec3::from(reference.scale)).to_array());
+            }
+            let neutral = rig.classic_bind_segments(reference.bones, &reference.properties)?;
+            Ok([neutral, reference.pose, reference.applied])
+        }
         pub(crate) fn sample_binding(
             root: &std::path::Path,
             name: &str,
@@ -598,6 +652,59 @@ mod tests {
             rig.classic_bind_segments(graph, t.properties())
         }
     }
+    #[test]
+    #[ignore = "requires isolated --snapshot-parts --placement and --lip-stages snapshots"]
+    fn classic_lip_constraint_stages() -> Result<()> {
+        let root = PathBuf::from(env::var("FACEIT_SNAPSHOT")?);
+        let assets = FaceItAssets::load()?;
+        for model in ["nren-12_preview", "role-1", "role-1_export"] {
+            let (points, locators, reference) = sample(&root, model)?;
+            let rig = place_classic_edit(&assets, &points, &locators)?;
+            let owner = "lip.B.R.001";
+            let index = reference
+                .bones
+                .iter()
+                .position(|b| b.name == owner)
+                .context("缺下唇骨")?;
+            let steps = &reference.bones[index].stack;
+            ensure!(steps.len() == 4, "下唇约束数量变化");
+            let expected = Vec3::from(reference.pose[owner][0]);
+            let stages: [HashMap<String, [f32; 16]>; 5] =
+                serde_json::from_slice(&fs::read(root.join(format!("{model}.lip-stages.json")))?)?;
+            ensure!(
+                stages[4][owner][12..15] == expected.to_array(),
+                "下唇参考样本不匹配"
+            );
+            for (count, stage) in stages.iter().enumerate() {
+                let mut graph = reference.bones.clone();
+                graph[index].stack.truncate(count);
+                let (_, matrices) = rig.classic_neutral(graph, &reference.properties)?;
+                for bone in ["MCH-jaw_master.001", "lips.R", "lip.B", owner] {
+                    let id = reference
+                        .bones
+                        .iter()
+                        .position(|b| b.name == bone)
+                        .context("缺少约束输入骨")?;
+                    let delta = matrices[id] - glam::Mat4::from_cols_array(&stage[bone]);
+                    let head = delta.w_axis.truncate();
+                    let linear = glam::Mat3::from_mat4(delta)
+                        .to_cols_array()
+                        .into_iter()
+                        .map(f32::abs)
+                        .fold(0., f32::max);
+                    if count == 0 || bone == owner {
+                        println!("{model} {bone} step={count} linear={linear:e} head={head:?}");
+                    }
+                    ensure!(
+                        delta.is_finite() && linear < 1e-5 && head.length() < 1e-5,
+                        "{model} {bone} 第 {count} 步矩阵超差"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requires isolated --snapshot-parts --placement samples"]
     fn classic_edit_segments() -> Result<()> {

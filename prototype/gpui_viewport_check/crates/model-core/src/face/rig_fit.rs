@@ -55,8 +55,6 @@ struct RigBoneFile {
     parent: Option<String>,
     deform: bool,
     use_connect: bool,
-    #[serde(default)]
-    matrix_local: Option<[[f32; 4]; 4]>,
     head: [f32; 3],
     tail: [f32; 3],
 }
@@ -547,12 +545,12 @@ pub fn place_reference_points(points: &[Vec3], locators: &LocatorInputs) -> Resu
     place_inner(&FaceItAssets::load()?, &input, locators, &[], false, None)
 }
 
+#[path = "classic_constraints.rs"]
+mod classic_constraints;
 #[path = "classic_placement.rs"]
 mod classic_placement;
 #[path = "classic_rest.rs"]
 mod classic_rest;
-#[path = "classic_constraints.rs"]
-mod classic_constraints;
 pub use classic_constraints::ClassicConstraints;
 pub use classic_placement::{place_classic_edit, place_classic_rest};
 
@@ -562,7 +560,7 @@ fn place_inner(
     locators: &LocatorInputs,
     mirror_pairs: &[(usize, usize)],
     filter_depth: bool,
-    classic_scale: Option<f32>,
+    classic_scale: Option<(f32, f32)>,
 ) -> Result<PlacedRig> {
     if landmarks.len() != LANDMARK_COUNT {
         anyhow::bail!("地标数 {} != {LANDMARK_COUNT}", landmarks.len());
@@ -635,7 +633,8 @@ fn place_inner(
         pairs.push((Vec3::from_array(bone.head), target));
         pair_names.push(bone.name.clone());
     }
-    let (scale, in_plane_rotation_deg, translation, rms) = if let Some(scale) = classic_scale {
+    let (scale, in_plane_rotation_deg, translation, rms) = if classic_scale.is_some() {
+        let scale = 1.0_f32;
         let error = pairs
             .iter()
             .map(|(a, b)| (*a * scale).distance_squared(*b))
@@ -762,6 +761,14 @@ fn place_inner(
             }
             continue;
         };
+        // FaceIt computes these derived locators in edit space, converts to world,
+        // then applies the inverse object matrix when assigning each bone.
+        let target = match classic_scale {
+            Some((factor, inverse)) if matches!(index, 102..=105 | 109) => {
+                target * factor * inverse
+            }
+            _ => target,
+        };
         let label = if index < 100 {
             format!("landmark:{index}")
         } else {
@@ -882,15 +889,17 @@ fn place_inner(
                     .min_by(|a, b| a.y.total_cmp(&b.y))
                     .unwrap();
                 if let (Some(b_max), Some(b_min)) = (bone_max, bone_min) {
-                    let old_range = b_max.y - b_min.y;
+                    // rig_operators.py computes with Python floats until each RNA write.
+                    let old_range = f64::from(b_max.y) - f64::from(b_min.y);
                     if old_range.abs() > 1e-6 {
-                        let new_range = (vert_max.y - vert_min.y) * 0.9;
+                        let new_range = (f64::from(vert_max.y) - f64::from(vert_min.y)) * 0.9;
                         for &bone in &tongue_bones {
-                            let new_y =
-                                ((heads[bone].y - b_min.y) * new_range / old_range) + vert_min.y;
-                            let add = new_y - heads[bone].y;
-                            heads[bone].y += add;
-                            tails[bone].y += add;
+                            let old_y = f64::from(heads[bone].y);
+                            let new_y = (old_y - f64::from(b_min.y)) * new_range / old_range
+                                + f64::from(vert_min.y);
+                            let add = new_y - old_y;
+                            heads[bone].y = (old_y + add) as f32;
+                            tails[bone].y = (f64::from(tails[bone].y) + add) as f32;
                         }
                     } else {
                         warnings.push("舌骨链进深范围退化，跳过范围缩放".to_string());

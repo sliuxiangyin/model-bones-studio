@@ -54,6 +54,11 @@ pub fn landmarks(bytes: &[u8]) -> Result<(Vec<Vec3>, rig_fit::LocatorInputs)> {
 #[path = "landmark_migration.rs"]
 mod migration;
 pub(crate) use migration::draft_points;
+
+/// Validate the same working copy used by face fitting before committing edits.
+pub fn validate_face_draft(rows: &[crate::annotation::AnnotationPoint]) -> anyhow::Result<()> {
+    draft_points(rows).map(|_| ())
+}
 pub use migration::{LipMigration, PreviewPose, preview_deform_bones, preview_set};
 
 pub struct Source {

@@ -1,6 +1,4 @@
-//! Save edited body/face annotations and automatically recompute the
-//! downstream binding data (body skeleton + weights, face rig + weights +
-//! re-anchored pose table + baked morphs).
+//! Save annotation inputs. Only body or part changes require renderer reload.
 //!
 //! Runs on a background thread started from `begin_annotation_save`. All files
 //! that may be replaced are snapshotted first; on any failure the snapshot is
@@ -15,13 +13,9 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use model_core::annotation::{AnnotationPoint, AnnotationSet};
-use model_core::face::faceit_weights::WeightInputs;
-use model_core::face::pose_bake::{PoseTable, ReanchorContext};
-use model_core::face::rig_fit;
-
 use crate::render::RenderCommand;
 use crate::render::backend::sculpt::StudioSculpt;
-use crate::{faceit_landmarks, loader, runtime};
+use crate::{faceit_landmarks, loader};
 
 pub(crate) type LiveSculpt = Arc<Mutex<StudioSculpt>>;
 
@@ -193,8 +187,29 @@ fn save_face(
     Ok(())
 }
 
-/// Save the working annotation copy back to both sidecars and rebuild every
-/// downstream artifact affected by the changed set(s).
+/// Commit only face inputs for a completed FaceIt batch. Body edits remain drafts.
+pub(crate) fn commit_shape_inputs(
+    model: &Path,
+    points: &[AnnotationPoint],
+    face: Option<faceit_landmarks::FaceItLandmarks>,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    use model_core::annotation::lip_sides;
+    model_core::face::jaw_package::validate_face_draft(points)?;
+    let mut snapshot = rollback::Snapshot::default();
+    let result = (|| {
+        save_face(model, points, face, &mut snapshot)?;
+        if points.iter().any(lip_sides::is_side) {
+            let path = lip_sides::path(model)?;
+            snapshot.track_atomic(&path)?;
+            lip_sides::write(&path, points)?;
+        }
+        commit()
+    })();
+    result.map_err(|error| snapshot.rollback(error, model, None, None))
+}
+
+/// Saving face inputs never bakes expressions or mutates existing morphs.
 pub(crate) fn save_and_rebuild(
     model: &Path,
     points: &[AnnotationPoint],
@@ -202,7 +217,7 @@ pub(crate) fn save_and_rebuild(
     body_dirty: bool,
     face_dirty: bool,
     mut draft: Draft,
-    live: Option<LiveSculpt>,
+    _live: Option<LiveSculpt>,
     command_tx: &mpsc::Sender<RenderCommand>,
     mut status: impl FnMut(String),
 ) -> Result<String> {
@@ -222,19 +237,15 @@ pub(crate) fn save_and_rebuild(
     }));
     let mut snapshot = rollback::Snapshot::default();
     let mut reload_attempted = false;
-    let started = std::time::Instant::now();
-    let rebuild_jaw = face_dirty || sides_dirty;
-    if rebuild_jaw {
-        eprintln!("[Rust 八点嘴型] 开始保存并重算 {}", model.display());
+    if face_dirty || sides_dirty {
+        model_core::face::jaw_package::validate_face_draft(points)
+            .context("面部标注未通过校验，未写入工程")?;
     }
     let outcome = (|| -> Result<String> {
-        use crate::cli::generate::jaw_update;
-        if face_dirty || sides_dirty {
-            snapshot.track_atomic(&lip_sides::path(model)?)?;
-            snapshot.track_atomic(&face_artifact(model, "morphs")?.with_file_name(jaw_update::FILE))?;
-        }
         if sides_dirty {
-            lip_sides::write(&lip_sides::path(model)?, points).context("保存下唇侧点")?;
+            let path = lip_sides::path(model)?;
+            snapshot.track_atomic(&path)?;
+            lip_sides::write(&path, points).context("保存下唇侧点")?;
         }
         let next = if let Some(plan) = &draft.parts {
             status("写回部件绑定".into());
@@ -266,108 +277,22 @@ pub(crate) fn save_and_rebuild(
         if face_dirty {
             status("写回面部标注".into());
             save_face(model, points, draft.face, &mut snapshot)?;
-            snapshot.track_face_chain(model)?;
-
-            let chain = rebuild_face_chain(model, live.clone(), &mut status)
-                .with_context(|| format!("重建面部绑定 {}", model.display()))?;
+        }
+        if body_dirty || draft.parts.is_some() {
+            status("重算身体骨架与蒙皮权重".into());
             reload_attempted = true;
             request_body_reload(command_tx).context("保存后重载渲染器失败")?;
-            let mut done = vec![chain];
-            if body_dirty {
-                done.insert(0, "身体骨架/权重".into());
-            }
-            return Ok(format!("已保存并重算：{}", done.join(" · ")));
         }
-        if sides_dirty {
-            if body_dirty || draft.parts.is_some() {
-                reload_attempted = true;
-                request_body_reload(command_tx).context("重载身体绑定失败")?;
-            }
-            jaw_update::refresh(model, live.as_ref(), &mut status)?;
-            return Ok("已保存下唇侧点，Rust 八点嘴型已更新，保留原形态键".into());
+        let mut saved = Vec::new();
+        if body_dirty { saved.push("身体标注"); }
+        if draft.parts.is_some() { saved.push("部件指定"); }
+        if face_dirty { saved.push("面部标注"); }
+        if sides_dirty { saved.push("下唇侧点"); }
+        let mut message = format!("已保存{}", saved.join("、"));
+        if face_dirty || sides_dirty || draft.parts.is_some() {
+            message.push_str(" · 请在形态键页按所选表情集重新生成");
         }
-        status("重算身体骨架与蒙皮权重".into());
-        reload_attempted = true;
-        request_body_reload(command_tx).context("保存后重载渲染器失败")?;
-        Ok("已保存并重算：模型绑定与蒙皮权重".into())
+        Ok(message)
     })();
-
-    let result = outcome.map_err(|error| {
-        snapshot.rollback(
-            error,
-            model,
-            reload_attempted.then_some(command_tx),
-            live.as_ref().filter(|_| face_dirty && reload_attempted),
-        )
-    });
-    if rebuild_jaw {
-        match &result {
-            Ok(_) => eprintln!("[Rust 八点嘴型] 工程保存成功，总耗时 {:?}", started.elapsed()),
-            Err(error) => eprintln!("[Rust 八点嘴型] 保存流程失败 {} {error:#}", model.display()),
-        }
-    }
-    result
-}
-
-/// 面部链路重建：按 72 地标重摆 FaceIt 骨网 → 权重 → 姿态表 → 烘焙 52 形键。
-///
-/// 视口的「自动识别（面部）」与标注保存后的重算走同一条链路，避免两套实现。
-pub(crate) fn rebuild_face_chain(
-    model: &Path,
-    live: Option<LiveSculpt>,
-    mut status: impl FnMut(String),
-) -> Result<String> {
-    let rig_path = face_artifact(model, "rig")?;
-    let weights_path = face_artifact(model, "weights")?;
-    let pose_path = face_artifact(model, "pose_reanchored")?;
-
-    status("按 72 地标重摆 FaceIt 骨网".into());
-    let loaded = loader::load_glb(model)?;
-    let face_points = faceit_landmarks::load(model)?.context("面部标注 sidecar 不可用")?;
-    let locators = crate::cli::build_faceit_locators(&loaded);
-    let rig = rig_fit::place(&face_points, &locators, &faceit_landmarks::mirror_pairs())?;
-    status("重算面部蒙皮权重".into());
-    let shell = loader::welded_head_shell(&loaded).context("找不到头壳部件，无法重算面部权重")?;
-    let front_limit = loader::face_front_limit_y(&loaded).unwrap_or(f32::NEG_INFINITY);
-    let inputs = WeightInputs {
-        rig: &rig,
-        positions: &shell.mesh.positions,
-        triangles: &shell.mesh.triangles,
-        mouth_sheet: if front_limit.is_finite() {
-            loaded.mouth_sheet.as_ref()
-        } else {
-            None
-        },
-        label_index: None,
-        front_limit,
-    };
-    let weights = model_core::face::faceit_weights::solve(&inputs)
-        .map_err(|error| anyhow::anyhow!("面部权重求解失败：{error}"))?;
-    status("重建重锚定姿态表".into());
-    let pose_table = PoseTable::load(&runtime::resource("assets/faceit/faceit_def_pose.json")?)?;
-    let ref_text = fs::read_to_string(runtime::resource("assets/faceit/faceit_rig.json")?)?;
-    let reference: serde_json::Value = serde_json::from_str(&ref_text)?;
-    let ctx = ReanchorContext::new(&reference, &rig, &rig.similarity)?;
-    let reanchored = ctx.reanchor_table(&pose_table)?;
-
-    write_atomic(&rig_path, &serde_json::to_vec_pretty(&rig)?)?;
-    write_atomic(&weights_path, &serde_json::to_vec(&weights)?)?;
-    write_atomic(&pose_path, &serde_json::to_vec_pretty(&reanchored)?)?;
-
-    status("重新烘焙 52 个形态键".into());
-    let bake = crate::cli::generate::run(model, true, live.clone(), |msg| status(msg));
-    let bake_message = match bake {
-        Ok(message) => message,
-        Err(error) if format!("{error:#}").contains("旧版没有可重放的校准参数") => {
-            status("旧版修形参数无法重放，改为备份后全自动生成".into());
-            crate::cli::generate::run(model, false, live, |msg| status(msg))
-                .context("重新生成形态键失败")?
-        }
-        Err(error) => return Err(error).context("重新生成形态键失败"),
-    };
-    Ok(if bake_message.is_empty() {
-        "面部绑定 · 52 形态键".to_string()
-    } else {
-        format!("面部绑定 · 52 形态键 · {bake_message}")
-    })
+    outcome.map_err(|error| snapshot.rollback(error, model, reload_attempted.then_some(command_tx), None))
 }

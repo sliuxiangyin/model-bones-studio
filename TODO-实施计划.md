@@ -1,8 +1,36 @@
 # 数字人自动化制作工具 TODO 实施计划
 
-## FaceIt 全量移植 TODO
+## 手部特写分区裁剪与常驻取景 · 2026-12-27
 
-[Blender FaceIt 迁移专项 TODO](蓝图/Blender-FaceIt-迁移TODO.md) 统一维护 UI、P0～P8 任务、分批执行顺序与验收依据。功能状态见 [STATUS.md](STATUS.md)。
+`capture::Session::shoot` 统一经 `CoarseRegions::hand_region` 用正式身体标签裁剪单手并在腕缝保留两圈前臂袖口；取景腕点与掌心改用标签，`detect_hand_placement` 只在自动识别失败且调用方未提供定位时复核。特写编辑器改用 `capture::Worker` 常驻线程复用同一渲染器和模型快照，打开不再跑全身定位；抽屉手指组「手动框选」作为自动失败兜底。
+
+验证：`cargo test -p model-core --lib hand_region` 通过；`cargo test --bin gpui_viewport_check closeup_keeps_only_labelled_hand -- --ignored --nocapture`（`MODEL_BONES_HAND_MODEL` 指向 Untitled-game.glb）左右手 `far=0`，截图见 `prototype/gpui_viewport_check/artifacts/hand-closeup-check/hand-left.png` 与 `hand-right.png`，首帧 859 ms、复用次帧 163 ms（另含调试构建模型加载约 45 s）；`two_stage_hands` 两模型通过。待实窗手测与发布构建首开总耗时复核。
+
+## 四套表情和眼部全网格对照 · 2026-12-27
+
+复用隔离快照 `workspace/tests/faceit-p0/samples-t2y0zxiq`，工作目录指向其 `scratch`。先运行忽略测试 `export_real_eyes`，再从 `prototype/gpui_viewport_check/tools/faceit_reference.py` 用 `--full-set ARKIT/A2F/TONGUE/PHONEMES` 分别在全新后台 Blender 采样。用同目录 `full_mesh_check.py` 调用 `classic_full_mesh_tracks`，对照名称、顺序、顶点数、中性和动作峰值。结果见 [STATUS.md](STATUS.md)。
+
+按原版 `animate_operators.py` 的程序化闭嘴覆盖预设，按 `bind_operators.py` 默认 AUTO 独立求睫毛热权重。重合点最近邻选择依赖眼睑静止矩阵的舍入，按 Blender 三阶行列式和四元数运算顺序重建。原版样本只在测试中读取。
+
+## 右下唇中性端点对照 · 2026-12-26
+
+设置 FACEIT_SNAPSHOT 后跑 `cargo test --locked -p model-core classic_neutral_endpoints -- --ignored --nocapture`，分开看 head 和 tail。沿 `MCH-jaw_master.001 → lip.B.R.001 → DEF-lip.B.R.001` 对照原版，依次核查 lips.R 与 lip.B 的局部偏移、旋转和缩放，再复测 `classic_heat_stages` 和 `classic_head_weights`。端点通过不能替代权重验收。
+
+## 逐顶点导出回读 · 2026-12-26
+
+`export/verify.rs` 对 GLB 位移逆变换后与重读工程包比较，阈值 `1e-5`。使用下述两组隔离副本分别核对 4,353,830 和 3,844,295 个顶点位移，峰值均为 0。对源文件的内嵌缓冲前缀及材质贴图定义做一致性检查。另需核对含原始形态键的输入，当前导出器会移除源图元 targets。
+
+## 舌部可选测试 · 2026-12-26
+
+在独立的 60 骨工程副本中设置 `FACE_TEST_UNASSIGN_TONGUE=1`，执行下述回读测试，测试通过部件指定接口将舌头设为 Unknown 后重载。校验 119 键、60 骨、零默认权重和有效位移。正常四套用另一个全新副本，取消该环境变量。缺舌头时 ARKit 保留原始 tongueOut，缺少身体骨时仍拒绝正式导出。
+
+## 四套真实工程回读 · 2026-12-26
+
+将工作目录索引、工程标注、分区和口腔配置复制到不含形态键包的隔离目录，设置 `MODEL_BONES_STUDIO_WORKDIR`，运行 `cargo test --locked -p model-core --lib annotated_shapes_roundtrip -- --ignored --nocapture`。默认 `nren-12_preview.glb`，其他样本用 `FACE_TEST_MODEL` 指定。核对原版 `bind/bind_operators.py` 第 422–431 行。样本工程包 24,146,259 字节，GLB 130,684,908 字节，空键 0。后续逐点比对时单独统计无权重睫毛顶点。
+
+## FaceIt 自动生成形态键 · 2026-12-26 确认
+
+按[迁移专项 TODO](蓝图/Blender-FaceIt-迁移TODO.md)顶部执行。先统一标注、绑定、预览和正式保存，再实现四套表情多选、一键生成、组合预览、离线重开，后续统一导出身体骨架及蒙皮和面部形态键。禁止自研替代 FaceIt 功能。取消整套 FaceIt 面骨和控制器并入 GLB 的计划，停止扩展控制器和动画工具。以下旧计划仅供追溯。功能状态见 [STATUS.md](STATUS.md)。
 
 ## 2026-12-24 · Studio 独立包对照
 

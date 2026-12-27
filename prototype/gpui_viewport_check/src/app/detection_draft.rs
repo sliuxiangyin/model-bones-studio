@@ -274,7 +274,7 @@ impl StudioPrototype {
                     state.touch();
                 }
                 self.detection_labels[1].clear();
-                self.finish_detection(1, Scope::Face, true, "面部已识别 · 保存后重算形态键".into());
+                self.finish_detection(1, Scope::Face, true, "面部已识别 · 确认标注后到形态键页选择表情集并生成".into());
                 self.face_draft =
                     self.changed_groups(&self.annotation_state().points)[1].then_some(set);
             }

@@ -1,11 +1,14 @@
 //! Classic edit-bone orientation and parent-relative rest transforms.
-use super::{FaceItAssets, PlacedRig, RigBoneFile};
+use super::{FaceItAssets, PlacedRig};
 use crate::face::constraint_pose::{BoneInput, Constraint};
 use anyhow::{Context, Result, ensure};
-use glam::{DMat3, DVec3, Mat4, Vec3};
+#[cfg(test)]
+use glam::{DMat3, DVec3};
+use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 
 // Shortest rotation from +Y. Near -Y avoid cancellation in 1 + y.
+#[cfg(test)]
 fn frame(axis: Vec3) -> Result<DMat3> {
     let v = axis.as_dvec3().try_normalize().context("静止骨方向退化")?;
     let DVec3 { x, y, z } = v;
@@ -28,21 +31,24 @@ fn frame(axis: Vec3) -> Result<DMat3> {
 // Pose as rest uses the stored edit endpoints, then extracts the twist around
 // local Y from the visual pose relative to the zero-roll frame.
 fn applied_basis(axis: Vec3, visual: glam::Mat3) -> Result<glam::Mat3> {
-    use glam::{Mat3, Quat};
     let unit_axis = axis.try_normalize().context("中性骨段退化")?;
     let base = zero_roll(unit_axis);
-    let relative = base.inverse() * visual;
-    let unit = |v: Vec3| v.try_normalize().context("中性骨轴退化");
-    let normalized = Mat3::from_cols(
-        unit(relative.x_axis)?,
-        unit(relative.y_axis)?,
-        unit(relative.z_axis)?,
-    );
-    ensure!(normalized.determinant() > 0., "中性姿态方向无效");
-    let q = Quat::from_mat3(&normalized);
+    let relative = inverse_basis(base) * visual;
+    ensure!(relative.determinant() > 0., "中性姿态方向无效");
+    let q = crate::face::constraint_pose::blender_quat(relative);
     ensure!(q.is_finite() && q.w.hypot(q.y) > 1e-8, "中性骨滚转退化");
     let roll = 2. * q.y.atan2(q.w);
-    Ok(Mat3::from_axis_angle(unit_axis, roll) * base)
+    Ok(roll_matrix(unit_axis, roll) * base)
+}
+
+// Blender invert_m3_m3 expands determinant_m3_array along row zero.
+// glam expands along column zero, so transpose on both sides of the inverse.
+fn inverse_basis(m: glam::Mat3) -> glam::Mat3 {
+    let t = m.transpose();
+    let (x, y, z) = (t.x_axis, t.y_axis, t.z_axis);
+    let a = y.cross(z);
+    let det = x.x * a.x + x.y * a.y + x.z * a.z;
+    glam::Mat3::from_cols(a, z.cross(x), x.cross(y)) * det.recip()
 }
 
 // Blender subtracts the stored edit tail before transforming each endpoint.
@@ -69,9 +75,13 @@ fn finalize_bone(
     let (start, axis) = parent_segment(parent, anchor, head, tail)?;
     let unit = axis.try_normalize().context("父空间骨段退化")?;
     let base = zero_roll(unit);
-    let z = Mat3::from_mat4(edit).inverse() * (Mat3::from_mat4(parent) * base.z_axis);
+    let post = crate::face::constraint_pose::armature_product(
+        parent,
+        Mat4::from_mat3(roll_matrix(unit, 0.) * base),
+    );
+    let z = inverse_basis(Mat3::from_mat4(edit)) * post.z_axis.truncate();
     let roll = -z.x.atan2(z.z);
-    let mut local = Mat4::from_mat3(Mat3::from_axis_angle(unit, roll) * base);
+    let mut local = Mat4::from_mat3(roll_matrix(unit, roll) * base);
     local.w_axis = (start + Vec3::Y * length).extend(1.);
     ensure!(local.is_finite(), "应用后局部矩阵无效");
     Ok((
@@ -97,41 +107,78 @@ fn zero_roll(Vec3 { x, y, z }: Vec3) -> glam::Mat3 {
     )
 }
 
-impl RigBoneFile {
-    fn roll(&self) -> Result<f64> {
-        let rows = self.matrix_local.context("经典模板缺少 matrix_local")?;
-        let template = Mat4::from_cols_array_2d(&rows).transpose();
-        let base = frame(Vec3::from(self.tail) - Vec3::from(self.head))?;
-        let z = base.transpose() * template.z_axis.truncate().as_dvec3();
-        ensure!(
-            z.is_finite() && z.x.hypot(z.z) > 1e-8,
-            "模板滚转角无效 {}",
-            self.name
-        );
-        Ok(z.x.atan2(z.z))
-    }
+// Blender axis_angle_normalized_to_mat3_ex multiplies each axis pair first.
+fn roll_matrix(axis: Vec3, roll: f32) -> glam::Mat3 {
+    let (sin, cos) = roll.sin_cos();
+    let s = axis * sin;
+    let Vec3 { x, y, z } = axis;
+    let k = 1. - cos;
+    let (xy, xz, yz) = (x * y * k, x * z * k, y * z * k);
+    glam::Mat3::from_cols(
+        Vec3::new(x * x * k + cos, xy + s.z, xz - s.y),
+        Vec3::new(xy - s.z, y * y * k + cos, yz + s.x),
+        Vec3::new(xz + s.y, yz - s.x, z * z * k + cos),
+    )
 }
 
 impl PlacedRig {
     /// Consume named constraint stacks only. No fitted matrices are needed.
     pub(super) fn classic_rest_graph(
         &self,
-        axes: &HashMap<String, Vec3>,
+        edit: &PlacedRig,
         assets: &FaceItAssets,
         stacks: HashMap<String, Vec<Constraint>>,
     ) -> Result<Vec<BoneInput>> {
-        let templates: HashMap<_, _> = assets.bones.iter().map(|b| (b.name.as_str(), b)).collect();
-        let active = self.bones.iter().filter(|b| !b.removed);
+        use glam::Mat3;
+        let rolls: HashMap<String, f32> = serde_json::from_str(include_str!(
+            "../../../../../../assets/faceit/classic-template-roll.json"
+        ))?;
+        let jaw = &assets
+            .entries
+            .iter()
+            .find(|e| e.index == 102)
+            .context("下颌组缺失")?
+            .all;
         let mut rest = HashMap::new();
-        for b in active.clone() {
-            let t = templates.get(b.name.as_str()).context("找不到模板骨")?;
+        for b in edit.bones.iter().filter(|b| !b.removed) {
             let head = Vec3::from(b.head);
-            let pre = frame(*axes.get(&b.name).context("缺少编辑态方向")?)?
-                * DMat3::from_rotation_y(t.roll()?);
-            let post = frame(Vec3::from(b.tail) - head).with_context(|| b.name.clone())?;
-            let z = post.transpose() * pre.z_axis;
-            let basis = post * DMat3::from_rotation_y(z.x.atan2(z.z));
-            let mut m = Mat4::from_mat3(basis.as_mat3());
+            let unit = (Vec3::from(b.tail) - head)
+                .try_normalize()
+                .context("编辑骨段退化")?;
+            let base = zero_roll(unit);
+            let mut roll = *rolls.get(&b.name).context("模板滚转角缺失")?;
+            if jaw.contains(&b.name) {
+                // Blender armature_calc_roll_exec, CALC_ROLL_TAN_POS_X.
+                let mut parent = b.parent.as_ref();
+                while let Some(name) = parent {
+                    let p = edit
+                        .bones
+                        .iter()
+                        .find(|p| &p.name == name)
+                        .context("下颌父骨缺失")?;
+                    let tangent = unit + (Vec3::from(p.head) - Vec3::from(p.tail)).normalize();
+                    parent = p.parent.as_ref();
+                    if tangent.length() < 1e-5 {
+                        continue;
+                    }
+                    let align = tangent.normalize();
+                    let up = align - unit * unit.dot(align);
+                    let z = base.z_axis.normalize();
+                    roll = if unit.dot(align).abs() >= 1. - f32::EPSILON {
+                        0.
+                    } else if up.dot(z) >= 0. {
+                        2. * (0.5 * up.normalize().distance(z)).min(1.).asin()
+                    } else {
+                        std::f32::consts::PI
+                            - 2. * (0.5 * up.normalize().distance(-z)).min(1.).asin()
+                    };
+                    if base.z_axis.cross(up).dot(unit) < 0. {
+                        roll = -roll;
+                    }
+                    break;
+                }
+            }
+            let mut m = Mat4::from_mat3(roll_matrix(unit, roll) * base);
             m.w_axis = head.extend(1.);
             ensure!(
                 m.is_finite() && rest.insert(b.name.as_str(), m).is_none(),
@@ -139,7 +186,60 @@ impl PlacedRig {
                 b.name
             );
         }
-        self.finalize_graph(rest, stacks)
+        let mut graph = edit.finalize_graph(rest, stacks)?;
+        #[cfg(test)]
+        if let Ok(path) = std::env::var("FACEIT_PRE_SCALE") {
+            let rows: HashMap<String, [f32; 18]> = serde_json::from_slice(&std::fs::read(path)?)?;
+            ensure!(rows.len() == graph.len(), "缩放前骨数不一致");
+            for b in &graph {
+                let r = rows.get(&b.name).context("缩放前参考缺骨")?;
+                ensure!(
+                    b.rest.iter().zip(r).all(|(a, e)| (a - e).abs() < 1e-5)
+                        && (b.length.unwrap() - r[16]).abs() < 1e-5,
+                    "缩放前矩阵或长度超差 {}",
+                    b.name
+                );
+            }
+        }
+        // Blender armature_transform_recurse applies object scale to arm_head/arm_tail
+        // and preserves the orientation in each bone's own parent space.
+        let mut resolved = HashMap::<String, (Mat4, f32, Vec3)>::new();
+        while resolved.len() < graph.len() {
+            let before = resolved.len();
+            for (input, bone) in graph
+                .iter_mut()
+                .zip(self.bones.iter().filter(|b| !b.removed))
+            {
+                if resolved.contains_key(&input.name) {
+                    continue;
+                }
+                let (parent, len, anchor) = match &input.parent {
+                    Some(name) => match resolved.get(name) {
+                        Some(p) => *p,
+                        None => continue,
+                    },
+                    None => (Mat4::IDENTITY, 0., Vec3::ZERO),
+                };
+                let pre = Mat3::from_mat4(Mat4::from_cols_array(
+                    input.parent_rest.as_ref().unwrap_or(&input.rest),
+                ));
+                let head = Vec3::from(bone.head);
+                let tail = Vec3::from(bone.tail);
+                let (start, axis) = parent_segment(parent, anchor, head, tail)?;
+                let unit = axis.try_normalize().context("缩放骨段退化")?;
+                let base = zero_roll(unit);
+                let z = inverse_basis(base) * pre.z_axis;
+                let mut local = Mat4::from_mat3(roll_matrix(unit, z.x.atan2(z.z)) * base);
+                local.w_axis = (start + Vec3::Y * len).extend(1.);
+                let world = crate::face::constraint_pose::armature_product(parent, local);
+                input.length = Some(axis.length());
+                input.rest = world.to_cols_array();
+                input.parent_rest = input.parent.as_ref().map(|_| local.to_cols_array());
+                resolved.insert(input.name.clone(), (world, axis.length(), tail));
+            }
+            ensure!(resolved.len() > before, "缩放骨架父子关系无效");
+        }
+        Ok(graph)
     }
 
     pub(super) fn applied_rest_graph(
@@ -180,6 +280,7 @@ impl PlacedRig {
                 parent: b.parent.clone(),
                 rest: rest[b.name.as_str()].to_cols_array(),
                 parent_rest: None,
+                length: None,
                 stack: stacks.remove(&b.name).context("缺少应用后约束")?,
             });
         }
@@ -206,6 +307,7 @@ impl PlacedRig {
                     Vec3::from(bone.tail),
                     Mat4::from_cols_array(&input.rest),
                 )?;
+                input.length = Some(length);
                 input.rest = world.to_cols_array();
                 input.parent_rest = input.parent.as_ref().map(|_| local.to_cols_array());
                 resolved.insert(input.name.clone(), (world, length, Vec3::from(bone.tail)));
@@ -220,10 +322,39 @@ impl PlacedRig {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires isolated FaceIt placement snapshots"]
+    fn classic_neutral_endpoints() -> Result<()> {
+        let root = std::path::PathBuf::from(std::env::var("FACEIT_SNAPSHOT")?);
+        let mut ok = true;
+        for name in ["nren-12_preview", "role-1_export", "role-1"] {
+            let [actual, pose, _] = PlacedRig::reference_stages(&root, name)?;
+            ensure!(!pose.is_empty() && actual.len() == pose.len(), "骨数不符");
+            for (i, label) in ["head", "tail"].into_iter().enumerate() {
+                let mut errors = Vec::new();
+                for (bone, expected) in &pose {
+                    let got = actual.get(bone).context("中性姿态缺骨")?;
+                    let delta = Vec3::from(got[i]) - Vec3::from(expected[i]);
+                    ensure!(delta.is_finite(), "{name} {bone} {label} 非有限值");
+                    if delta != Vec3::ZERO {
+                        errors.push((delta.length(), bone, delta));
+                    }
+                }
+                errors.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
+                let changed = errors.len();
+                ok &= errors.iter().all(|e| e.0 < 1e-5);
+                errors.truncate(3);
+                println!("{name} neutral {label} changed={changed} worst={errors:?}");
+            }
+        }
+        ensure!(ok, "原版静止骨架输入下中性端点超差");
+        Ok(())
+    }
+
+    #[test]
     fn applied_twist_preserves_roll_without_pose_scale() -> Result<()> {
         use glam::Mat3;
         let axis = Vec3::new(-0.3, 0.4, 0.7).normalize();
-        let expected = Mat3::from_axis_angle(axis, -1.3) * zero_roll(axis);
+        let expected = roll_matrix(axis, -1.3) * zero_roll(axis);
         let visual = expected * Mat3::from_diagonal(Vec3::new(0.8, 2., 1.25));
         assert!(applied_basis(axis * 0.002, visual)?.abs_diff_eq(expected, 1e-6));
         assert!(applied_basis(Vec3::ZERO, visual).is_err());

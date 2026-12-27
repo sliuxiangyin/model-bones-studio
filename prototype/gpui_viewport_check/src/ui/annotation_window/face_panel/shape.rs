@@ -1,6 +1,5 @@
-//! 形态键 tab: real shape list for the active action set, weight axis for the
-//! selected key, saved mesh asset transfer, and the existing playback/keyframe
-//! strip until the unified body-animation timeline lands.
+//! Generate, restore, preview and export the selected FaceIt expression sets.
+use super::super::face_preview::axis_bar;
 use super::*;
 use crate::app::{
     StudioPrototype,
@@ -9,23 +8,7 @@ use crate::app::{
 use crate::ui::palette;
 use gpui_kit::StatefulInteractiveElement;
 use gpui_kit::prelude::FluentBuilder;
-use model_core::face::{control_rig::ControlRig, expression_set::ExpressionSet};
-
-use super::super::face_preview::{axis_bar, key_editor, timeline};
-
-fn preset_summary() -> String {
-    let mut total = 0usize;
-    let mut counts = Vec::new();
-    for option in ExpressionSet::ALL {
-        let count = option.file().map_or(0, |file| file.timeline().len());
-        total += count;
-        counts.push(format!("{count} {}", option.label()));
-    }
-    format!(
-        "四套经典动作共 {total} 个预设条目（{}），按动作集分别管理。",
-        counts.join(" · ")
-    )
-}
+use model_core::face::expression_set::ExpressionSet;
 
 pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
     let state = app.annotation_state();
@@ -34,58 +17,138 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
     let names = preview_channel_names(&state);
     let has_preview = state.face_preview.is_some();
     let has_mesh = state.preview_mesh.is_some();
-    let rig = ControlRig::embedded().ok();
-    let effective = effective_controls(&state, &names);
-
-    let generate_label = if has_mesh {
-        "清除网格预览"
-    } else {
-        "生成形态键"
-    };
-    let generate_tip = if has_mesh {
-        "清除当前表情网格预览（工程内形态键缓存保留）"
-    } else {
-        "按当前动作集计算面部权重并烘焙表情网格"
-    };
+    let direct = !state.saved_shape_sets.is_empty();
+    let changed = direct && state.shape_selection != state.saved_shape_sets;
+    let count = |s: ExpressionSet| s.file().map_or(0, |file| file.timeline().len());
+    let total: usize = state.shape_selection.iter().copied().map(count).sum();
     let library = section(
-        "形态键",
+        "选择表情集",
         Some(format!(
-            "{} · {} 键",
-            set.label(),
-            names.len().saturating_sub(1)
+            "已选 {} 套 · 最多 {total} 键",
+            state.shape_selection.len()
         )),
     )
-    .child(note(cx, preset_summary(), true))
+    .child(note(
+        cx,
+        "按勾选顺序生成。未指定舌头时自动跳过 Tongue。",
+        true,
+    ))
+    .child(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .children(ExpressionSet::ALL.into_iter().map(|option| {
+                let index = state.shape_selection.iter().position(|s| *s == option);
+                chip(
+                    format!("shape-select-{:?}", option),
+                    format!(
+                        "{}{}  {}",
+                        index.map_or_else(String::new, |i| format!("{} · ", i + 1)),
+                        option.label(),
+                        count(option)
+                    ),
+                    index.is_some(),
+                )
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_shape_set(option);
+                    cx.notify();
+                }))
+            })),
+    )
     .child(hstack(vec![
         accent_if(
-            !(busy || (!has_mesh && !has_preview)),
-            btn("shape-generate", generate_label)
-                .tooltip(generate_tip)
-                .disabled(busy || (!has_mesh && !has_preview))
+            !busy && !state.shape_selection.is_empty(),
+            btn("shape-batch", "一键生成形态键")
+                .tooltip("保存面部标注并替换所选形态键，备份上一版。身体草稿和源 GLB 不变")
+                .disabled(busy || state.shape_selection.is_empty())
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_face_preview(true);
+                    this.shape_batch(true, None);
                     cx.notify();
                 })),
         )
         .into_any_element(),
-        btn("shape-save-asset", "保存网格")
-            .tooltip("保存当前动作集形态键顶点位移到工程（不覆盖原始 GLB）")
-            .disabled(!can_save_shape(app, &state))
+        btn("shape-reopen", "恢复上次生成")
+            .disabled(busy)
             .on_click(cx.listener(|this, _, _, cx| {
-                this.shape_asset(true);
-                cx.notify();
-            }))
-            .into_any_element(),
-        btn("shape-read-asset", "读取网格")
-            .tooltip("从工程读取当前动作集已保存的形态键网格")
-            .disabled(busy || has_mesh || !has_preview)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.shape_asset(false);
+                this.shape_batch(false, None);
                 cx.notify();
             }))
             .into_any_element(),
     ]))
-    .child(search_box(&app.shape_search));
+    .when(!state.saved_shape_sets.is_empty(), |panel| {
+        panel
+            .child(note(
+                cx,
+                format!(
+                    "跨套组合 · 已启用 {} 个形态键，切换保留权重",
+                    state.shape_weights.len()
+                ),
+                false,
+            ))
+            .child(div().flex().flex_wrap().gap_1().children(
+                state.saved_shape_sets.iter().copied().map(|option| {
+                    chip(
+                        format!("shape-page-{:?}", option),
+                        option.label().to_owned(),
+                        has_mesh && option == set,
+                    )
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.shape_batch(false, Some(option));
+                        cx.notify();
+                    }))
+                }),
+            ))
+    })
+    .child(hstack(vec![
+        btn("shape-zero", "全部归零")
+            .disabled(busy || !has_mesh)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.reset_face_controls();
+                cx.notify();
+            }))
+            .into_any_element(),
+        btn("shape-export-glb", "导出 GLB")
+            .tooltip("将身体骨架与已生成的形态键保存到原模型同目录，重名自动编号，预览权重归零")
+            .disabled(busy || !direct || changed)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.export_shape_glb();
+                cx.notify();
+            }))
+            .into_any_element(),
+        btn("shape-focus", "聚焦面部")
+            .disabled(busy || !has_preview)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.frame_face_controls();
+                cx.notify();
+            }))
+            .into_any_element(),
+    ]))
+    .child(note(
+        cx,
+        if changed {
+            "选择已更改。请重新生成或恢复上次生成后再导出。"
+        } else {
+            "生成后自动保存到工程。修改标注或部件后请重新生成。"
+        },
+        !changed,
+    ));
+    if !direct || !has_mesh || !has_preview {
+        return library;
+    }
+    let library = library
+        .child(note(
+            cx,
+            format!(
+                "{} · 当前页 {} 键",
+                set.label(),
+                names.len().saturating_sub(1)
+            ),
+            false,
+        ))
+        .child(search_box(&app.shape_search));
 
     let query = app.shape_query.trim().to_lowercase();
     let matched: Vec<&String> = names
@@ -110,8 +173,10 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
         );
     }
     for name in &matched {
-        let value = rig
-            .and_then(|rig| rig.amount(&effective, name).ok())
+        let value = state
+            .shape_weights
+            .get(name.as_str())
+            .copied()
             .unwrap_or(0.);
         let label = name.to_string();
         let clicked_label = label.clone();
@@ -157,19 +222,11 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
         .filter(|name| names.iter().any(|n| n == name))
         .or_else(|| names.get(1).cloned())
         .unwrap_or_else(|| "—".into());
-    let lo = rig.map_or(0., |rig| rig.minimum(&effective, &current));
-    let value = rig
-        .and_then(|rig| rig.amount(&effective, &current).ok())
-        .unwrap_or(0.);
-    let fraction = ((value - lo) / (1. - lo)).clamp(0., 1.);
-
+    let lo = 0.;
+    let value = state.shape_weights.get(&current).copied().unwrap_or(0.);
     let dec_name = current.clone();
     let inc_name = current.clone();
-    let weight_axis: AnyElement = if has_preview {
-        axis_bar(fraction, DragKind::Shape, None, cx)
-    } else {
-        note(cx, "生成面部骨架后可拖动形态键权重轴。", true)
-    };
+    let weight_axis = axis_bar(value.clamp(0., 1.), DragKind::Shape, None, cx);
     let value_section = section("形态键权重", None)
         .child(range_head(
             cx,
@@ -211,105 +268,10 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
                 ),
         );
 
-    let edit = section("范围与编辑", Some(format!("{lo:.2} ～ 1.00")))
-        .child(
-            div()
-                .flex()
-                .gap(px(8.))
-                .child(field_box(cx, "最小值", format!("{lo:.2}")))
-                .child(field_box(cx, "最大值", "1.00".into())),
-        )
-        .child(hstack(vec![
-            btn("shape-rename", "重命名")
-                .disabled(true)
-                .tooltip("形态键管理尚未迁移到独立工程")
-                .into_any_element(),
-            btn("shape-mirror", "镜像")
-                .disabled(true)
-                .tooltip("形态键镜像尚未迁移到独立工程")
-                .into_any_element(),
-            btn("shape-copy", "复制")
-                .disabled(true)
-                .tooltip("形态键复制尚未迁移到独立工程")
-                .into_any_element(),
-            btn("shape-delete", "删除")
-                .text_color(palette::danger())
-                .disabled(true)
-                .tooltip("形态键删除弹窗尚未迁移到独立工程")
-                .into_any_element(),
-        ]));
-
-    let manual = section("人工修形", Some("独立修正层".into()))
-        .child(note(
-            cx,
-            "人工修形与自动烘焙数据分开保存；重新生成时保留手动修正。",
-            true,
-        ))
-        .child(
-            btn("shape-sculpt", "进入人工修形")
-                .disabled(true)
-                .tooltip("人工修形工具尚未迁移"),
-        )
-        .child(
-            btn("shape-export", "导出独立 GLB")
-                .disabled(true)
-                .tooltip("独立 GLB 导出尚未迁移（不覆盖原始模型）"),
-        );
-
-    let blocked = busy || app.bake_rx.is_some();
-    let keys = section(
-        "关键帧与播放",
-        Some("时间轴与曲线编辑器暂缓，保留已存动作轨迹".into()),
-    )
-    .child(timeline(
-        app.face_player.as_ref(),
-        state.control_frame,
-        blocked,
-        cx,
-    ))
-    .child(key_editor(
-        state.control_frame,
-        set == ExpressionSet::Arkit,
-        blocked,
-        cx,
-    ));
-
     div()
         .flex()
         .flex_col()
         .gap(px(12.))
         .child(library)
         .child(value_section)
-        .child(edit)
-        .child(manual)
-        .child(keys)
-}
-
-fn field_box(cx: &Cx, label: &'static str, value: String) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .flex_1()
-        .child(
-            div()
-                .text_size(px(palette::text::DETAIL))
-                .text_color(palette::muted())
-                .child(label),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .h(px(26.))
-                .px(px(8.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(palette::border())
-                .bg(palette::input())
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(palette::text::COUNT))
-                .text_color(palette::muted())
-                .child(value),
-        )
 }

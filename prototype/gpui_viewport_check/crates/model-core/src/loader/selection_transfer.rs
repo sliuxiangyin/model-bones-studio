@@ -16,6 +16,15 @@ pub struct BindModifier {
 
 impl BindModifier {
     pub(crate) fn transfer(&self, positions: &[Vec3], weights: &Weights) -> Result<Weights> {
+        ensure!(weights.iter().all(|row| !row.is_empty()), "无有效绑定权重");
+        self.transfer_lid_groups(positions, weights)
+    }
+
+    pub(crate) fn transfer_lid_groups(
+        &self,
+        positions: &[Vec3],
+        weights: &Weights,
+    ) -> Result<Weights> {
         let (evaluated, queries) = self.evaluate_source(positions, weights)?;
         TransferGeometry {
             evaluated: &evaluated,
@@ -46,6 +55,11 @@ impl BindModifier {
         let mut evaluated = Vec::with_capacity(positions.len());
         let mut queries = Vec::with_capacity(positions.len());
         for (&p, row) in positions.iter().zip(weights) {
+            if row.is_empty() {
+                evaluated.push(p);
+                queries.push(query.transform_point3(p));
+                continue;
+            }
             let local = pre.transform_point3(p);
             let mut delta = Vec3::ZERO;
             let mut mass = 0f32;
@@ -60,7 +74,13 @@ impl BindModifier {
                 mass += w;
             }
             ensure!(mass.is_finite() && mass > 0., "无有效绑定权重");
-            evaluated.push(post.transform_point3(local + delta * mass.recip()));
+            // Blender 5.2 armature_deform.cc: only finalize above contrib_threshold.
+            let deformed = if mass > 0.0001 {
+                local + delta * mass.recip()
+            } else {
+                local
+            };
+            evaluated.push(post.transform_point3(deformed));
             queries.push(query.transform_point3(p));
         }
         Ok((evaluated, queries))
@@ -161,11 +181,17 @@ impl TransferGeometry<'_> {
             .into_iter()
             .map(|j| {
                 let row = &weights[j];
+                if row.is_empty() {
+                    return Ok(Vec::new());
+                }
                 let sum: f64 = row.iter().map(|(_, w)| w).sum();
                 ensure!(
                     sum.is_finite() && sum > 0. && row.iter().all(|(_, w)| *w >= 0.),
                     "无效转移权重 {j}"
                 );
+                if row.iter().map(|(_, w)| *w as f32).sum::<f32>() <= 0.0001 {
+                    return Ok(Vec::new());
+                }
                 Ok(row.iter().map(|(n, w)| (n.clone(), w / sum)).collect())
             })
             .collect()

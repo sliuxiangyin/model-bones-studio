@@ -105,7 +105,9 @@ pub fn build_faceit_locators(loaded: &LoadedCharacter) -> crate::face::rig_fit::
             MouthKind::Tongue => &mut locators.tongue,
         };
         if part.vertex_count > 0 {
-            target.get_or_insert_with(Vec::new).extend(positions(part, loaded));
+            target
+                .get_or_insert_with(Vec::new)
+                .extend(positions(part, loaded));
         }
     }
     locators
@@ -114,13 +116,19 @@ pub fn build_faceit_locators(loaded: &LoadedCharacter) -> crate::face::rig_fit::
 fn assigned_parts(loaded: &LoadedCharacter) -> impl Iterator<Item = (MouthKind, &MeshPart)> {
     loaded.classifications.iter().filter_map(|entry| {
         let kind = MouthKind::of(entry.kind)?;
-        let part = loaded.parts.iter().find(|p| p.node == entry.node && p.primitive == entry.primitive)?;
+        let part = loaded
+            .parts
+            .iter()
+            .find(|p| p.node == entry.node && p.primitive == entry.primitive)?;
         let end = part.vertex_start.checked_add(part.vertex_count)?;
         (end <= loaded.vertices.len()).then_some((kind, part))
     })
 }
 
-pub(super) fn positions<'a>(part: &MeshPart, loaded: &'a LoadedCharacter) -> impl Iterator<Item = Vec3> + 'a {
+pub(super) fn positions<'a>(
+    part: &MeshPart,
+    loaded: &'a LoadedCharacter,
+) -> impl Iterator<Item = Vec3> + 'a {
     loaded.vertices[part.vertex_start..part.vertex_start + part.vertex_count]
         .iter()
         .map(|vertex| glb_point_to_sha(Vec3::from_array(vertex.position)))
@@ -155,29 +163,45 @@ fn build(kind: MouthKind, part: &MeshPart, loaded: &LoadedCharacter) -> Option<M
     })
 }
 
-fn local_triangles(part: &MeshPart, loaded: &LoadedCharacter) -> Option<Vec<[u32; 3]>> {
-    let end = part.vertex_start + part.vertex_count;
-    let triangles: Vec<[u32; 3]> = loaded.indices
-        .get(part.index_start..part.index_start.checked_add(part.index_count)?)?
+pub(super) fn local_triangles(part: &MeshPart, loaded: &LoadedCharacter) -> Option<Vec<[u32; 3]>> {
+    let indices = loaded
+        .indices
+        .get(part.index_start..part.index_start.checked_add(part.index_count)?)?;
+    primitive_triangles(indices, part.vertex_start, part.vertex_count)
+}
+
+fn primitive_triangles(indices: &[u32], base: usize, count: usize) -> Option<Vec<[u32; 3]>> {
+    let end = base.checked_add(count)?;
+    if indices.is_empty() || indices.len() % 3 != 0 {
+        return None;
+    }
+    indices
         .chunks_exact(3)
-        .filter_map(|tri| {
+        .map(|tri| {
             let mut local = [0u32; 3];
             for (slot, value) in local.iter_mut().zip(tri) {
                 let index = *value as usize;
-                if index < part.vertex_start || index >= end {
+                if index < base || index >= end {
                     return None;
                 }
-                *slot = (index - part.vertex_start) as u32;
+                *slot = (index - base) as u32;
             }
             Some(local)
         })
-        .collect();
-    Some(triangles)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_indices_reject_partial_or_foreign_faces() {
+        assert_eq!(primitive_triangles(&[7, 9, 8], 7, 3), Some(vec![[0, 2, 1]]));
+        for indices in [&[7, 8, 9, 7, 8, 10][..], &[6, 7, 8], &[7, 8, 9, 7], &[]] {
+            assert!(primitive_triangles(indices, 7, 3).is_none());
+        }
+    }
 
     #[test]
     fn mouth_kind_labels_round_trip() {
@@ -198,7 +222,10 @@ mod tests {
     fn unresolved_teeth_are_not_mouth_parts() {
         assert_eq!(MouthKind::of(PartKind::Teeth), None);
         assert_eq!(MouthKind::of(PartKind::Body), None);
-        assert_eq!(MouthKind::of(PartKind::TeethLower), Some(MouthKind::TeethLower));
+        assert_eq!(
+            MouthKind::of(PartKind::TeethLower),
+            Some(MouthKind::TeethLower)
+        );
         assert_eq!(MouthKind::of(PartKind::Tongue), Some(MouthKind::Tongue));
     }
 }

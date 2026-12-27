@@ -5,7 +5,7 @@ use crate::skinning::{build_adjacency, point_segment_distance};
 mod coarse;
 mod wrist;
 use anyhow::{Result, ensure};
-pub use coarse::CoarseRegions;
+pub use coarse::{CoarseRegions, HandRegion};
 use std::path::Path;
 
 #[derive(serde::Deserialize)]

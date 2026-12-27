@@ -14,6 +14,47 @@ fn part(node: &str, confirmed: bool) -> PartClassification {
 }
 
 #[test]
+fn eye_side_follows_assigned_bone_only_for_generic_eyes() {
+    use crate::config::BoneName;
+    let mut c = part("sphere", true);
+    c.kind = PartKind::Eyeball;
+    assert_eq!(c.resolved_kind(), PartKind::Eyeball);
+    c.bone = Some(BoneName::EyeL.as_str().into());
+    assert_eq!(c.resolved_kind(), PartKind::EyeLeft);
+    c.bone = Some(BoneName::EyeR.as_str().into());
+    assert_eq!(c.resolved_kind(), PartKind::EyeRight);
+    c.kind = PartKind::EyeLeft;
+    assert_eq!(c.resolved_kind(), PartKind::EyeLeft);
+}
+
+#[test]
+fn geometric_lashes_require_eye_proximity_unless_manual() {
+    use crate::config::BoneName;
+    let eyes = [(BoneName::EyeL, 1.), (BoneName::EyeR, -1.)].map(|(bone, x)| LandmarkCandidate {
+        id: bone.as_str(),
+        position: Vec3::X * x,
+        auto_position: Vec3::X * x,
+        edited: false,
+        confirmed: true,
+        confidence: 1.,
+    });
+    for (height, manual, expected) in [
+        (0., false, PartKind::Lash),
+        (-8., false, PartKind::Unknown),
+        (-8., true, PartKind::Lash),
+    ] {
+        let mut p = PartGeometry::from_scene_bounds("sheet".into(), 0, 2, -Vec3::ONE, Vec3::ONE);
+        p.min.z += height;
+        p.max.z += height;
+        let mut c = part("sheet", false);
+        c.kind = PartKind::Lash;
+        c.manual = manual;
+        refine_bindings(&[p], std::slice::from_mut(&mut c), &eyes);
+        assert_eq!(c.kind, expected);
+    }
+}
+
+#[test]
 fn pending_parts_split_by_acceptance() {
     let parts = vec![
         part("衣服-主", false),

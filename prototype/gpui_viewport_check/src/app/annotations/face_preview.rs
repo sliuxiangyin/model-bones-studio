@@ -10,13 +10,26 @@ use model_core::{
 };
 use std::sync::Arc;
 
+#[path = "shape_batch.rs"]
+mod shape_batch;
+
 enum Output {
+    Batch(shape_batch::Ready),
     Bones(
         ExpressionSet,
         Vec<PreviewPose>,
         Arc<model_core::face::control_rig::ControlLayout>,
     ),
-    Mesh(model_core::face::morph::MorphRuntime),
+    Mesh(
+        ExpressionSet,
+        model_core::face::morph::MorphRuntime,
+        &'static str,
+    ),
+}
+
+#[test]
+fn empty_face_draft_is_invalid() {
+    assert!(model_core::face::jaw_package::validate_face_draft(&[]).is_err());
 }
 
 pub(crate) struct PreviewResult {
@@ -26,7 +39,7 @@ pub(crate) struct PreviewResult {
 }
 
 impl PreviewResult {
-    pub(super) fn publish(self, app: &StudioPrototype) -> String {
+    pub(super) fn publish(self, app: &mut StudioPrototype) -> String {
         let current = app.shared_rig.get().is_some_and(|r| {
             app.current_model().as_ref() == Some(&r.model_path)
                 && Arc::ptr_eq(&r.face_locators, &self.locators)
@@ -35,6 +48,11 @@ impl PreviewResult {
             return "模型或部件已更改，请重新预览".into();
         }
         let poses = match self.poses {
+            Ok(Output::Batch(batch)) => {
+                return batch
+                    .publish(app, self.points)
+                    .unwrap_or_else(|e| format!("形态键未更新 · {e:#}"));
+            }
             Ok(poses) => poses,
             Err(message) => return message,
         };
@@ -50,11 +68,15 @@ impl PreviewResult {
         } else {
             Default::default()
         };
-        let mesh = matches!(poses, Output::Mesh(_));
+        let mesh_note = match &poses {
+            Output::Mesh(_, _, note) => Some(*note),
+            Output::Bones(..) | Output::Batch(_) => None,
+        };
         if app
             .annotation_overlay
             .lock()
             .is_ok_and(|mut state| match poses {
+                Output::Batch(_) => unreachable!(),
                 Output::Bones(set, poses, layout) => {
                     let ok = state.publish_face_preview(self.points, poses);
                     if ok {
@@ -64,11 +86,13 @@ impl PreviewResult {
                     }
                     ok
                 }
-                Output::Mesh(runtime) => state.publish_preview_mesh(&self.points, runtime),
+                Output::Mesh(set, runtime, _) => {
+                    state.expression_set == set && state.publish_preview_mesh(&self.points, runtime)
+                }
             })
         {
-            if mesh {
-                "网格预览不含睫毛和未分侧眼球。标注点仍在静止位置。".into()
+            if let Some(note) = mesh_note {
+                format!("{note}未分侧眼球和未分上下的牙齿不参与预览，标注点保持静止。")
             } else {
                 "仅预览变形骨，金点表示骨段起点。修改面部点后请重新预览。".into()
             }
@@ -225,6 +249,8 @@ impl StudioPrototype {
         let snapshot = self.annotation_state();
         if mesh && snapshot.preview_mesh.is_some() {
             if let Ok(mut state) = self.annotation_overlay.lock() {
+                state.saved_shape_sets.clear();
+                state.set_shape_mix(Default::default(), None);
                 state.preview_mesh = None;
                 state.preview_controls = None;
                 state.touch();
@@ -271,7 +297,7 @@ impl StudioPrototype {
             ExpressionSet::Arkit
         });
         if set == ExpressionSet::Tongue && locators.tongue.is_none() {
-            self.annotation_note = "当前模型缺少舌头指定".into();
+            self.annotation_note = "未检测到可用舌头，已跳过舌部预览。".into();
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -286,7 +312,8 @@ impl StudioPrototype {
             let mut points = snapshot.points;
             points.retain(|p| p.set == AnnotationSet::Face);
             let poses = std::panic::catch_unwind(|| match geometry {
-                Some(g) => g.bake_set(&points, &locators, set).map(Output::Mesh),
+                Some(g) => g.bake_set(&points, &locators, set)
+                    .map(|mesh| Output::Mesh(set, mesh, "已计算临时预览，工程形态键未更改。")),
                 None => preview_set(&points, &locators, set).and_then(|poses| {
                     let layout =
                         model_core::face::control_rig::ControlLayout::fit(&points, &locators)?;

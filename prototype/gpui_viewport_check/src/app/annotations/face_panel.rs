@@ -27,7 +27,7 @@ pub(crate) enum FacePanelTab {
 }
 
 impl FacePanelTab {
-    pub(crate) const ALL: [Self; 4] = [Self::Rig, Self::Expr, Self::Ctrl, Self::Shape];
+    pub(crate) const ALL: [Self; 2] = [Self::Shape, Self::Rig];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -151,6 +151,9 @@ impl StudioPrototype {
         self.correction.open = false;
         self.preview_open = true;
         self.preview_tab = tab;
+        if matches!(tab, FacePanelTab::Shape) {
+            self.restore_saved_shapes_on_open();
+        }
     }
 
     /// Collapse the drawer and retain the selected tab for the next visit.
@@ -217,6 +220,7 @@ impl StudioPrototype {
     pub(crate) fn reset_face_controls(&mut self) {
         self.face_player = None;
         if let Ok(mut state) = self.annotation_overlay.lock() {
+            state.set_shape_mix(Default::default(), None);
             state.control_drag = None;
             state.custom_slider = None;
             state.preview_controls = None;
@@ -229,8 +233,13 @@ impl StudioPrototype {
         self.annotation_note.clear();
     }
 
-    /// Adjust one preview shape's weight through the shared Control Rig.
     pub(crate) fn set_face_shape_weight(&mut self, name: &str, value: f32) {
+        if self.annotation_busy() { return; }
+        if let Ok(mut state) = self.annotation_overlay.lock() && !state.saved_shape_sets.is_empty() {
+            self.face_player = None;
+            state.adjust_shape(name, value);
+            return;
+        }
         self.face_player = None;
         let result = (|| -> Result<()> {
             let mut state = self

@@ -102,12 +102,41 @@ impl PoseGraph {
             .iter()
             .map(|&time| {
                 ensure!(time <= last, "帧号越界 {time}");
-                let label=if time==0 {"neutral".to_owned()} else {format!("frame_{time}")};
+                let label = if time == 0 {
+                    "neutral".to_owned()
+                } else {
+                    format!("frame_{time}")
+                };
                 let mut f = self.local_frame(file, &ids, time, &label)?;
                 if time > 1 && time % 10 != 1 {
                     let (peak, name, entry) = entries[((time - 2) / 10) as usize];
                     if time == peak as u32 {
                         f.label = name.into();
+                    }
+                    // FaceIt animate_operators.py 802–805, 1581–1597: REPLACE
+                    // clears the close key, then copies only jaw_master and locks it.
+                    let open = match name {
+                        "jawDropLipTowards" => Some("jawDrop"),
+                        "mouthClose" => Some("jawOpen"),
+                        _ => None,
+                    };
+                    if let Some((start, _, _)) =
+                        open.and_then(|key| entries.iter().find(|e| e.1 == key))
+                    {
+                        let src = self.local_frame(
+                            file,
+                            &ids,
+                            *start as u32 - (peak as u32 - time),
+                            name,
+                        )?;
+                        for (bone, matrix) in &mut f.basis {
+                            *matrix = if bone == "jaw_master" {
+                                src.basis[bone]
+                            } else {
+                                Mat4::IDENTITY.to_cols_array()
+                            };
+                        }
+                        f.properties.insert(LOCK.to_owned(), 1.);
                     }
                     match entry.procedural.as_str() {
                         "NONE" => (),

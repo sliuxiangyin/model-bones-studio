@@ -250,6 +250,8 @@ impl AnnotationOverlayState {
             self.custom_slider = None;
         }
         if let Some(preview) = &self.face_preview {
+            self.shape_weights.clear();
+            self.mixed_preview = None;
             if step == 0 {
                 self.preview_controls = None;
             }
@@ -279,6 +281,9 @@ impl AnnotationOverlayState {
         self.control_drag = None;
         self.control_selected = None;
         self.control_hover = None;
+        self.saved_shape_sets.clear();
+        self.shape_weights.clear();
+        self.mixed_preview = None;
         self.preview_mesh = None;
         self.preview_controls = None;
         self.face_preview = Some(Arc::new(preview));
@@ -308,12 +313,37 @@ impl AnnotationOverlayState {
         true
     }
 
+    pub fn set_shape_mix(&mut self, weights: std::collections::BTreeMap<String, f32>, mixed: Option<MorphRuntime>) {
+        self.shape_weights = weights;
+        self.mixed_preview = mixed.map(|r| PreviewMesh(Arc::new(r)));
+        self.touch();
+    }
+
+    pub fn adjust_shape(&mut self, name: &str, value: f32) -> bool {
+        if self.saved_shape_sets.is_empty() || !value.is_finite() || name == "neutral"
+            || !self.preview_names().is_some_and(|names| names.iter().any(|n| n == name)) {
+            return false;
+        }
+        if value <= 0. { self.shape_weights.remove(name); }
+        else { self.shape_weights.insert(name.to_owned(), value.min(1.)); }
+        self.preview_index = 0;
+        self.preview_controls = None;
+        self.control_drag = None;
+        self.custom_slider = None;
+        self.show_face = true;
+        self.touch();
+        true
+    }
+
     pub fn clear_face_preview(&mut self) {
         self.rig_config=Default::default();
         self.control_layout = None;
         self.control_drag = None;
         self.control_selected = None;
         self.control_hover = None;
+        self.saved_shape_sets.clear();
+        self.shape_weights.clear();
+        self.mixed_preview = None;
         self.preview_mesh = None;
         self.preview_controls = None;
         self.preview_index = 0;

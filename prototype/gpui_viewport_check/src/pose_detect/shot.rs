@@ -43,6 +43,7 @@ impl Default for BodyShotOptions {
 ///
 /// 坐标说明：渲染发生在 **GLB 的 Y-up 空间**，与 `face::shot` 一致；
 /// 回投影得到的是 GLB 空间点，转 SHA 空间用 `face_bones::glb_point_to_sha`。
+#[allow(dead_code)] // single-shot CLI helper; captures reuse `render_body_frame_with`.
 pub fn render_body_frame(
     model_path: &Path,
     options: &BodyShotOptions,

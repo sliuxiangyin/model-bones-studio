@@ -65,32 +65,14 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
             true,
         ));
 
-    let can_rebuild = app.can_rebuild_binding();
-    let binding = section("自动绑定", Some("Bone Heat / Smart Bind".into()))
-        .child(accent_if(
-            can_rebuild,
-            btn("rig-auto-bind", "自动绑定 · 计算权重")
-                .tooltip("按已保存标注重新计算骨架与权重，等同标注页的“重算骨架与权重”")
-                .disabled(!can_rebuild)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.rebuild_binding(cx);
-                })),
-        ))
-        .child(hstack(vec![
-            btn("rig-rebind", "重新绑定")
-                .disabled(true)
-                .tooltip("独立重新绑定入口尚未迁移；请用上方按已保存标注重算")
-                .into_any_element(),
-            btn("rig-unbind", "解除绑定")
-                .disabled(true)
-                .tooltip("解除面部绑定尚未迁移")
-                .into_any_element(),
-        ]))
-        .child(note(
-            cx,
-            "权重随保存与重算更新；异常明细见标注/校正诊断。",
-            true,
-        ));
+    let binding = section("自动绑定", None)
+        .child(note(cx, "生成形态键时自动计算面部骨架和蒙皮权重。", true))
+        .child(btn("rig-shapes", "选择表情集")
+            .disabled(app.annotation_busy())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open_face_panel(FacePanelTab::Shape);
+                cx.notify();
+            })));
 
     let entries = app.part_entries();
     let parts = section("部件状态", Some("4 类".into()))

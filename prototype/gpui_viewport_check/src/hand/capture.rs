@@ -1,5 +1,9 @@
 //! 只产生候选，不改相机、草稿或伴随文件。左右手共享一次加载和全身定位。
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::mpsc,
+};
 
 use anyhow::{Context, Result, ensure};
 use glam::{Vec2, Vec3};
@@ -10,7 +14,8 @@ use super::{geometry, landmarker};
 use crate::config::BoneName;
 use crate::face_shot::{FaceFrame, FaceShotOptions, render_face_frame_with};
 use crate::hand_bones;
-use crate::loader::LoadedCharacter;
+use crate::loader::{BodyRegion, LoadedCharacter};
+use crate::pose_detect::shot::{BodyShotOptions, render_body_frame_with};
 use crate::render::backend::GpuRenderer;
 use crate::runtime;
 
@@ -32,26 +37,70 @@ struct Session<'a> {
     loaded: LoadedCharacter,
     renderer: GpuRenderer,
     placements: HashMap<bool, HandPlacement>,
-    focus: Option<Vec3>,
 }
 
-pub fn overview(model: &Path, left: bool) -> Result<Frame> {
-    let mut raw = crate::pose_detect::shot::render_body_frame(model, &Default::default())?;
-    let image = RgbaImage::from_raw(raw.width, raw.height, std::mem::take(&mut raw.color))
-        .context("全身图尺寸无效")?;
-    Ok(Frame {
-        image,
-        raw,
-        rotation: Vec2::X,
-        left,
-        wrist: Vec3::ZERO,
-        region: vec![],
-        dorsal: None,
-        scale: 1.,
-        ordered: false,
-    })
+/// One close-up request. The worker keeps one loaded renderer across requests,
+/// so opening, flipping, rotating and re-framing never reload the model.
+#[derive(Clone, Copy)]
+pub struct ShotRequest {
+    pub left: bool,
+    pub overview: bool,
+    pub flip: bool,
+    pub turn: i32,
+    pub focus: Option<Vec3>,
 }
 
+pub struct Worker {
+    commands: mpsc::Sender<ShotRequest>,
+    replies: mpsc::Receiver<Result<Frame>>,
+}
+
+impl Worker {
+    pub fn spawn(model: PathBuf) -> Self {
+        let (commands, requests) = mpsc::channel::<ShotRequest>();
+        let (replies_tx, replies) = mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("hand-preview".into())
+            .spawn(move || {
+                // Close-up framing comes from body labels; never run pose placement here.
+                let mut session: Option<Result<Session>> = None;
+                while let Ok(request) = requests.recv() {
+                    let result = (|| {
+                        let session = session
+                            .get_or_insert_with(|| Session::new(&model, Some(HashMap::new())));
+                        let session = session
+                            .as_mut()
+                            .map_err(|err| anyhow::anyhow!("{err:#}"))?;
+                        if request.overview {
+                            session.overview(request.left)
+                        } else {
+                            session.shoot(
+                                request.left,
+                                request.flip,
+                                request.turn,
+                                false,
+                                request.focus,
+                            )
+                        }
+                    })();
+                    if replies_tx.send(result).is_err() {
+                        break;
+                    }
+                }
+            });
+        Self { commands, replies }
+    }
+
+    pub fn request(&self, request: ShotRequest) -> bool {
+        self.commands.send(request).is_ok()
+    }
+
+    pub fn try_recv(&self) -> std::result::Result<Result<Frame>, mpsc::TryRecvError> {
+        self.replies.try_recv()
+    }
+}
+
+#[cfg(test)]
 pub fn frame(
     model: &Path,
     left: bool,
@@ -59,9 +108,8 @@ pub fn frame(
     turn: i32,
     focus: Option<Vec3>,
 ) -> Result<Frame> {
-    let mut session = Session::new(model, focus.map(|_| HashMap::new()))?;
-    session.focus = focus;
-    session.shoot(left, flip, turn, false)
+    let mut session = Session::new(model, Some(HashMap::new()))?;
+    session.shoot(left, flip, turn, false, focus)
 }
 
 pub(crate) fn automatic(
@@ -69,10 +117,13 @@ pub(crate) fn automatic(
     sides: [bool; 2],
     anchors: Option<bake::Placements>,
 ) -> [Result<[Vec3; 21]>; 2] {
-    let local = anchors.is_none() && sides[0] != sides[1];
+    // Body labels frame and crop the hand first. Pose placement is a second
+    // opinion only when that attempt fails and the caller supplied no anchor.
+    let had_anchors = anchors.is_some();
+    let supplied: bake::Placements = anchors.unwrap_or_default();
     let mut session = sides
         .contains(&true)
-        .then(|| Session::new(model, if local { Some(HashMap::new()) } else { anchors }));
+        .then(|| Session::new(model, Some(supplied)));
     std::array::from_fn(|i| {
         ensure!(sides[i], "未请求该侧");
         let session = session
@@ -81,7 +132,7 @@ pub(crate) fn automatic(
             .as_mut()
             .map_err(|err| anyhow::anyhow!("{err:#}"))?;
         let first = session.detect_side(i == 0);
-        if !local || first.is_ok() {
+        if first.is_ok() || had_anchors || session.placements.contains_key(&(i == 0)) {
             return first;
         }
         session.placements = bake::detect_hand_placement(&session.loaded, &mut session.renderer);
@@ -96,14 +147,14 @@ pub(crate) fn automatic(
 
 impl Session<'_> {
     fn detect_side(&mut self, left: bool) -> Result<[Vec3; 21]> {
-        let frame = self.shoot(left, false, 0, true)?;
+        let frame = self.shoot(left, false, 0, true, None)?;
         let first = frame.detect_dorsal();
         if first.is_ok() || frame.ordered {
             return first;
         }
         // A flat palm fixes only the plane. Confirm its sign from the ordered
         // 21-point chain. Never accept a palm view or an arbitrary oblique angle.
-        let second = self.shoot(left, true, 0, true)?.detect_dorsal();
+        let second = self.shoot(left, true, 0, true, None)?.detect_dorsal();
         second.map_err(|e| anyhow::anyhow!("{}；反向复核：{e}", first.unwrap_err()))
     }
 }
@@ -137,17 +188,48 @@ impl<'a> Session<'a> {
             loaded,
             renderer,
             placements,
-            focus: None,
         })
     }
 
-    fn shoot(&mut self, left: bool, flip: bool, turn: i32, strict: bool) -> Result<Frame> {
+    fn overview(&mut self, left: bool) -> Result<Frame> {
+        let options = BodyShotOptions {
+            width: SHOT_SIZE,
+            height: SHOT_SIZE,
+            ..BodyShotOptions::default()
+        };
+        let mut raw = render_body_frame_with(&mut self.renderer, &self.loaded, &options)?;
+        let image = RgbaImage::from_raw(raw.width, raw.height, std::mem::take(&mut raw.color))
+            .context("全身图尺寸无效")?;
+        Ok(Frame {
+            image,
+            raw,
+            rotation: Vec2::X,
+            left,
+            wrist: Vec3::ZERO,
+            region: vec![],
+            dorsal: None,
+            scale: 1.,
+            ordered: false,
+        })
+    }
+
+    fn shoot(
+        &mut self,
+        left: bool,
+        flip: bool,
+        turn: i32,
+        strict: bool,
+        focus: Option<Vec3>,
+    ) -> Result<Frame> {
         let name = if left {
             BoneName::HandL
         } else {
             BoneName::HandR
         };
         let coarse = &self.loaded.coarse_regions;
+        let positions = &self.loaded.body_mesh.positions;
+        let labels = &self.loaded.display_regions.labels;
+        let hand = coarse.hand_region(&self.loaded.body_mesh, left);
         let estimate = coarse.hand(left);
         let wrist_id = if left { "wrist_l" } else { "wrist_r" };
         let manual = self
@@ -155,7 +237,6 @@ impl<'a> Session<'a> {
             .landmarks
             .iter()
             .find(|p| p.id == wrist_id && p.edited);
-        let positions = &self.loaded.body_mesh.positions;
         let (low, high) = positions
             .iter()
             .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), v| {
@@ -167,7 +248,12 @@ impl<'a> Session<'a> {
                 && manual.is_none()
                 && estimate.is_none_or(|[w, _]| p.wrist.distance(w) < 0.10 * scale)
         });
-        let (wrist, center) = if let Some(p) = pose {
+        // Effective body labels own framing when they carry a hand; pose
+        // placement and geometry only frame unlabelled hands.
+        let (wrist, center) = if let Some(hand) = &hand {
+            let wrist = manual.map_or(hand.wrist, |p| p.position);
+            (wrist, wrist.lerp(hand.tip, 0.45))
+        } else if let Some(p) = pose {
             (p.wrist, glb_to_sha(p.center))
         } else if let Some([w, tip]) = estimate {
             let w = manual.map_or(w, |p| p.position);
@@ -183,7 +269,7 @@ impl<'a> Session<'a> {
                 (bone.head + bone.tail) * 0.5,
             )
         };
-        let (wrist, center) = if let Some(focus) = self.focus {
+        let (wrist, center) = if let Some(focus) = focus {
             let elbow = if left { "elbow_l" } else { "elbow_r" };
             let origin = self
                 .loaded
@@ -198,16 +284,17 @@ impl<'a> Session<'a> {
         };
         let forward = center - wrist;
         let axis = forward.try_normalize().context("手腕与掌心重合")?;
-        let mask = strict
-            .then(|| coarse.hand_mask(&self.loaded.body_mesh, left, wrist, center))
-            .flatten();
         let region: Vec<_> = positions
             .iter()
             .enumerate()
-            .filter_map(|(i, &p)| mask.as_ref().is_none_or(|m| m[i]).then_some(p))
-            .filter(|p| {
-                let v = *p - wrist;
-                v.dot(axis) > -0.025 * scale && v.length() < 0.225 * scale
+            .filter_map(|(i, &p)| {
+                let in_hand = match &hand {
+                    Some(_) => labels.get(i) == Some(&BodyRegion::Hand(left)),
+                    None => true,
+                };
+                let v = p - wrist;
+                (in_hand && v.dot(axis) > -0.025 * scale && v.length() < 0.225 * scale)
+                    .then_some(p)
             })
             .collect();
         ensure!(!region.is_empty(), "腕部附近没有网格");
@@ -215,7 +302,7 @@ impl<'a> Session<'a> {
             .iter()
             .map(|p| (*p - wrist).dot(axis))
             .fold(0.0_f32, f32::max);
-        let center = self.focus.unwrap_or(wrist + axis * reach * 0.47);
+        let center = focus.unwrap_or(wrist + axis * reach * 0.47);
         let palm = geometry::palm_region(&region, center, 0.065 * scale);
         let axes = geometry::principal_axes(&palm);
         let dorsal = pose
@@ -253,18 +340,27 @@ impl<'a> Session<'a> {
         let shot = |renderer: &mut GpuRenderer| {
             render_face_frame_with(renderer, self.model, &options, None)
         };
-        let mut raw = match mask {
+        // The close-up always crops to the target hand and its wrist cuff so no
+        // other body part can appear behind it. Unlabelled hands keep the old
+        // strict-only geometry mask.
+        let labelled = hand.is_some();
+        let mut keep = hand.map(|hand| hand.keep);
+        if keep.is_none() {
+            keep = strict
+                .then(|| coarse.hand_mask(&self.loaded.body_mesh, left, wrist, center))
+                .flatten();
+        }
+        let mut raw = match keep {
             Some(mut keep) => {
-                // Only extend the depth/render mask. Keep the palm PCA, camera and fit tests unchanged.
-                let boundary = estimate.map_or(wrist, |[w, _]| w);
-                let radius = reach * 0.55;
-                let arm = crate::loader::BodyRegion::Forearm(left);
-                for ((visible, &p), &label) in keep
-                    .iter_mut()
-                    .zip(positions)
-                    .zip(&self.loaded.display_regions.labels)
-                {
-                    *visible |= label == arm && p.distance_squared(boundary) <= radius * radius;
+                if !labelled {
+                    // Only extend the depth/render mask. Keep the palm PCA, camera and fit tests unchanged.
+                    let boundary = estimate.map_or(wrist, |[w, _]| w);
+                    let radius = reach * 0.55;
+                    let arm = BodyRegion::Forearm(left);
+                    for ((visible, &p), &label) in keep.iter_mut().zip(positions).zip(labels) {
+                        *visible |=
+                            label == arm && p.distance_squared(boundary) <= radius * radius;
+                    }
                 }
                 self.renderer.with_body_crop(
                     &self.loaded.parts,
@@ -613,6 +709,55 @@ mod tests {
                     .as_mut()
                     .map_err(|e| anyhow::anyhow!("{name} left={left}: {e}"))?;
                 ensure!(points.iter().all(|p| p.is_finite()));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "需要 GLB、GPU 和 MediaPipe"]
+    fn closeup_keeps_only_labelled_hand() -> Result<()> {
+        runtime::configure_mediapipe()?;
+        let model = std::env::var_os("MODEL_BONES_HAND_MODEL")
+            .map(PathBuf::from)
+            .unwrap_or(runtime::model_path()?);
+        let mut session = Session::new(&model, Some(HashMap::new()))?;
+        for left in [true, false] {
+            let started = std::time::Instant::now();
+            let frame = session.shoot(left, false, 0, false, None)?;
+            eprintln!("left={left} shoot={:?}", started.elapsed());
+            ensure!(frame.region.len() > 32, "hand region too small");
+            let (mut visible, mut far) = (0usize, 0usize);
+            for y in (0..SHOT_SIZE).step_by(4) {
+                for x in (0..SHOT_SIZE).step_by(4) {
+                    let uv = [
+                        (x as f32 + 0.5) / SHOT_SIZE as f32,
+                        (y as f32 + 0.5) / SHOT_SIZE as f32,
+                    ];
+                    let Some(p) = frame.point(uv) else {
+                        continue;
+                    };
+                    visible += 1;
+                    if !frame
+                        .region
+                        .iter()
+                        .any(|q| q.distance(p) < 0.05 * frame.scale)
+                    {
+                        far += 1;
+                    }
+                }
+            }
+            eprintln!(
+                "left={left} visible={visible} far={far} region={}",
+                frame.region.len()
+            );
+            ensure!(visible > 0, "no hand pixels rendered");
+            ensure!(far == 0, "close-up draws non-hand geometry: {far}/{visible}");
+            if let Ok(dir) = std::env::var("MODEL_BONES_HAND_SHOT_OUT") {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir)?;
+                let file = if left { "hand-left.png" } else { "hand-right.png" };
+                frame.image.save(dir.join(file))?;
             }
         }
         Ok(())

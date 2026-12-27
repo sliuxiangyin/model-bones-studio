@@ -241,6 +241,123 @@ mod batch_samples {
 
     #[test]
     #[ignore = "requires isolated head, oral and action snapshots"]
+    fn classic_full_mesh_tracks() -> Result<()> {
+        #[derive(Deserialize)]
+        struct Parts {
+            parts: Vec<Object>,
+        }
+        let root = PathBuf::from(env::var("FACEIT_SNAPSHOT")?);
+        let name = env::var("FACEIT_APPLIED_MODEL")?;
+        let scratch = root.join("scratch");
+        let (points, locators) = studio_inputs(&root, &name)?;
+        let assets = FaceItAssets::load()?;
+        let binding = ClassicBinding::fit(&assets, &template(&assets)?, &points, &locators)?;
+        let head: Head =
+            serde_json::from_slice(&fs::read(root.join(format!("{name}.batch-input.json")))?)?;
+        let raw: Parts =
+            serde_json::from_slice(&fs::read(root.join(format!("{name}.parts.json")))?)?;
+        let mouths = raw
+            .parts
+            .into_iter()
+            .enumerate()
+            .map(mouth)
+            .collect::<Result<Vec<_>>>()?;
+        let eyes: Vec<Object> =
+            serde_json::from_slice(&fs::read(scratch.join(format!("{name}.eyes.json")))?)?;
+        let coords: Vec<_> = eyes
+            .iter()
+            .map(|o| {
+                o.positions
+                    .iter()
+                    .copied()
+                    .map(Vec3::from)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let v: Vec<_> = head.positions.into_iter().map(Vec3::from).collect();
+        let mut parts = vec![ClassicPart {
+            node: 0,
+            primitive: 0,
+            mesh: ClassicMesh::Head(&v, &head.triangles),
+        }];
+        for m in &mouths {
+            parts.push(ClassicPart {
+                node: parts.len(),
+                primitive: m.primitive,
+                mesh: ClassicMesh::Mouth(m),
+            });
+        }
+        for (obj, vertices) in eyes.iter().zip(&coords) {
+            ensure!(vertices.len() > 3 && !obj.triangles.is_empty());
+            let mesh = match obj.group.as_str() {
+                "faceit_left_eyeball" => ClassicMesh::LeftEye(vertices),
+                "faceit_right_eyeball" => ClassicMesh::RightEye(vertices),
+                "faceit_eyelashes" => ClassicMesh::Eyelashes(vertices, &obj.triangles),
+                _ => anyhow::bail!("未知眼部组"),
+            };
+            parts.push(ClassicPart {
+                node: parts.len(),
+                primitive: 0,
+                mesh,
+            });
+        }
+        compare_full_sets(&binding, &parts, &scratch, &name, locators.tongue.is_some())
+    }
+
+    fn compare_full_sets(
+        binding: &ClassicBinding,
+        parts: &[ClassicPart<'_>],
+        scratch: &std::path::Path,
+        name: &str,
+        has_tongue: bool,
+    ) -> Result<()> {
+        use crate::face::expression_set::ExpressionSet;
+        let mut ok = true;
+        for (set, key, count) in [
+            (ExpressionSet::Audio2Face, "A2F", 46),
+            (ExpressionSet::Tongue, "TONGUE", 11),
+            (ExpressionSet::Phoneme, "PHONEMES", 21),
+            (ExpressionSet::Arkit, "ARKIT", 52),
+        ] {
+            if set == ExpressionSet::Tongue && !has_tongue {
+                continue;
+            }
+            let dir = scratch.join(format!("{name}.{key}"));
+            let labels: Vec<String> = serde_json::from_slice(&fs::read(dir.join("labels.json"))?)?;
+            let frames = binding.graph().classic_local_peaks(&set.file()?)?;
+            assert_eq!(labels.len(), count + 1);
+            assert!(
+                frames.iter().map(|f| &f.label).eq(&labels),
+                "{key} {labels:?}"
+            );
+            let baked = binding.bake_parts(parts, &frames, 0.)?;
+            assert_eq!(baked.len(), parts.len());
+            for (i, (out, part)) in baked.iter().zip(parts).enumerate() {
+                let (rest, group): (&[Vec3], &str) = match part.mesh {
+                    ClassicMesh::Head(v, _) => (v, "head"),
+                    ClassicMesh::Mouth(m) => (&m.positions, &m.node),
+                    ClassicMesh::LeftEye(v) => (v, "left"),
+                    ClassicMesh::RightEye(v) => (v, "right"),
+                    ClassicMesh::Eyelashes(v, _) => (v, "lash"),
+                };
+                assert_eq!(out.node, i);
+                assert_eq!(out.morphs.vertex_count, rest.len());
+                assert!(out.morphs.shapes.iter().map(|s| &s.name).eq(&labels));
+                let label = format!("{name} {key} {i} {group} n={}", rest.len());
+                ok &= compare(
+                    rest,
+                    &out.morphs,
+                    Some(dir.join(format!("{i}.f32"))),
+                    &label,
+                )? < 1e-5;
+            }
+        }
+        ensure!(ok, "完整网格超差");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires isolated head, oral and action snapshots"]
     fn classic_batch_tracks() -> Result<()> {
         let root = PathBuf::from(env::var("FACEIT_SNAPSHOT")?);
         let (points, locators) = studio_inputs(&root, &env::var("FACEIT_APPLIED_MODEL")?)?;

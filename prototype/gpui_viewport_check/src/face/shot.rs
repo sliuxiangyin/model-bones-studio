@@ -380,7 +380,7 @@ pub fn run_with_morph(
     }
     let names = renderer.morph_names().to_vec();
     if names.is_empty() {
-        bail!("模型没有形态键 sidecar，先跑 --faceit-bake");
+        bail!("模型没有形态键 sidecar");
     }
     for (name, weight) in shapes {
         if !renderer.set_morph_weight(name, *weight) {

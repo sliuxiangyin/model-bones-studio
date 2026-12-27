@@ -3,6 +3,55 @@ use super::*;
 use crate::face::expression_set::ExpressionSet;
 use sha2::{Digest, Sha256};
 
+#[test]
+fn eyelash_geometry_routes_and_invalidates_asset() -> Result<()> {
+    let mut g =
+        PreviewGeometry::sample(vec![Vec3::ZERO, Vec3::X, Vec3::Y], vec![[0, 1, 2]], vec![]);
+    let loc = LocatorInputs::default();
+    let header = |g: &PreviewGeometry| g.asset_header(&[], &loc, &[]);
+    let original = header(&g)?;
+    let base = g.total;
+    for (i, kind) in [
+        PartKind::EyeLeft,
+        PartKind::EyeRight,
+        PartKind::Lash,
+        PartKind::Lash,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        g.eyes.push(EyePart {
+            base: base + i * 3,
+            kind,
+            positions: g.positions.clone(),
+            triangles: vec![[0, 1, 2]],
+        });
+        g.total += 3;
+    }
+    assert!(matches!(g.eyes[0].classic_mesh()?, ClassicMesh::LeftEye(_)));
+    assert!(matches!(
+        g.eyes[1].classic_mesh()?,
+        ClassicMesh::RightEye(_)
+    ));
+    assert!(matches!(
+        g.eyes[2].classic_mesh()?,
+        ClassicMesh::Eyelashes(_, _)
+    ));
+    let saved = header(&g)?;
+    assert_ne!(saved, original);
+    g.eyes[3].triangles[0].swap(1, 2);
+    assert_ne!(saved, header(&g)?);
+    g.eyes[3].base -= 1;
+    assert!(header(&g).is_err());
+    g.eyes[3].base += 1;
+    g.eyes[3].triangles.clear();
+    assert!(header(&g).is_err());
+    g.eyes.clear();
+    g.missing_oral = true;
+    assert!(header(&g).is_err());
+    Ok(())
+}
+
 impl PreviewGeometry {
     fn asset_header(
         &self,
@@ -10,6 +59,7 @@ impl PreviewGeometry {
         loc: &LocatorInputs,
         names: &[String],
     ) -> Result<Vec<u8>> {
+        self.validate_parts()?;
         let mut hash = Sha256::new();
         let mut add = |bytes: &[u8]| {
             hash.update((bytes.len() as u64).to_le_bytes());
@@ -43,8 +93,12 @@ impl PreviewGeometry {
         for p in &self.eyes {
             add(format!("{:?}:{}", p.kind, p.base).as_bytes());
             add(bytemuck::cast_slice(&p.positions));
+            if p.kind == PartKind::Lash {
+                add(bytemuck::cast_slice(&p.triangles));
+            }
         }
-        let mut out = b"FCSHAPE1".to_vec();
+        // Relative keys with FaceIt's mouthClose correction. Reject raw pose caches.
+        let mut out = b"FCSHAPE4".to_vec(); // Stretch To calibration in inherited Y space
         out.extend(hash.finalize());
         Ok(out)
     }
@@ -109,7 +163,7 @@ fn validate(
 fn decode(total: usize, names: Vec<String>, header: &[u8], bytes: &[u8]) -> Result<MorphRuntime> {
     ensure!(
         cfg!(target_endian = "little") && bytes.starts_with(header),
-        "模型、标注、部件或动作集已改变，请重新烘焙"
+        "模型、标注、部件、表情集或烘焙版本已改变，请重新生成形态键"
     );
     let (data, sum) = bytes
         .split_at_checked(bytes.len().saturating_sub(32))
@@ -156,4 +210,43 @@ fn shape_asset_validation() -> Result<()> {
     assert!(decode(2, names.clone(), b"FCSHAPE1", &buf).is_err());
     assert!(validate(2, &names, &[0, 1, 0], &[]).is_err());
     Ok(())
+}
+
+// Each page is the existing checksummed shape asset. Keep the ordered, resolved names with it.
+pub fn pack(pages: Vec<(ExpressionBatch, Vec<u8>)>) -> Result<Vec<u8>> {
+    let index: Vec<_> = pages
+        .iter()
+        .map(|(b, data)| (b.set, &b.names, data.len()))
+        .collect();
+    let mut bytes = b"FSET1\n".to_vec();
+    serde_json::to_writer(&mut bytes, &index)?;
+    bytes.push(b'\n');
+    for (_, data) in pages {
+        bytes.extend(data);
+    }
+    Ok(bytes)
+}
+pub fn unpack(bytes: &[u8]) -> Result<Vec<(ExpressionSet, &[u8])>> {
+    let body = bytes.strip_prefix(b"FSET1\n").context("形态键包格式错误")?;
+    let end = body
+        .iter()
+        .take(65536)
+        .position(|&b| b == b'\n')
+        .context("形态键目录缺失")?;
+    let index: Vec<(ExpressionSet, Vec<String>, usize)> = serde_json::from_slice(&body[..end])?;
+    let sets: Vec<_> = index.iter().map(|i| i.0).collect();
+    let plan = ExpressionBatch::plan(&sets)?;
+    let mut rest = &body[end + 1..];
+    let mut pages = Vec::new();
+    for ((set, names, len), expected) in index.into_iter().zip(plan) {
+        ensure!(
+            names == expected.names && len > 0 && len <= rest.len(),
+            "形态键目录不匹配"
+        );
+        let (page, tail) = rest.split_at(len);
+        pages.push((set, page));
+        rest = tail;
+    }
+    ensure!(rest.is_empty(), "形态键包存在多余数据");
+    Ok(pages)
 }

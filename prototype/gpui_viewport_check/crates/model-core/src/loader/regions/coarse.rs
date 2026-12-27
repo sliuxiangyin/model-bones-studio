@@ -2,6 +2,17 @@
 use super::{BodyMesh, BodyRegion, Evidence, Path, build_adjacency, channels};
 use glam::Vec3;
 
+/// Isolated close-up vertex set from the effective body labels: the labelled
+/// hand plus a short forearm cuff at the wrist seam so the wrist landmark has
+/// adjacent depth to hit. `keep` follows body-mesh vertex order.
+
+/// One hand cut from effective labels for an isolated close-up render.
+pub struct HandRegion {
+    pub keep: Vec<bool>,
+    pub wrist: Vec3,
+    pub tip: Vec3,
+}
+
 #[derive(Debug)]
 pub struct CoarseRegions {
     pub(super) edges: Vec<Vec<u32>>,
@@ -167,6 +178,63 @@ impl CoarseRegions {
         self.hands[usize::from(!left)]
     }
 
+    /// Vertices to draw and fit for one hand alone. Requires a labelled hand
+    /// adjoining a labelled forearm; callers keep their geometry fallback when
+    /// no such seam exists.
+    pub fn hand_region(&self, mesh: &BodyMesh, left: bool) -> Option<HandRegion> {
+        use BodyRegion::*;
+        let points = &mesh.positions;
+        if points.len() != self.hints.len() {
+            return None;
+        }
+        let (hand, forearm) = (Hand(left), Forearm(left));
+        let [wrist, tip] = self.hand(left)?;
+        let mut keep = vec![false; points.len()];
+        let mut cuff = vec![false; points.len()];
+        let mut frontier = Vec::new();
+        for (i, &hint) in self.hints.iter().enumerate() {
+            if hint != Some(hand) {
+                continue;
+            }
+            keep[i] = true;
+            for &j in &self.edges[i] {
+                let j = j as usize;
+                if self.hints[j] == Some(forearm) && !cuff[j] {
+                    cuff[j] = true;
+                    frontier.push(j as u32);
+                }
+            }
+        }
+        if frontier.is_empty() {
+            return None;
+        }
+        // Two rings of forearm vertices, no farther than a fifth of the hand length.
+        let cap = 0.22 * wrist.distance(tip);
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for &i in &frontier {
+                for &j in &self.edges[i as usize] {
+                    let j = j as usize;
+                    if !cuff[j]
+                        && self.hints[j] == Some(forearm)
+                        && points[j].distance(wrist) <= cap
+                    {
+                        cuff[j] = true;
+                        next.push(j as u32);
+                    }
+                }
+            }
+            if next.is_empty() {
+                break;
+            }
+            frontier = next;
+        }
+        for (visible, cuff) in keep.iter_mut().zip(cuff) {
+            *visible |= cuff;
+        }
+        Some(HandRegion { keep, wrist, tip })
+    }
+
     /// Only rescue grossly misplaced automatic estimates. Manual edits are restored later.
     pub fn recover_anchor(&self, id: &str, current: Vec3) -> Option<Vec3> {
         let (joint, side) = id.rsplit_once('_')?;
@@ -324,5 +392,46 @@ mod tests {
         assert_eq!(c.hints[1], Some(BodyRegion::Hand(true)));
         assert_eq!(c.votes[3], [0.; 8]);
         assert!(CoarseRegions::infer(&mesh, None).votes.is_empty());
+    }
+
+    #[test]
+    fn hand_region_keeps_labelled_hand_and_short_wrist_cuff() {
+        use BodyRegion::*;
+        let positions = vec![
+            Vec3::new(0.00, 0., 0.),
+            Vec3::new(0.03, 0., 0.),
+            Vec3::new(0.06, 0., 0.),
+            Vec3::new(0.10, 0., 0.),
+            Vec3::new(0.14, 0.01, 0.),
+            Vec3::new(0.18, 0., 0.),
+            Vec3::new(-0.10, 0., 0.),
+            Vec3::new(-0.14, 0., 0.),
+            Vec3::new(0.32, 0., 0.),
+        ];
+        let labels = [
+            Forearm(true),
+            Forearm(true),
+            Forearm(true),
+            Hand(true),
+            Hand(true),
+            Hand(true),
+            Hand(false),
+            Hand(false),
+            Torso,
+        ];
+        let mesh = BodyMesh {
+            positions,
+            triangles: vec![[0, 1, 2], [1, 2, 3], [3, 4, 5], [6, 7, 8]],
+        };
+        let coarse = CoarseRegions::from_labels(&mesh, &labels);
+        let left = coarse.hand_region(&mesh, true).expect("hand label with forearm seam");
+        assert_eq!(
+            left.keep,
+            vec![false, true, true, true, true, true, false, false, false]
+        );
+        assert!((left.wrist.x - 0.10).abs() < 1e-5);
+        assert!((left.tip.x - 0.18).abs() < 1e-5);
+        // A side without a forearm seam reports nothing so callers keep their fallback.
+        assert!(coarse.hand_region(&mesh, false).is_none());
     }
 }

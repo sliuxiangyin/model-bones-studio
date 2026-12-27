@@ -195,7 +195,7 @@ impl StudioPrototype {
         }
         if scope == Scope::All {
             self.annotation_note = if n > 0 {
-                "已更新草稿 · 可撤销，保存后重算"
+                "已更新草稿 · 可撤销，请保存标注"
             } else {
                 "未更改标注"
             }

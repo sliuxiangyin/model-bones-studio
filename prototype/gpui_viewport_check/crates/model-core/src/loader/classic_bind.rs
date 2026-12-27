@@ -75,17 +75,16 @@ pub(crate) fn prepare_head(
     Ok((modifier.transfer(vertices, &smoothed)?, weights))
 }
 
-// FaceIt TRANSFER copies the main mesh before global smoothing. Keep raw
-// magnitudes through the lid-only pass, normalize only at final transfer.
+// FaceIt smart_bind defaults to AUTO for secondary meshes (bind_operators.py
+// 30, 393–407). Only after bone heat does it remove the non-lid groups.
 pub(crate) fn bind_lashes(
-    head: &[Vec3],
-    source: &Weights,
+    rig: &PlacedRig,
     vertices: &[Vec3],
     triangles: &[[u32; 3]],
     modifier: &BindModifier,
 ) -> Result<Weights> {
     ensure!(
-        head.len() == source.len() && !vertices.is_empty(),
+        !vertices.is_empty() && vertices.iter().all(|v| v.is_finite()),
         "睫毛转移输入无效"
     );
     ensure!(
@@ -96,11 +95,29 @@ pub(crate) fn bind_lashes(
                 .all(|&i| (i as usize) < vertices.len()),
         "睫毛三角形无效"
     );
-    let indices = super::selection_transfer::TransferGeometry {
-        evaluated: head,
-        queries: vertices,
-    }
-    .indices()?;
+    let bones = rig
+        .bones
+        .iter()
+        .filter(|b| b.deform && !b.removed && !is_part_bone(&b.name))
+        .map(|b| (b.name.as_str(), Vec3::from(b.head), Vec3::from(b.tail)));
+    let faces: Vec<_> = triangles.iter().map(|t| t.map(|i| i as usize)).collect();
+    let source = match selection_heat::auto_weights(vertices, &faces, bones) {
+        Ok(weights) => weights,
+        // FaceIt keeps the unweighted secondary object when ARMATURE_AUTO fails.
+        Err(e) if e.is::<selection_heat::SingularHeat>() => {
+            return Ok(vec![Vec::new(); vertices.len()]);
+        }
+        Err(e) => return Err(e),
+    };
+    finish_lashes(&source, vertices, triangles, modifier)
+}
+
+fn finish_lashes(
+    source: &Weights,
+    vertices: &[Vec3],
+    triangles: &[[u32; 3]],
+    modifier: &BindModifier,
+) -> Result<Weights> {
     let mut lids = BTreeSet::new();
     for side in ["L", "R"] {
         for row in ["T", "B"] {
@@ -109,11 +126,10 @@ pub(crate) fn bind_lashes(
             }
         }
     }
-    let rows: Weights = indices
-        .into_iter()
-        .map(|i| {
-            source[i]
-                .iter()
+    let rows: Weights = source
+        .iter()
+        .map(|row| {
+            row.iter()
                 .filter(|(n, _)| lids.contains(n))
                 .cloned()
                 .collect()
@@ -123,12 +139,19 @@ pub(crate) fn bind_lashes(
     let adj = adjacency(vertices.len(), &faces);
     let expanded =
         super::selection_smooth::expand_groups(&rows, &adj, lids.iter().map(String::as_str));
-    let smooth = smooth_neighbors(&expanded, &adj);
-    ensure!(
-        smooth.iter().all(|r| !r.is_empty()),
-        "睫毛存在未覆盖顶点，请核对眼睑位置与部件归属"
-    );
-    modifier.transfer(vertices, &smooth)
+    let mut smooth = smooth_neighbors(&expanded, &adj);
+    for (_, weight) in smooth.iter_mut().flatten() {
+        *weight = weight.min(1.);
+    }
+    // AUTO parented lash duplicates and their targets are both in object space.
+    let modifier = BindModifier {
+        source_world: glam::Mat4::IDENTITY,
+        target_world: modifier.target_world,
+        armature_world: modifier.armature_world,
+        channels: modifier.channels.clone(),
+    };
+    // FaceIt bind_operators.py 422–431 removes non-lid groups without filling gaps.
+    modifier.transfer_lid_groups(vertices, &smooth)
 }
 
 // FaceIt 2.3.62 leaves the duplicated hull active in edit mode. The head
@@ -248,16 +271,20 @@ mod tests {
         let root = PathBuf::from(env::var("FACEIT_SNAPSHOT")?);
         let name = env::var("FACEIT_APPLIED_MODEL")?;
         let sample: Sample = serde_json::from_slice(&fs::read(env::var("FACEIT_BAKE_SAMPLE")?)?)?;
+        let triangles = sample_triangles(&root, &name)?;
+        let (rig, points, modifier) = PlacedRig::sample_binding(&root, &name)?;
+        Ok((sample, triangles, rig, points, modifier))
+    }
+
+    fn sample_triangles(root: &std::path::Path, name: &str) -> Result<Vec<[u32; 3]>> {
         let bytes = fs::read(root.join("scratch").join(format!("{name}.triangles.bin")))?;
         ensure!(bytes.len() % 12 == 0, "拓扑数据截断");
-        let triangles: Vec<_> = bytes
+        Ok(bytes
             .chunks_exact(12)
             .map(|t| {
                 std::array::from_fn(|i| u32::from_le_bytes(t[4 * i..4 * i + 4].try_into().unwrap()))
             })
-            .collect();
-        let (rig, points, modifier) = PlacedRig::sample_binding(&root, &name)?;
-        Ok((sample, triangles, rig, points, modifier))
+            .collect())
     }
 
     include!("classic_heat_samples.rs");
@@ -360,8 +387,11 @@ mod tests {
             armature_world: Mat4::IDENTITY,
             channels: [(lid.clone(), Mat4::IDENTITY)].into(),
         };
-        let bind = |rows: &Weights| bind_lashes(&v, rows, &v, &[[0, 1, 2]], &modifier);
-        assert!(bind(&source).is_err());
+        let bind = |rows: &Weights| finish_lashes(rows, &v, &[[0, 1, 2]], &modifier);
+        let empty = bind(&source)?;
+        assert_eq!(empty.len(), v.len());
+        assert!(empty.iter().all(Vec::is_empty));
+        assert!(modifier.transfer(&v, &empty).is_err());
         source[0].push((lid.clone(), 0.2));
         assert_eq!(bind(&source)?, vec![vec![(lid, 1.)]; 3]);
         Ok(())
@@ -414,7 +444,7 @@ mod tests {
                 .collect(),
         };
         let v = [Vec3::X, Vec3::Y, Vec3::Z];
-        for result in bind_lashes(&v, &vec![row; 3], &v, &[[0, 1, 2]], &modifier)? {
+        for result in finish_lashes(&vec![row; 3], &v, &[[0, 1, 2]], &modifier)? {
             assert_eq!(result.len(), 16);
             for name in &names {
                 assert!(

@@ -54,61 +54,6 @@ pub(crate) enum DragKind {
 mod pick;
 use pick::{captured_axis, nearest_axis};
 impl StudioPrototype {
-    pub(crate) fn shape_asset(&mut self, save: bool) {
-        if self.annotation_busy() {
-            return;
-        }
-        self.annotation_note = self
-            .transfer_shapes(save)
-            .unwrap_or_else(|e| format!("形态键操作失败 · {e:#}"));
-    }
-    fn transfer_shapes(&self, save: bool) -> Result<String> {
-        use model_core::annotation::AnnotationSet;
-        let s = self.annotation_state();
-        let model = self.current_model().context("缺少模型")?;
-        let rig = self
-            .shared_rig
-            .get()
-            .filter(|r| r.model_path == model)
-            .context("模型已切换")?;
-        ensure!(
-            self.part_pending.is_empty() && s.face_preview.is_some(),
-            "请先保存部件并生成面骨"
-        );
-        let geometry = rig.preview_geometry.as_ref().context("缺少头壳几何")?;
-        let rows: Vec<_> = s
-            .points
-            .iter()
-            .filter(|p| p.set == AnnotationSet::Face)
-            .cloned()
-            .collect();
-        let path = project::paths_for(&model)?.file(
-            Group::Morphs,
-            &format!("face-shapes-{:?}.bin", s.expression_set),
-        );
-        if save {
-            let mesh = s.preview_runtime().context("请先计算表情网格")?;
-            let bytes = geometry.encode_shapes(&rows, &rig.face_locators, mesh)?;
-            store::replace(&path, &bytes)?;
-            Ok(format!(
-                "已保存 {} 个通道的顶点位移，含中性姿态",
-                mesh.names.len()
-            ))
-        } else {
-            ensure!(s.preview_mesh.is_none(), "请先返回骨架预览");
-            let bytes = std::fs::read(path).context("无法读取当前动作集的形态键")?;
-            let mesh =
-                geometry.decode_shapes(&rows, &rig.face_locators, s.expression_set, &bytes)?;
-            let mut state = self.annotation_overlay.lock().ok().context("预览不可用")?;
-            ensure!(
-                state.expression_set == s.expression_set
-                    && state.preview_mesh.is_none()
-                    && state.publish_preview_mesh(&rows, mesh),
-                "预览已变更"
-            );
-            Ok("已从工程恢复形态键网格".into())
-        }
-    }
     pub(super) fn control_pointer(&mut self, p: Point<Pixels>, start: bool) -> Option<bool> {
         let (x, y, w, h) = self.image_rect?;
         let view = self.annotation_view_projection()?;
@@ -409,9 +354,16 @@ impl StudioPrototype {
             return;
         }
         self.face_player = None;
+        if matches!(kind, DragKind::Shape) && self.annotation_busy() { return; }
         let shape_name = self.shape_selected.clone();
         if let Ok(mut state) = self.annotation_overlay.lock() {
             let value = pos[0];
+            if matches!(kind, DragKind::Shape) && !state.saved_shape_sets.is_empty() {
+                if let Some(name) = state.preview_names().and_then(|names| {
+                    shape_name.filter(|n| names.contains(n)).or_else(|| names.get(1).cloned())
+                }) { state.adjust_shape(&name, value); }
+                return;
+            }
             if matches!(kind, DragKind::Custom) {
                 if let Some(s) = state.custom_slider.as_mut()
                     && let Ok(c) = s.start.blend(&s.target, value)

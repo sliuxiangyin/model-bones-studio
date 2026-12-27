@@ -1,8 +1,7 @@
-//! Small secondary meshes can have an indefinite cotangent system at open seams.
-//! Eliminate low-degree vertices first, sharing the factorization across all sources.
+//! Blender meshlaplacian.cc ARMATURE_AUTO with one Eigen factorization per mesh.
 use super::{Bone, Row, Weights};
 use anyhow::{Result, ensure};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glam::Vec3;
 
@@ -36,6 +35,15 @@ pub(super) fn auto_weights<'a>(
     solve_signed(&rows, &bones)
 }
 
+#[derive(Debug)]
+pub(super) struct SingularHeat;
+impl std::fmt::Display for SingularHeat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("热扩散矩阵分解失败")
+    }
+}
+impl std::error::Error for SingularHeat {}
+
 // Round each triangle contribution in f32 before sparse accumulation. Multiplying
 // the completed row by its area loses the original diagonal rounding at seams.
 pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
@@ -46,7 +54,7 @@ pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
     for &ids in faces {
         let [a, b, c] = ids.map(|i| v[i]);
         let normal = (a - b).cross(b - c).normalize_or_zero();
-        let size = (b - a).cross(c - a).length();
+        let size = (a - b).cross(b - c).length();
         let mut cot = [0f32; 3];
         let mut weighted = [0f32; 3];
         for i in 0..3 {
@@ -96,59 +104,58 @@ pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
 }
 
 pub(super) fn solve_signed(rows: &[Row], bones: &[Bone]) -> Result<Weights> {
-    let mut edges: Vec<BTreeMap<usize, f64>> = rows
-        .iter()
-        .map(|r| r.neighbors.iter().map(|&(j, w)| (j, -w)).collect())
-        .collect();
-    let mut diag: Vec<_> = rows.iter().map(|r| r.diag).collect();
-    let mut rhs = vec![vec![0.; bones.len()]; rows.len()];
-    let mut queue = BTreeSet::new();
+    unsafe extern "C" {
+        fn face_heat_solve(
+            n: i32,
+            bones: i32,
+            count: i32,
+            rows: *const i32,
+            cols: *const i32,
+            values: *const f64,
+            rhs: *mut f64,
+        ) -> i32;
+    }
+    let n = rows.len();
+    ensure!(n > 0 && !bones.is_empty(), "热扩散缺少顶点或骨段");
+    let mut rhs = vec![
+        0.;
+        n.checked_mul(bones.len())
+            .ok_or_else(|| anyhow::anyhow!("热扩散矩阵过大"))?
+    ];
+    let (mut ri, mut ci, mut values) = (Vec::new(), Vec::new(), Vec::new());
     for (i, r) in rows.iter().enumerate() {
         for &b in &r.sources {
-            rhs[i][b] = r.heat;
+            rhs[b * n + i] = r.heat;
         }
-        queue.insert((edges[i].len(), i));
-    }
-    let mut order = Vec::with_capacity(rows.len());
-    while let Some((_, i)) = queue.pop_first() {
-        let pivot = diag[i];
-        ensure!(
-            pivot.is_finite() && pivot.abs() > 1e-14,
-            "绑定热扩散主元退化 {i}"
-        );
-        let neighbors = std::mem::take(&mut edges[i]);
-        let source = rhs[i].clone();
-        for (&j, &a) in &neighbors {
-            queue.remove(&(edges[j].len(), j));
-            let reverse = edges[j]
-                .remove(&i)
-                .ok_or_else(|| anyhow::anyhow!("缺少反向系数 {j} {i}"))?;
-            let factor = reverse / pivot;
-            diag[j] -= factor * a;
-            for (x, b) in rhs[j].iter_mut().zip(&source) {
-                *x -= factor * b;
-            }
-            for (&k, &b) in &neighbors {
-                if k != j {
-                    *edges[j].entry(k).or_default() -= factor * b;
-                }
-            }
-            queue.insert((edges[j].len(), j));
-        }
-        order.push((i, neighbors));
-    }
-    for (i, neighbors) in order.into_iter().rev() {
-        for b in 0..bones.len() {
-            let sum = neighbors.iter().map(|(&j, &a)| a * rhs[j][b]).sum::<f64>();
-            rhs[i][b] = (rhs[i][b] - sum) / diag[i];
-            ensure!(rhs[i][b].is_finite(), "热扩散结果无效");
+        for (j, x) in std::iter::once((i, r.diag)).chain(r.neighbors.iter().map(|&(j, w)| (j, -w)))
+        {
+            ensure!(j < n, "热扩散顶点越界");
+            ri.push(i32::try_from(i)?);
+            ci.push(i32::try_from(j)?);
+            values.push(x);
         }
     }
+    // SAFETY: triplets have equal lengths, bounded indices and rhs holds n values per bone.
+    let code = unsafe {
+        face_heat_solve(
+            n.try_into()?,
+            bones.len().try_into()?,
+            values.len().try_into()?,
+            ri.as_ptr(),
+            ci.as_ptr(),
+            values.as_ptr(),
+            rhs.as_mut_ptr(),
+        )
+    };
+    if code == 1 {
+        return Err(SingularHeat.into());
+    }
+    ensure!(code == 0, "热扩散最小二乘求解失败 {code}");
     // Preserve the raw sum until both smooth passes and transfer have finished.
-    Ok(rhs
-        .into_iter()
-        .map(|row| {
-            row.into_iter()
+    Ok((0..n)
+        .map(|i| {
+            (0..bones.len())
+                .map(|b| rhs[b * n + i])
                 .zip(bones)
                 .filter_map(|(x, b)| {
                     let x = x as f32;

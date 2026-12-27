@@ -13,6 +13,8 @@ pub struct BoneInput {
     pub rest: [f32; 16],
     /// Direct parent-space rest avoids subtracting large world positions for short bones.
     pub parent_rest: Option<[f32; 16]>,
+    #[serde(default)]
+    pub length: Option<f32>,
     pub stack: Vec<Constraint>,
 }
 
@@ -300,22 +302,26 @@ impl PoseGraph {
                         current = Mat4::from_quat(rotation) * current;
                         current.w_axis = pivot;
                     }
-                    Step::After(id) | Step::AddX(id) | Step::Scale(id) => {
-                        // Rotation and scale leave the head fixed. Avoid subtracting and
-                        // re-adding a large parent translation on every short facial bone.
-                        let head = current.w_axis;
-                        let (mut s, mut q, _) = to_local(current)?.to_scale_rotation_translation();
-                        let (scale, rotation, _) = local[*id].to_scale_rotation_translation();
+                    Step::Scale(id) => {
+                        let mut owner = to_local(current)?;
+                        axes::copy_scale(&mut owner, local[*id]);
+                        current = axes::apply_parent(origin, owner);
+                    }
+                    Step::After(id) | Step::AddX(id) => {
+                        let (s, mut q, translation) =
+                            to_local(current)?.to_scale_rotation_translation();
+                        let (_, rotation, _) = local[*id].to_scale_rotation_translation();
                         match step {
                             Step::After(_) => q *= rotation,
                             Step::AddX(_) => {
                                 q *= Quat::from_rotation_x(rotation.to_euler(glam::EulerRot::ZYX).2)
                             }
-                            _ => s *= scale,
+                            _ => unreachable!(),
                         }
-                        current = origin
-                            * Mat4::from_scale_rotation_translation(s, q.normalize(), Vec3::ZERO);
-                        current.w_axis = head;
+                        current = axes::apply_parent(
+                            origin,
+                            Mat4::from_scale_rotation_translation(s, q.normalize(), translation),
+                        );
                     }
                     Step::Offset(id, signs, influence) => {
                         if *influence == 0. {
@@ -323,10 +329,10 @@ impl PoseGraph {
                         }
                         // Solve the full local offset first. Blender mixes influence
                         // after returning to pose space, which matters for short bones.
-                        let owner = to_local(current)?.w_axis.truncate();
+                        let mut owner = to_local(current)?;
                         let target = local[*id].w_axis.truncate() * *signs;
-                        let full = origin.transform_point3(owner + target).extend(1.);
-                        current.w_axis = current.w_axis.lerp(full, *influence);
+                        owner.w_axis += target.extend(0.);
+                        current = blend(current, axes::apply_parent(origin, owner), *influence)?;
                     }
                     Step::Location(id, tail) => {
                         current.w_axis = target_point(*id, *tail).extend(1.)
@@ -389,6 +395,7 @@ impl CopyStep {
 
 #[path = "constraint_axes.rs"]
 mod axes;
+pub(super) use axes::blender_quat;
 pub(super) use axes::track_y;
 
 fn blend(a: Mat4, b: Mat4, t: f32) -> Result<Mat4> {
@@ -400,26 +407,7 @@ fn blend(a: Mat4, b: Mat4, t: f32) -> Result<Mat4> {
     }
     let decompose = |m: Mat4| -> Result<_> {
         validate(m, "Copy Transforms")?;
-        // Polar decomposition retains off-diagonal stretch from inherited transforms.
-        let linear = glam::Mat3::from_mat4(m).as_dmat3();
-        let mut rotation = linear;
-        for _ in 0..32 {
-            let next = (rotation + rotation.inverse().transpose()) * 0.5;
-            let done = next.abs_diff_eq(rotation, 1e-12);
-            rotation = next;
-            if done {
-                break;
-            }
-        }
-        ensure!(
-            (rotation.transpose() * rotation).abs_diff_eq(glam::DMat3::IDENTITY, 1e-8),
-            "复制变换极分解未收敛"
-        );
-        if rotation.determinant() < 0. {
-            rotation = -rotation;
-        }
-        let s = (rotation.transpose() * linear).as_mat3();
-        let q = glam::Quat::from_mat3(&rotation.as_mat3());
+        let (s, q) = axes::polar(glam::Mat3::from_mat4(m))?;
         let p = m.w_axis.truncate();
         let q = if (q.length_squared() - 1.).abs() >= 0.0006 {
             q.normalize()
@@ -476,6 +464,7 @@ mod tests {
             parent: parent.map(str::to_owned),
             rest: Mat4::IDENTITY.to_cols_array(),
             parent_rest: None,
+            length: None,
             stack: vec![],
         }
     }

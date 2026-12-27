@@ -169,6 +169,7 @@ mod tests {
                     name: name.into(),
                     parent: None,
                     parent_rest: None,
+                    length: None,
                     rest,
                     stack: vec![],
                 })

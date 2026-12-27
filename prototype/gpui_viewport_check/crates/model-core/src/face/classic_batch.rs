@@ -86,12 +86,11 @@ impl ClassicBinding {
             ClassicMesh::Head(v, t) => Some((v, t)),
             _ => None,
         });
-        let (mut main, source) = if let Some((v, t)) = head {
-            let (rows, raw) =
-                jaw_heat::prepare_head(v, t, &self.rig, &self.points, &self.modifier)?;
-            (Some(self.index_rows(rows)?), Some((v, raw)))
+        let mut main = if let Some((v, t)) = head {
+            let (rows, _) = jaw_heat::prepare_head(v, t, &self.rig, &self.points, &self.modifier)?;
+            Some(self.index_rows(rows)?)
         } else {
-            (None, None)
+            None
         };
         let mut output = Vec::with_capacity(parts.len());
         for part in parts {
@@ -99,8 +98,7 @@ impl ClassicBinding {
             let weights = match part.mesh {
                 ClassicMesh::Head(..) => main.take().context("缺少头壳权重"),
                 ClassicMesh::Eyelashes(v, t) => {
-                    let (head, raw) = source.as_ref().context("缺少睫毛转移源")?;
-                    jaw_heat::bind_lashes(head, raw, v, t, &self.modifier)
+                    jaw_heat::bind_lashes(&self.rig, v, t, &self.modifier)
                         .and_then(|r| self.index_rows(r))
                 }
                 ClassicMesh::LeftEye(_) => self.eyeball(true, points.len()),

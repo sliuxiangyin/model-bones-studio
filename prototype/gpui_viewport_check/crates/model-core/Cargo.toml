@@ -12,8 +12,12 @@ edition = "2024"
 anyhow = "1.0.105"
 bytemuck = { version = "1.25.0", features = ["derive"] }
 glam = { version = "0.30.9", features = ["bytemuck"] }
-gltf = "1.4.1"
+# extras：接受 glTF 规范允许的 `_` 前缀自定义顶点属性（如 Unity/Tuanjie 导出的 _OCCLUSION、_STRAIN），否则校验阶段会拒绝模型。
+gltf = { version = "1.4.1", features = ["extras"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+
+[build-dependencies]
+cc = "1"

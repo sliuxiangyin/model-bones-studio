@@ -84,11 +84,7 @@ impl PartEntry {
     ) -> Self {
         let key = (c.node.clone(), c.primitive);
         let choice = pending.get(&key).copied();
-        let kind = choice.unwrap_or_else(|| match (c.kind, c.bone.as_deref()) {
-            (PartKind::Eyeball, Some("eye_l")) => PartKind::EyeLeft,
-            (PartKind::Eyeball, Some("eye_r")) => PartKind::EyeRight,
-            _ => c.kind,
-        });
+        let kind = choice.unwrap_or_else(|| c.resolved_kind());
         Self {
             segments: vec![key],
             kinds: vec![kind],

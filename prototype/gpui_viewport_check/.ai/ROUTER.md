@@ -1,5 +1,13 @@
 # 按问题选入口
 
+FaceIt 四套表情和眼部全网格对照见 [face](modules/face.md) 的 `classic_full_mesh_tracks`，GLB 采样和自动蒙皮见 [loader](modules/loader.md)。
+
+形态键包多选、生成、恢复与分套切换见 `src/app/annotations/shape_batch.rs` 和 `src/ui/annotation_window/face_panel/shape.rs`。
+
+四套预设多选、追加命名与单套网格分批查 `ExpressionBatch::plan`、`PreviewGeometry::bake_sets` 和[面部地图](modules/face.md)。
+
+面部标注保存前校验查 `regen::save_and_rebuild` 和 `validate_face_draft`。工程形态键恢复与临时重算查 `face_preview::shape_path`、`restore_or_bake` 和[面部地图](modules/face.md)。
+
 控制器页准备预览和实窗 `face-preview-ctrl-live` 共用 `prepare_face_controls` → `poll_auto_detect`（无有效面部点时）→ `request_face_preview` → `poll_annotation_job`。聚焦与抽屉避让查 `frame_face_controls` 和 `face_view_width`。
 
 模板互操作查 `RigConfig::import_template` 和 `export_template`。整段转换查 `start_track` → `convert_with` → `ControlClip::bake_targets` / `inverse_targets`，`TrackJob` 处理取消与提交互斥，开发期权重轨道只读写当前 v3，旧版提示从已保存关键帧重新烘焙。逐帧目标开关查 `Controls::target_mask`、`ControlClip::insert` 和 `expression_gpu_restore`。部件覆盖曲线查 `bake_object_curves`，共享控制器冲突查 `validate_objects`。

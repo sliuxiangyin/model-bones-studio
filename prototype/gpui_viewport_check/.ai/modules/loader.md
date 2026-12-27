@@ -10,7 +10,7 @@
 
 路径失败查 runtime，GLB 数据异常查 loader，导出异常查 export。权重处理转 skinning。
 
-首查 `crates/model-core/src/export.rs` 中的 `export_glb`。
+首查 `crates/model-core/src/export.rs` 中的 `export_glb`。四套真实烘焙和工程回读测试见同文件 `annotated_shapes_roundtrip`，使用隔离工程副本。工程包与 GLB 逐顶点核验见 `crates/model-core/src/export/verify.rs`。源形态键坐标转换、追加和冲突保护见 `crates/model-core/src/export/source_targets.rs`。
 
 | 文件 | 职责 |
 |---|---|
@@ -32,7 +32,7 @@
 | `crates/model-core/src/loader/jaw_heat.rs` | `face::jaw_heat::bind` 独立候选，`diffuse` 迭代求解，`smooth_skin` 邻接平滑，`heat_assets` 保留早期对照 |
 | `crates/model-core/src/loader/jaw_hull.rs` | `gate` 用 72 点凸包限制面部作用域，`align_eyes` 仅对拟合拒绝且未经人工编辑或确认的眼睑、眼角点使用拟合骨端，仅测试 |
 | `crates/model-core/src/loader/jaw_frames.rs` | 五档控制器网格、原始顶点映射与 `replay_faceit_jaw` 原版矩阵回放 |
-| `crates/model-core/src/loader/classic_bind.rs` | 头壳和睫毛绑定 |
+| `crates/model-core/src/loader/classic_bind.rs` | 头壳、睫毛独立 AUTO 热扩散和眼睑组清理。`jaw_frames.rs` 的 `export_real_eyes` 导出对照输入 |
 | `crates/model-core/src/loader/mouth.rs` | 口腔部件读取，复用 SHA 坐标和局部三角形提取 |
 | `crates/model-core/src/loader/expression_asset.rs` | `encode_shapes` / `decode_shapes` 保存 CSR 位移，校验标注、几何、定位和通道 |
 | `crates/model-core/src/loader/expression_preview.rs` | `PreviewGeometry` 从已加载模型采集几何，`bake_set` 为四套预设调用经典批量绑定，`bake` 默认 ARKit，`merge` 按 GPU 顶点区间合并 CSR |

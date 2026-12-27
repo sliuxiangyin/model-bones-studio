@@ -22,6 +22,21 @@ impl PartKind {
     }
 }
 
+impl PartClassification {
+    /// UI 与烘焙共用已分配的眼骨。双眼共用或无归属时不猜侧别。
+    pub fn resolved_kind(&self) -> PartKind {
+        use crate::config::BoneName;
+        if self.kind != PartKind::Eyeball {
+            return self.kind;
+        }
+        match self.bone.as_deref().and_then(BoneName::parse) {
+            Some(BoneName::EyeL) => PartKind::EyeLeft,
+            Some(BoneName::EyeR) => PartKind::EyeRight,
+            _ => self.kind,
+        }
+    }
+}
+
 impl PartGeometry {
     pub(crate) fn shared_eyes(&self) -> bool {
         self.center().x.abs() <= self.extent().x * 0.125
@@ -114,6 +129,22 @@ pub(crate) fn refine_bindings(
             continue;
         }
         if c.manual || p.triangles == 0 {
+            continue;
+        }
+        // 主体可能是全身，单凭薄片比例会把衣物判为睫毛。仅几何候选
+        // 还需落在眼周，允许一片横跨双眼。保留人工指定和明确的睫毛名称。
+        if c.kind == PartKind::Lash && name_prior(&p.node) != Some(PartKind::Lash) {
+            let near_eye = eyes.is_some_and(|(l, r)| {
+                let margin = l.distance(r) * 0.55;
+                center.distance(center.clamp(l.min(r), l.max(r))) <= margin
+                    && [l, r].iter().any(|eye| eye.distance(eye.clamp(p.min, p.max)) <= margin)
+            });
+            if !near_eye {
+                c.kind = PartKind::Unknown;
+                c.confirmed = false;
+                c.confidence = 0.20;
+                c.note = "缺少眼周位置依据，取消几何睫毛推断".into();
+            }
             continue;
         }
         let Some((l, r)) = eyes else { continue };

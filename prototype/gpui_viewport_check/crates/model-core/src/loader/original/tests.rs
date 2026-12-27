@@ -155,6 +155,19 @@ fn rejects_lossy_weight_conversion() {
 }
 
 #[test]
+fn accepts_custom_vertex_attribute_semantics() {
+    let (file, skeleton, mesh, parts) = fixture(|d, _| {
+        let attributes = d["meshes"][0]["primitives"][0]["attributes"]
+            .as_object_mut()
+            .unwrap();
+        attributes.insert("_OCCLUSION".into(), json!(1));
+        attributes.insert("_STRAIN".into(), json!(1));
+    });
+    let weights = read(&file, &mesh, &skeleton, &parts).unwrap();
+    assert_eq!(weights.palette, ["pelvis", "spine"]);
+}
+
+#[test]
 fn late_attachment_error_leaves_all_vertices_untouched() {
     let (file, skeleton, _, mut parts) = fixture(|_, _| {});
     parts[2].is_body = false;

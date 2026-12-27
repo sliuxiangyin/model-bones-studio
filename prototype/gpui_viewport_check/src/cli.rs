@@ -196,7 +196,7 @@ pub(crate) fn run() {
             eprintln!("auto-detect-face failed: {error:#}");
             std::process::exit(1);
         }
-        match pose_detect::face::run_face_detection(&model_path, None, |stage| println!("· {stage}")) {
+        match pose_detect::face::run_face_detection(&model_path, |stage| println!("· {stage}")) {
             Ok(message) => println!("面部识别完成 · {message}"),
             Err(error) => {
                 eprintln!("auto-detect-face failed: {error:#}");
@@ -386,7 +386,7 @@ pub(crate) fn run() {
                 .filter_map(|shape| shape.get("name").and_then(|n| n.as_str()).map(str::to_string))
                 .collect(),
             None => {
-                eprintln!("morph-pose failed: 读不到形态键 sidecar {}（先跑 --faceit-bake）", sidecar.display());
+                eprintln!("morph-pose failed: 读不到形态键 sidecar {}", sidecar.display());
                 std::process::exit(1);
             }
         };
@@ -653,8 +653,8 @@ pub(crate) fn run() {
         return;
     }
     if args.iter().any(|arg| arg == "--faceit-bake") {
-        if let Err(e)=generate::run(&selected_model(),!args.iter().any(|v|v=="--reset-lids"),None,|msg|println!("{msg}")){eprintln!("faceit-bake failed: {e:#}");std::process::exit(1);}
-        return;
+        eprintln!("固定 52 键生成已移除，请在形态键页勾选表情集后生成");
+        std::process::exit(2);
     }
 
     // P2-5 S4 前置：把 FaceIt 姿态表逐骨重锚定到摆骨后的新骨架。

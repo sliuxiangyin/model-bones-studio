@@ -1,6 +1,4 @@
-//! Standalone face-preview drawer (UI-01/02): one header, four equal tabs and
-//! the mock's footer. Each tab lives in its own submodule; only real backend
-//! actions are wired, not-yet-migrated buttons stay disabled with a tooltip.
+//! Face preview drawer. Keep generation feedback above the scrollable key list.
 mod ctrl;
 mod expr;
 mod rig;
@@ -51,7 +49,7 @@ pub(super) fn panel(app: &StudioPrototype, cx: &Cx) -> AnyElement {
     };
     let mut content = vec![pane];
     if !app.annotation_note.is_empty() {
-        content.push(note(cx, app.annotation_note.clone(), false));
+        content.insert(0, note(cx, app.annotation_note.clone(), false));
     }
     div()
         .flex()
@@ -158,15 +156,22 @@ fn tabs(app: &StudioPrototype, cx: &Cx) -> AnyElement {
     row.into_any_element()
 }
 
-fn can_save_shape(app: &StudioPrototype, state: &AnnotationOverlayState) -> bool {
-    !app.annotation_busy()
-        && app.part_pending.is_empty()
-        && state.face_preview.is_some()
-        && state.preview_mesh.is_some()
-        && app.shared_rig.get().is_some()
-}
-
 fn footer(app: &StudioPrototype, cx: &Cx) -> AnyElement {
+    if let Some(flag) = &app.shape_cancel {
+        use std::sync::atomic::Ordering;
+        let stopping = flag.load(Ordering::Relaxed);
+        return div().flex().flex_shrink_0().p_3().child(
+            btn("cancel-shape-generation", if stopping { "正在取消…" } else { "取消生成" })
+                .disabled(stopping)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(flag) = &this.shape_cancel {
+                        flag.store(true, Ordering::Relaxed);
+                        this.annotation_note = "正在取消，等待当前计算结束…".into();
+                        cx.notify();
+                    }
+                }))
+        ).into_any_element();
+    }
     if let Some(job) = &app.track_job {
         let job = job.clone();
         return div()
@@ -228,11 +233,11 @@ fn footer(app: &StudioPrototype, cx: &Cx) -> AnyElement {
                 .border_color(palette::fg())
                 .bg(palette::fg())
                 .text_color(palette::panel())
-                .label("保存")
-                .tooltip("保存当前动作集的形态键网格到工程（不覆盖原始 GLB）")
-                .disabled(!can_save_shape(app, &state))
+                .label("保存标注")
+                .tooltip("保存标注和部件更改，不生成形态键")
+                .disabled(blocked || !state.loaded || !app.annotation_adjust_active)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.shape_asset(true);
+                    this.annotation_save(cx);
                     cx.notify();
                 })),
         )

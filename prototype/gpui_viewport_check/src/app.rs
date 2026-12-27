@@ -349,6 +349,8 @@ pub(crate) struct StudioPrototype {
     pub(crate) face_player: Option<annotations::FacePlayer>,
     /// Background save + full-chain regenerate job receiver.
     pub(crate) annotation_job_rx: Option<mpsc::Receiver<annotations::AnnotationJobEvent>>,
+    shape_restore_pending: bool,
+    pub(crate) shape_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Status line shown in the annotation adjustment panel.
     pub(crate) annotation_note: String,
     /// Marker key + start time of the click-to-locate flash. Only one marker
@@ -944,6 +946,8 @@ impl StudioPrototype {
             annotation_saved: None,
             face_player: None,
             annotation_job_rx: None,
+            shape_restore_pending: true,
+            shape_cancel: None,
             annotation_note: String::new(),
             render_command_tx,
             model_path,

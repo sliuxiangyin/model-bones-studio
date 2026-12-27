@@ -83,6 +83,10 @@ pub struct AnnotationOverlayState {
     pub control_selected: Option<String>,
     pub control_hover: Option<String>,
     pub expression_set: model_core::face::expression_set::ExpressionSet,
+    pub shape_selection: Vec<model_core::face::expression_set::ExpressionSet>,
+    pub shape_weights: std::collections::BTreeMap<String, f32>,
+    pub mixed_preview: Option<face_preview::PreviewMesh>,
+    pub saved_shape_sets: Vec<model_core::face::expression_set::ExpressionSet>,
     pub preview_controls: Option<model_core::face::control_rig::Controls>,
     pub preview_mesh: Option<face_preview::PreviewMesh>,
     /// Key (`body:<id>` / `face:<index>`) of the selected / hovered marker.
@@ -125,6 +129,10 @@ impl Default for AnnotationOverlayState {
             control_selected: None,
             control_hover: None,
             expression_set: Default::default(),
+            shape_selection: vec![Default::default()],
+            shape_weights: Default::default(),
+            mixed_preview: None,
+            saved_shape_sets: Vec::new(),
             preview_controls: None,
             preview_mesh: None,
             selected: None,
@@ -149,6 +157,9 @@ impl AnnotationOverlayState {
     pub fn touch(&mut self) {
         if self.face_preview.as_ref().is_some_and(|p| !p.matches(&self.points)) {
             self.face_preview = None;
+            self.saved_shape_sets.clear();
+            self.shape_weights.clear();
+            self.mixed_preview = None;
             self.preview_mesh = None;
             self.preview_controls = None;
             self.control_layout = None;
@@ -610,6 +621,11 @@ impl GpuRenderer {
         self.queue
             .write_buffer(&self.weight_heat_buffer, 0, bytemuck::cast_slice(&words));
         self.cached_weight_heat = None;
+        // 部件指定会改变支点及参与烘焙的网格，即使顶点和索引完全不变。
+        (self.face_snap, self.preview_geometry) = super::expression_mesh::capture(&loaded);
+        self.face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
+        self.expression_gpu = None;
+        self.annotation_overlay.clear_face_preview();
         self.rig_bind = RigBind::build(&loaded.skeleton);
         self.skeleton = loaded.skeleton;
         self.body_mesh = loaded.body_mesh;

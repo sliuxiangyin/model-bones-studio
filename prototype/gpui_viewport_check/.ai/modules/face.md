@@ -1,5 +1,13 @@
 # 面部几何与闭眼
 
+当前正式流程以 `src/regen.rs` 的标注保存和 `src/app/annotations/shape_batch.rs` 的显式多选生成为准。固定 52 键重算及其命令已停用，历史记录中的 rebuild_face_chain 不再适用。
+
+`src/app/annotations/shape_batch.rs` 在工作线程调用 map_baked_sets，按 ExpressionSet::available 跳过无定位的舌部套装，提交前核对原始选择，按顺序打包并逐页校验，返回后复核模型、部件、标注与选择再替换 face-shapes-selected.bin。恢复与切换均从工程包只读，单套临时预览文件独立。
+
+`crates/model-core/src/face/expression_set.rs` 的 `ExpressionBatch::plan` 按传入顺序追加，命名对照 FaceIt `core/detection_manager.py`。`crates/model-core/src/loader/expression_preview.rs` 的 `PreviewGeometry::bake_sets` 共享骨架拟合，按套烘焙。每套运行时槽 0 是中性，槽 1 起对应 `batch.names`，原始本地名称只用于单套恢复。禁止直接拼接 130 个槽或按本地键名覆盖跨套同名项。
+
+`src/regen.rs` 的 `save_and_rebuild` 在面部写盘前经 `jaw_package::validate_face_draft` 复用 `draft_points`。`src/app/annotations/face_preview.rs` 和 `control_editor.rs` 共用 `shape_path`，自动预览经 `restore_or_bake` 先用 `decode_shapes` 核对输入和校验和，读取失败时只在内存调用 `bake_set`。显式读取仍严格报错。正式保存末端 `rebuild_face_chain` 仍为独立入口。
+
 经典绑定组合入口为 `crates/model-core/src/face/classic_binding.rs` 的 `ClassicBinding::fit`。`head`、`mouth`、`eyeball` 共用同一份骨架与调色板。`crates/model-core/src/face/classic_batch.rs` 的 `ClassicBinding::bake_parts` 保持图元输入顺序，共用姿态表。`crates/model-core/src/face/classic_batch_samples.rs` 负责隔离快照逐帧对照，仅用于测试。`constraint_bake.rs` 中 `PoseGraph::classic_bind_modifier` 在静止状态下使用 `armature_inverse.rs` 的 `rest_inverse` 和 `armature_product`。`reference_rest_channels` 独立核对参考舌骨。`classic_action.rs` 的 `classic_local_frames` 按整数帧求值，`classic_timeline_tracks` 对照局部矩阵与口锁属性。
 
 应用中性姿态从 `classic_constraints.rs` 的 `ClassicConstraints::fit_applied` 进入，`classic_rest.rs` 的 `applied_rest_graph` 与 `finalize_graph` 重建骨轴和父空间矩阵。`classic_placement.rs` 的 `applied_from_reference_endpoints` 仅用于隔离端点偏差。`constraint_bake.rs` 和 `constraint_pose.rs` 分别核对顶点与动态矩阵。
@@ -47,7 +55,7 @@
 | `crates/model-core/src/face/armature_inverse.rs` | 静止修改器和 `classic_rest::parent_segment` 共用分块求逆。`finalize_bone` 与 `classic_neutral` 复用父空间端点变换 |
 | `crates/model-core/src/face/classic_action.rs` | 峰值及连续帧局部姿态 |
 | `crates/model-core/src/face/classic_batch.rs` | 多图元共享姿态表 |
-| `crates/model-core/src/face/classic_batch_samples.rs` | 多部件和连续帧对照 |
+| `crates/model-core/src/face/classic_batch_samples.rs` | 多部件、连续帧及 `classic_full_mesh_tracks` 四套表情完整网格对照 |
 | `crates/model-core/src/face/classic_binding.rs` | 经典绑定入口与调色板 |
 | `crates/model-core/src/face/classic_constraints.rs` | 模板约束与应用中性姿态 |
 | `crates/model-core/src/face/classic_placement.rs` | 编辑态摆骨与骨段 |

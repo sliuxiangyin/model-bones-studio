@@ -363,11 +363,8 @@ fn hand_row(
     blocked: bool,
     cx: &Context<StudioPrototype>,
 ) -> AnyElement {
-    let (side, label) = if left {
-        ("左手", "框选左手")
-    } else {
-        ("右手", "框选右手")
-    };
+    let side = if left { "左手" } else { "右手" };
+    let label = "手动框选";
     div()
         .flex()
         .items_center()
@@ -388,11 +385,12 @@ fn hand_row(
                 })),
         )
         .child(
-            Button::new(label)
+            Button::new(if left { "manual-left" } else { "manual-right" })
                 .xsmall()
                 .text_size(px(palette::text::DETAIL))
                 .text_color(palette::fg())
                 .label(label)
+                .tooltip(format!("自动识别失败时手动框选{side}"))
                 .disabled(blocked)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.detection_blocked() {
@@ -493,7 +491,7 @@ fn drawer_toolbar(
         .child(
             Button::new("rebuild-saved-binding")
                 .xsmall()
-                .label("重算骨架与权重")
+                .label("重算身体骨架与权重")
                 .tooltip("按已保存标注重新加载绑定，清空权重撤销记录；请先保存标注和笔刷修改")
                 .disabled(blocked || !app.can_rebuild_binding())
                 .on_click(cx.listener(|this, _, _, cx| this.rebuild_binding(cx))),

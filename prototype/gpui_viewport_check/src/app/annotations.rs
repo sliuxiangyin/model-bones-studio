@@ -135,6 +135,9 @@ impl StudioPrototype {
         if cancel_drag {
             self.cancel_annotation_drag();
         }
+        if self.shape_restore_pending && self.annotation_saved.is_some() && !self.annotation_busy() {
+            self.restore_saved_shapes_on_open();
+        }
     }
 
     pub(crate) fn cancel_annotation_drag(&mut self) {
@@ -218,7 +221,7 @@ impl StudioPrototype {
 
     pub(crate) fn annotation_discard(&mut self, cx: &mut Context<Self>) {
         if self.annotation_busy() {
-            self.annotation_note = "正在保存并重算，无法放弃".into();
+            self.annotation_note = "任务进行中，暂时无法放弃".into();
             cx.notify();
             return;
         }
@@ -584,7 +587,7 @@ impl StudioPrototype {
         let command_tx = self.render_command_tx.clone();
         let (tx, rx) = mpsc::channel();
         self.annotation_job_rx = Some(rx);
-        self.annotation_note = "保存并重算中…".into();
+        self.annotation_note = "正在保存标注…".into();
         self.annotation_drag = None;
         let overlay = self.annotation_overlay.clone();
         std::thread::spawn(move || {
@@ -612,7 +615,7 @@ impl StudioPrototype {
                         "标注状态锁异常，无法还原内存草稿"
                     };
                     AnnotationJobEvent::Done(Err(format!(
-                        "保存/重算失败：{error:#}，{draft_status}"
+                        "保存失败：{error:#}，{draft_status}"
                     )))
                 }
             };
@@ -635,6 +638,11 @@ impl StudioPrototype {
                     return true;
                 }
                 Ok(AnnotationJobEvent::FacePreview(result)) => {
+                    // A finished worker can still be queued when the user clicks cancel.
+                    let Some(result) = accept_preview(&mut self.shape_cancel, result) else {
+                        self.annotation_note = "已取消生成，原形态键和标注保持不变。".into();
+                        return true;
+                    };
                     self.annotation_note = result.publish(self);
                     if self.preview_mesh_pending.take().is_some_and(|model| {
                         self.preview_open && self.annotation_adjust_active
@@ -649,6 +657,9 @@ impl StudioPrototype {
                     return true;
                 }
                 Ok(AnnotationJobEvent::Progress(message)) => {
+                    if self.shape_cancel.as_ref().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+                        continue;
+                    }
                     self.annotation_note = message;
                     changed = true;
                 }
@@ -658,12 +669,16 @@ impl StudioPrototype {
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    if self.shape_cancel.take().is_some() {
+                        self.annotation_note = "生成线程异常退出，未替换原形态键。".into();
+                        return true;
+                    }
                     if self.track_job.take().is_some() {
                         self.annotation_note = "烘焙线程异常退出，请检查轨道文件".into();
                         return true;
                     }
                     done = Some(Err(
-                        "重算线程异常终止，保存和回滚状态未确认，请核对文件".into()
+                        "后台线程异常终止，保存和回滚状态未确认，请核对文件".into()
                     ));
                     break;
                 }
@@ -704,4 +719,12 @@ impl StudioPrototype {
         }
         changed
     }
+}
+
+fn accept_preview<T>(
+    cancel: &mut Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    result: T,
+) -> Option<T> {
+    let stopped = cancel.take().is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed));
+    (!stopped).then_some(result)
 }

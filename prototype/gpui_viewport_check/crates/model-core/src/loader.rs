@@ -98,7 +98,7 @@ pub mod expression_preview;
 pub use binding::{BindingMode, configure_binding, load_glb_with_binding};
 pub use mouth::{mouth_parts, MouthKind, MouthPart};
 use binding_cache::{BindingInputs, Strategy};
-pub use regions::{BodyRegion, BodyRegionMap, CoarseRegions};
+pub use regions::{BodyRegion, BodyRegionMap, CoarseRegions, HandRegion};
 mod hand_fit;
 mod hand_markers;
 #[cfg(test)]

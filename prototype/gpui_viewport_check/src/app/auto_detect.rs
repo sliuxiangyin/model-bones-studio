@@ -99,7 +99,6 @@ fn run(
     job: Job,
     tx: &Sender,
     signature: &str,
-    live: Option<crate::regen::LiveSculpt>,
     commands: &SenderCommand,
 ) -> Result<String> {
     match job {
@@ -187,7 +186,7 @@ fn run(
             }
             if face {
                 notes.push(
-                    match face::run_face_detection(model, live, |s| progress(tx, s)) {
+                    match face::run_face_detection(model, |s| progress(tx, s)) {
                         Ok(_) => "面部已识别".into(),
                         Err(e) => format!("面部待处理：{e}"),
                     },
@@ -342,11 +341,10 @@ impl StudioPrototype {
         self.auto_detect_rx = Some(rx);
         self.auto_detect_progress = Some("正在识别…".into());
         self.annotation_note.clear();
-        let live = self.shared_rig.get().and_then(|r| r.sculpt.clone());
         let commands = self.render_command_tx.clone();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run(&model, job, &tx, &state.body_signature, live, &commands)
+                run(&model, job, &tx, &state.body_signature, &commands)
             }))
             .map_err(|_| "识别线程异常终止".to_string())
             .and_then(|r| r.map_err(|e| format!("{e:#}")));
