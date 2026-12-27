@@ -1,5 +1,7 @@
 # 资源与模型
 
+共用双眼分组与支点见 `crates/model-core/src/loader/mouth.rs` 的 `eye_sides`、`eye_group_pivot`。真实网格回归见 `crates/model-core/src/loader/jaw_frames.rs` 的 `grouped_eye_roundtrip`。`FACEIT_ATTACHMENT_MODEL`、`FACEIT_ATTACHMENT_SET` 选择模型与表情集。`PreviewGeometry::map_secondary` 调用 `ClassicBinding::bake_secondary`，`classic_bind.rs` 的 `bind_secondary` 分流自动热扩散和最近顶点权重传递。
+
 `weights.rs` 和 `jaw_tests.rs` 归 [蒙皮](skinning.md)。`apply_jaw_region_gate` 两次范围限制可在测试构建用 MODEL_BONES_JAW_TRACE 采样。`jaw_asset_baseline` 双模型口裂、下颌权重和归一化诊断的隔离方式见根实施计划。
 
 经典主网格绑定在 `crates/model-core/src/loader/classic_bind.rs` 的 `bind_classic_head`。复用 `selection_heat.rs` 带符号热扩散、`jaw_hull.rs` 凸包和 `selection_transfer.rs` 求值后转移。`prepare_head` 同时保留全局平滑前的权重供 `bind_lashes` 转移，睫毛和舌头复用 `selection_smooth.rs` 的 `expand_groups`。经典选区见 `jaw_hull.rs` 的 `classic_inside`，建边顺序与根骨平滑见 `classic_heat_samples.rs` 的 `classic_raw_heat` 在根骨处理前分别以参考骨段、自主骨段对照原始 ARMATURE_AUTO 权重。`classic_bind.rs` 的 `smoothing_order`、`smooth_root`。`tools/faceit_root_probe.py` 仅供 `classic_root_stages` 开发对照。旧八点 `jaw_heat::bind` 保持原入口。
@@ -35,6 +37,7 @@
 | `crates/model-core/src/loader/classic_bind.rs` | 头壳、睫毛独立 AUTO 热扩散和眼睑组清理。`jaw_frames.rs` 的 `export_real_eyes` 导出对照输入 |
 | `crates/model-core/src/loader/mouth.rs` | 口腔部件读取，复用 SHA 坐标和局部三角形提取 |
 | `crates/model-core/src/loader/expression_asset.rs` | `encode_shapes` / `decode_shapes` 保存 CSR 位移，校验标注、几何、定位和通道 |
+| `crates/model-core/src/loader/face_regions.rs` | `PickMesh` 静止网格拾取、局部顶点指定、临时分组和 CSR 原序回写。`FaceOptions` 与部件指定同文件保存。 |
 | `crates/model-core/src/loader/expression_preview.rs` | `PreviewGeometry` 从已加载模型采集几何，`bake_set` 为四套预设调用经典批量绑定，`bake` 默认 ARKit，`merge` 按 GPU 顶点区间合并 CSR |
 | `crates/model-core/src/loader/selection_heat.rs` | 头壳与舌头共用 `auto_weights` 进行百倍缩放、骨段检查和带符号求解。复用 `jaw_heat.rs` 的 `heat_rows`、`source`。八点嘴型保留 `solve` 的扩散与归一化 |
 | `crates/model-core/src/loader/selection_smooth.rs` | 权重扩张与平滑 |

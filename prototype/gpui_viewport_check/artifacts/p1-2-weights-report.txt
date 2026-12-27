@@ -1,0 +1,81 @@
+=== P1-2 skin weights (smplx-transfer) — 70241 vertices, 53 palette bones ===
+[pass] palette is the deform bone set — 53 palette bones, 53 deform bones in skeleton
+[pass] every vertex weighted (no unassigned) — 70241 vertices
+[pass] weights normalized (sum = 1) — tolerance 1e-4
+[pass] at most 4 influences per vertex — 0 vertices exceed 4 live influences
+[pass] bone references valid & sorted — indices < palette length, unique, descending
+[pass] weights finite & non-negative — no NaN/inf/negative values
+[pass] no orphan palette bones — 53/53 palette bones referenced
+[pass] region dominance: head — 2150 verts; dominant 2150/2150 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: torso — 1029 verts; dominant 1029/1029 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: left arm — 3019 verts; dominant 3019/3019 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: right arm — 3184 verts; dominant 3184/3184 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: left leg — 1831 verts; dominant 1831/1831 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: right leg — 1868 verts; dominant 1868/1868 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] left leg isolation — opposite max -0.0000000, mid-thigh min 1.00000 (788 verts), chain min 1.00000
+[pass] right leg isolation — opposite max -0.0000000, mid-thigh min 1.00000 (856 verts), chain min 1.00000
+[N/A] brow skin follows brow bones — unavailable: no brow bones
+        brow weight band is missing or too narrow
+[pass] hand cross-finger weights left — 4691 finger verts; mean cross 0.0179 (≤0.05), >0.05 7.6% (≤20%), >0.20 3.6% (≤12%), max 0.492, chains/vertex 3 (≤3)
+[FAIL] hand-finger seam left — 43/8310 hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%
+[pass] hand cross-finger weights right — 4611 finger verts; mean cross 0.0137 (≤0.05), >0.05 5.9% (≤20%), >0.20 2.8% (≤12%), max 0.516, chains/vertex 3 (≤3)
+[pass] hand-finger seam right — 33/8701 hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%
+[pass] jaw stays inside the mandible region — 27406 weighted verts; behind condyle 0, below chin 0, above mouth line 0, jaw-dominant above mouth line 0
+[FAIL] chin follows the jaw — 567/6046 verts within 0.049 of the chin carry jaw ≥ 0.8 (min 0.000)
+influence count histogram: 1=11988, 2=16493, 3=4866, 4=36894
+bone impact summary: zero=0 · secondary-only=0 · dominant=53
+dominant bone distribution:
+    jaw           16700 (23.8%)
+    head          10592 (15.1%)
+    toe_l          3109 (4.4%)
+    toe_r          3006 (4.3%)
+    forearm_r      2326 (3.3%)
+    forearm_l      2296 (3.3%)
+    shin_r         1974 (2.8%)
+    thigh_r        1928 (2.7%)
+    spine_02       1792 (2.6%)
+    neck           1788 (2.5%)
+    thigh_l        1751 (2.5%)
+    shin_l         1702 (2.4%)
+    upper_arm_l    1570 (2.2%)
+    chest          1559 (2.2%)
+    pelvis         1535 (2.2%)
+    upper_arm_r    1430 (2.0%)
+    hand_r         1424 (2.0%)
+    hand_l         1115 (1.6%)
+    foot_l          896 (1.3%)
+    spine_01        803 (1.1%)
+    foot_r          781 (1.1%)
+    pinky_03_l      513 (0.7%)
+    pinky_03_r      510 (0.7%)
+    ring_03_l       500 (0.7%)
+    ring_03_r       466 (0.7%)
+    middle_03_l     463 (0.7%)
+    clavicle_r      445 (0.6%)
+    clavicle_l      417 (0.6%)
+    index_03_l      407 (0.6%)
+    index_03_r      407 (0.6%)
+    middle_03_r     395 (0.6%)
+    index_01_r      379 (0.5%)
+    thumb_03_l      376 (0.5%)
+    index_01_l      368 (0.5%)
+    thumb_03_r      350 (0.5%)
+    middle_01_r     320 (0.5%)
+    middle_01_l     310 (0.4%)
+    ring_01_l       285 (0.4%)
+    ring_01_r       279 (0.4%)
+    pinky_01_l      268 (0.4%)
+    pinky_01_r      262 (0.4%)
+    thumb_02_l      262 (0.4%)
+    ring_02_r       246 (0.4%)
+    ring_02_l       235 (0.3%)
+    pinky_02_l      217 (0.3%)
+    index_02_r      212 (0.3%)
+    thumb_02_r      212 (0.3%)
+    index_02_l      209 (0.3%)
+    pinky_02_r      209 (0.3%)
+    middle_02_l     193 (0.3%)
+    middle_02_r     190 (0.3%)
+    thumb_01_r      174 (0.2%)
+    thumb_01_l       85 (0.1%)
+=== note: simplified weights; joint deformation quality is a deferred warning, not a pass ===

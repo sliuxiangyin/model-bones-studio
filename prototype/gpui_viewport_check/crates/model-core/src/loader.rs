@@ -86,18 +86,19 @@ impl Vertex {
 
 mod binding;
 mod binding_cache;
+pub mod expression_preview;
+pub mod face_regions;
+/// 口腔部件（上下牙、舌头）的几何提取。
+pub mod mouth;
 mod original;
 pub mod painted;
 mod regions;
 mod smplx;
 /// 下牙部件的几何（口裂定标靠它）。
 mod weights;
-/// 口腔部件（上下牙、舌头）的几何提取。
-pub mod mouth;
-pub mod expression_preview;
 pub use binding::{BindingMode, configure_binding, load_glb_with_binding};
-pub use mouth::{mouth_parts, MouthKind, MouthPart};
 use binding_cache::{BindingInputs, Strategy};
+pub use mouth::{MouthKind, MouthPart, mouth_parts};
 pub use regions::{BodyRegion, BodyRegionMap, CoarseRegions, HandRegion};
 mod hand_fit;
 mod hand_markers;
@@ -199,6 +200,7 @@ pub struct ShellRange {
 /// Everything extracted from the GLB in one deterministic load pass.
 #[derive(Clone)]
 pub struct LoadedCharacter {
+    pub face_options: FaceOptions,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     /// Display inventory indexed by component id (index 0 is the empty
@@ -503,6 +505,8 @@ pub fn glb_skin_count(path: &Path) -> Result<usize> {
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct PartClassificationFile {
+    #[serde(default)]
+    options: FaceOptions,
     version: u32,
     geometry_signature: String,
     parts: Vec<PartClassificationEntry>,
@@ -532,6 +536,41 @@ pub fn part_classification_signature(parts: &[PartGeometry]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum MeshLayout {
+    #[default]
+    Auto,
+    Combined,
+    Separate,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct FaceOptions {
+    pub auto_weights: bool,
+    pub eyes: MeshLayout,
+    pub teeth: MeshLayout,
+    pub regions: Vec<FaceRegion>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FaceRegion {
+    pub node: usize,
+    pub primitive: usize,
+    pub kind: String,
+    pub vertices: Vec<u32>,
+}
+fn face_options(path: &Path, signature: &str) -> FaceOptions {
+    crate::project::data_path(
+        path,
+        crate::project::Group::Annotations,
+        crate::project::files::PART_CLASSIFICATION,
+    )
+    .ok()
+    .and_then(|p| std::fs::read(p).ok())
+    .and_then(|b| serde_json::from_slice::<PartClassificationFile>(&b).ok())
+    .filter(|f| f.version == 1 && f.geometry_signature == signature)
+    .map(|f| f.options)
+    .unwrap_or_default()
+}
 /// 读 `<stem>.part-classification.json`，把人工确认的类别盖到自动分类上。
 ///
 /// 只认人工确认过的部件；sidecar 里没有的部件保持自动分类结果。部件几何签名
@@ -588,18 +627,27 @@ pub fn write_part_classifications(
     signature: &str,
     manual: &[(String, usize, PartKind)],
 ) -> Result<()> {
+    write_face_parts(path, signature, manual, &face_options(path, signature))
+}
+pub fn write_face_parts(
+    path: &Path,
+    signature: &str,
+    manual: &[(String, usize, PartKind)],
+    options: &FaceOptions,
+) -> Result<()> {
     let target = crate::project::data_path(
         path,
         crate::project::Group::Annotations,
         crate::project::files::PART_CLASSIFICATION,
     )?;
-    if manual.is_empty() {
+    if manual.is_empty() && options == &FaceOptions::default() {
         if target.try_exists()? {
             std::fs::remove_file(&target)?;
         }
         return Ok(());
     }
     let file = PartClassificationFile {
+        options: options.clone(),
         version: 1,
         geometry_signature: signature.to_string(),
         parts: manual
@@ -1304,6 +1352,7 @@ fn read_with_partition(
     let display_regions = Arc::new(regions);
     Ok((
         LoadedCharacter {
+            face_options: face_options(path, &part_signature),
             regions: (!original).then(|| display_regions.clone()),
             display_regions,
             coarse_regions,

@@ -55,12 +55,31 @@ fn export_real_eyes() -> anyhow::Result<()> {
     use crate::{face::parts::PartKind, loader::mouth};
     use serde_json::json;
     let root = isolated_snapshot()?;
-    for name in ["role-1_export", "nren-12_preview", "role-1"] {
+    for name in snapshot_models(&root) {
         let path = root.join("assets/characters").join(format!("{name}.glb"));
         let model = crate::loader::load_glb(&path)?;
+        let shell = crate::loader::welded_head_shell(&model).unwrap();
+        let path = root.join("scratch").join(format!("{name}.bind-shell.json"));
+        let bytes = serde_json::to_vec(&(
+            shell
+                .mesh
+                .positions
+                .iter()
+                .map(|p| p.to_array())
+                .collect::<Vec<_>>(),
+            shell.mesh.triangles,
+        ))?;
+        if path.exists() {
+            assert!(std::fs::read(path)? == bytes);
+        } else {
+            std::io::Write::write_all(&mut std::fs::File::create_new(path)?, &bytes)?;
+        }
         let mut groups = Vec::new();
         for c in &model.classifications {
+            println!("{} {:?} {:?}", c.node, c.kind, c.resolved_kind());
             let group = match c.resolved_kind() {
+                PartKind::Brow => "faceit_facial_hair",
+                PartKind::Eyeball => "shared",
                 PartKind::EyeLeft => "faceit_left_eyeball",
                 PartKind::EyeRight => "faceit_right_eyeball",
                 PartKind::Lash => "faceit_eyelashes",
@@ -76,7 +95,9 @@ fn export_real_eyes() -> anyhow::Result<()> {
             println!("{name} {group} {} {}", positions.len(), triangles.len());
             groups.push(json!({"group":group,"positions":positions,"triangles":triangles}));
         }
-        let path = root.join("scratch").join(format!("{name}.eyes.json"));
+        let path = root
+            .join("scratch")
+            .join(format!("{name}.grouped-eyes.json"));
         let bytes = serde_json::to_vec(&groups)?;
         if path.exists() {
             assert_eq!(std::fs::read(path)?, bytes);
@@ -85,6 +106,213 @@ fn export_real_eyes() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+#[ignore = "requires isolated GLBs and original FaceIt grouped-eye samples"]
+fn grouped_eye_roundtrip() -> anyhow::Result<()> {
+    use crate::{
+        annotation::{face_annotation_points, lip_sides},
+        face::{expression_set::ExpressionSet, faceit::snapshot_document},
+        loader::{self, expression_preview::PreviewGeometry},
+    };
+    let root = isolated_snapshot()?;
+    for name in snapshot_models(&root) {
+        let model = loader::load_glb(&root.join("assets/characters").join(format!("{name}.glb")))?;
+        let dir = root.join("workspace/models").join(name).join("annotations");
+        let mut rows = face_annotation_points(&snapshot_document(&std::fs::read(
+            dir.join("faceit-landmarks.json"),
+        )?)?);
+        rows.extend(lip_sides::snapshot_pair(&dir.join("lip-sides.json"))?);
+        let loc = loader::mouth::build_faceit_locators(&model);
+        let geo =
+            PreviewGeometry::capture(&model, loader::welded_head_shell(&model).unwrap()).unwrap();
+        let transfer = std::env::var_os("MBS_FACEIT_TRANSFER").is_some_and(|v| v == "1");
+        let preset = std::env::var("FACEIT_ATTACHMENT_SET").unwrap_or_else(|_| "ARKIT".into());
+        let set = match preset.as_str() {
+            "ARKIT" => ExpressionSet::Arkit,
+            "A2F" => ExpressionSet::Audio2Face,
+            "PHONEMES" => ExpressionSet::Phoneme,
+            "TONGUE" => ExpressionSet::Tongue,
+            _ => anyhow::bail!("未知表情集 {preset}"),
+        };
+        let rt = geo
+            .map_secondary(&rows, &loc, &[set], transfer, |_| {}, |_, rt| Ok(rt))?
+            .remove(0);
+        let bytes = geo.encode_shapes(&rows, &loc, &rt)?;
+        let rt = geo.decode_shapes(&rows, &loc, set, &bytes)?;
+        println!("{preset} stationary={:?}", geo.stationary_attachments(&rt));
+        if std::env::var_os("FACEIT_TEST_JOIN_LASH").is_some() {
+            use crate::face::parts::PartKind;
+            let mut joined = model.clone();
+            let i = joined
+                .classifications
+                .iter()
+                .position(|c| c.kind == PartKind::Lash)
+                .unwrap();
+            let c = joined.classifications.remove(i);
+            let j = joined
+                .parts
+                .iter()
+                .position(|p| p.node == c.node && p.primitive == c.primitive)
+                .unwrap();
+            let lash = joined.parts.remove(j);
+            let head = loader::head_shell_part(&joined.parts).unwrap().clone();
+            let start = joined.vertices.len();
+            let first = joined.indices.len();
+            for (part, offset) in [(&head, 0), (&lash, head.vertex_count)] {
+                joined.vertices.extend_from_slice(
+                    &model.vertices[part.vertex_start..part.vertex_start + part.vertex_count],
+                );
+                joined.indices.extend(
+                    model.indices[part.index_start..part.index_start + part.index_count]
+                        .iter()
+                        .map(|&v| (v as usize - part.vertex_start + start + offset) as u32),
+                );
+            }
+            let h = joined
+                .parts
+                .iter_mut()
+                .find(|p| p.vertex_start == head.vertex_start)
+                .unwrap();
+            h.vertex_start = start;
+            h.index_start = first;
+            h.vertex_count += lash.vertex_count;
+            h.index_count += lash.index_count;
+            joined.face_options.assign(loader::FaceRegion {
+                node: h.source_node,
+                primitive: h.primitive,
+                kind: "lash".into(),
+                vertices: (head.vertex_count as u32..h.vertex_count as u32).collect(),
+            });
+            let g = PreviewGeometry::capture(&joined, loader::welded_head_shell(&joined).unwrap())
+                .unwrap();
+            let l = loader::mouth::build_faceit_locators(&joined);
+            let m = g
+                .map_secondary(&rows, &l, &[set], transfer, |_| {}, |_, m| Ok(m))?
+                .remove(0);
+            let m = g.decode_shapes(&rows, &l, set, &g.encode_shapes(&rows, &l, &m)?)?;
+            for (part, offset) in [(&head, 0), (&lash, head.vertex_count)] {
+                for i in 0..part.vertex_count {
+                    let a = part.vertex_start + i;
+                    let b = start + offset + i;
+                    assert_eq!(
+                        rt.entries[rt.offsets[a] as usize..rt.offsets[a + 1] as usize],
+                        m.entries[m.offsets[b] as usize..m.offsets[b + 1] as usize],
+                        "vertex {i}"
+                    );
+                }
+            }
+            println!(
+                "joined shell and lashes verified {} vertices",
+                head.vertex_count + lash.vertex_count
+            );
+        }
+        let sample = root.join("scratch").join(format!(
+            "{name}.{preset}.grouped{}",
+            if transfer { ".transfer" } else { "" }
+        ));
+        let labels: Vec<String> =
+            serde_json::from_slice(&std::fs::read(sample.join("labels.json"))?)?;
+        assert_eq!(labels, rt.names);
+        let mut index = 1 + loader::mouth_parts(&model).len();
+        let mut counts = [0; 2];
+        let mut passed = true;
+        for c in &model.classifications {
+            let kind = c.resolved_kind();
+            use crate::face::parts::PartKind;
+            if !kind.is_eye() && !matches!(kind, PartKind::Lash | PartKind::Brow) {
+                continue;
+            }
+            let p = model
+                .parts
+                .iter()
+                .find(|p| p.node == c.node && p.primitive == c.primitive)
+                .unwrap();
+            let data = std::fs::read(sample.join(format!("{index}.f32")))?;
+            index += 1;
+            let xyz = |i: usize| {
+                glam::Vec3::from_array(std::array::from_fn(|j| {
+                    let a = i * 12 + j * 4;
+                    f32::from_le_bytes(data[a..a + 4].try_into().unwrap())
+                }))
+            };
+            assert_eq!(data.len(), p.vertex_count * labels.len() * 12);
+            let mut peak = 0f32;
+            let mut combo_peak = 0f32;
+            let combo = rt
+                .index_of("eyeLookInLeft")
+                .zip(rt.index_of("eyeLookDownLeft"));
+            assert!(set != ExpressionSet::Arkit || combo.is_some());
+            let mut moved = 0;
+            for (local, point) in loader::mouth::positions(p, &model).enumerate() {
+                let side = usize::from(point.x < 0.);
+                if kind.is_eye() {
+                    counts[side] += 1;
+                }
+                let i = p.vertex_start + local;
+                let mut values = vec![glam::Vec3::ZERO; labels.len()];
+                for e in &rt.entries[rt.offsets[i] as usize..rt.offsets[i + 1] as usize] {
+                    values[e[3] as usize] = glam::Vec3::new(e[0], e[1], e[2]);
+                }
+                let error =
+                    |slot: usize| values[slot] - (xyz(slot * p.vertex_count + local) - xyz(local));
+                moved += usize::from(values.iter().any(|v| *v != Vec3::ZERO));
+                if let Some((inward, down)) = combo {
+                    combo_peak =
+                        combo_peak.max((error(inward) * 0.63 + error(down) * 0.27).length());
+                }
+                for (slot, v) in values.iter().enumerate() {
+                    if kind.is_eye()
+                        && labels[slot].starts_with("eyeLook")
+                        && labels[slot].ends_with(["Right", "Left"][side])
+                    {
+                        assert!(v.length() < 1e-5);
+                    }
+                    let mut delta = xyz(slot * p.vertex_count + local) - xyz(local);
+                    if labels[slot] == "mouthClose" {
+                        delta -= xyz(rt.index_of("jawOpen").unwrap() * p.vertex_count + local)
+                            - xyz(local);
+                    }
+                    if v.distance(delta) > peak.max(1e-5) {
+                        println!("{kind:?} {local} {} {v:?} vs {delta:?}", labels[slot]);
+                    }
+                    assert!(delta.is_finite() && v.is_finite());
+                    peak = peak.max(v.distance(delta));
+                }
+            }
+            passed &= combo_peak < 1e-5;
+            println!(
+                "{name} {preset} {kind:?} n={} moved={moved} peak={peak:e} combo={combo_peak:e}",
+                p.vertex_count
+            );
+            passed &= peak < 1e-5;
+        }
+        assert!(passed);
+        assert!(counts.iter().all(|&n| n > 0));
+    }
+    Ok(())
+}
+
+fn snapshot_models(root: &std::path::Path) -> Vec<&'static str> {
+    if let Ok(name) = std::env::var("FACEIT_ATTACHMENT_MODEL") {
+        return vec![
+            [
+                "nren-12_preview",
+                "role-1_export",
+                "role-1",
+                "Untitled-game",
+            ]
+            .into_iter()
+            .find(|&m| m == name)
+            .expect("未知附件测试模型"),
+        ];
+    }
+    if root.join("assets/characters/Untitled-game.glb").is_file() {
+        vec!["Untitled-game"]
+    } else {
+        vec!["role-1_export", "nren-12_preview", "role-1"]
+    }
 }
 
 fn isolated_snapshot() -> anyhow::Result<std::path::PathBuf> {
@@ -107,7 +335,7 @@ fn export_snapshot_parts() -> anyhow::Result<()> {
     use crate::loader::{MouthKind, mouth::build_faceit_locators, mouth_parts};
     use serde_json::json;
     let root = isolated_snapshot()?;
-    for name in ["role-1_export", "nren-12_preview", "role-1"] {
+    for name in snapshot_models(&root) {
         let path = root.join("assets/characters").join(format!("{name}.glb"));
         let model = crate::loader::load_glb(&path)?;
         let loc = build_faceit_locators(&model);
@@ -149,7 +377,7 @@ fn export_snapshot_shells() -> anyhow::Result<()> {
     let root = isolated_snapshot()?;
     let output = root.join("shells");
     fs::create_dir_all(&output)?;
-    for name in ["role-1_export", "nren-12_preview", "role-1"] {
+    for name in snapshot_models(&root) {
         let path = root.join("assets/characters").join(format!("{name}.glb"));
         let file = output.join(format!("{name}.glb.json"));
         ensure!(!file.exists() && !file.with_extension("map.json").exists());

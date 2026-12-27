@@ -1,0 +1,453 @@
+{
+ "source": "auto_rig_pro_master 3.78.46 set_breast",
+ "blender": "5.2.3 LTS",
+ "preset_sha256": "43de1c4aa4a12a08adf18b257911e6f17979cdd1a94c832fda19920d0ab3541a",
+ "auto_rig_sha256": "f64525fcb04e4b5fbf008b3e696151d05a4cd836c0bf2040c2762db38838a232",
+ "cases": [
+  {
+   "settings": {
+    "id": "breast_spine3",
+    "spine_count": 3,
+    "disable_after": false
+   },
+   "error": "",
+   "bones": {
+    "breast_01_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.090099,
+      -0.180199,
+      1.332107
+     ],
+     "tail": [
+      0.090099,
+      -0.180199,
+      1.377157
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "breast_01_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.090099,
+      -0.180199,
+      1.332107
+     ],
+     "tail": [
+      -0.090099,
+      -0.180199,
+      1.377157
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "breast_02_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.090099,
+      -0.157674,
+      1.377157
+     ],
+     "tail": [
+      0.090099,
+      -0.157674,
+      1.422207
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "breast_02_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.090099,
+      -0.157674,
+      1.377157
+     ],
+     "tail": [
+      -0.090099,
+      -0.157674,
+      1.422207
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_01.l": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.090099,
+      -0.180199,
+      1.332107
+     ],
+     "tail": [
+      0.090099,
+      -0.180199,
+      1.377157
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_01.r": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.090099,
+      -0.180199,
+      1.332107
+     ],
+     "tail": [
+      -0.090099,
+      -0.180199,
+      1.377157
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_02.l": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.090099,
+      -0.157674,
+      1.377157
+     ],
+     "tail": [
+      0.090099,
+      -0.157674,
+      1.422207
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_02.r": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.090099,
+      -0.157674,
+      1.377157
+     ],
+     "tail": [
+      -0.090099,
+      -0.157674,
+      1.422207
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "breast_spine4",
+    "spine_count": 4,
+    "disable_after": false
+   },
+   "error": "",
+   "bones": {
+    "breast_01_ref.l": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.067495,
+      -0.134991,
+      1.377316
+     ],
+     "tail": [
+      0.067495,
+      -0.134991,
+      1.411063
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "breast_01_ref.r": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.067495,
+      -0.134991,
+      1.377316
+     ],
+     "tail": [
+      -0.067495,
+      -0.134991,
+      1.411063
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "breast_02_ref.l": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.067495,
+      -0.118117,
+      1.411063
+     ],
+     "tail": [
+      0.067495,
+      -0.118117,
+      1.444811
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "breast_02_ref.r": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.067495,
+      -0.118117,
+      1.411063
+     ],
+     "tail": [
+      -0.067495,
+      -0.118117,
+      1.444811
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_01.l": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.067495,
+      -0.134991,
+      1.377316
+     ],
+     "tail": [
+      0.067495,
+      -0.134991,
+      1.411063
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_01.r": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.067495,
+      -0.134991,
+      1.377316
+     ],
+     "tail": [
+      -0.067495,
+      -0.134991,
+      1.411063
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_02.l": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.067495,
+      -0.118117,
+      1.411063
+     ],
+     "tail": [
+      0.067495,
+      -0.118117,
+      1.444811
+     ],
+     "roll": 1.570796,
+     "x_axis": [
+      -0.0,
+      1.0,
+      0.0
+     ],
+     "z_axis": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "c_breast_02.r": {
+     "parent": null,
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.067495,
+      -0.118117,
+      1.411063
+     ],
+     "tail": [
+      -0.067495,
+      -0.118117,
+      1.444811
+     ],
+     "roll": -1.570796,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "breast_spine4_off",
+    "spine_count": 4,
+    "disable_after": true
+   },
+   "error": "",
+   "bones": {}
+  }
+ ]
+}

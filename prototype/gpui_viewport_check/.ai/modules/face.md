@@ -1,5 +1,7 @@
 # 面部几何与闭眼
 
+`crates/model-core/src/face/classic_batch.rs` 的 `ClassicMesh::SharedEyes` 依原顺序选择左右眼权重。eyeLook 随形态键烘焙，预览只叠加身体姿态矩阵。
+
 当前正式流程以 `src/regen.rs` 的标注保存和 `src/app/annotations/shape_batch.rs` 的显式多选生成为准。固定 52 键重算及其命令已停用，历史记录中的 rebuild_face_chain 不再适用。
 
 `src/app/annotations/shape_batch.rs` 在工作线程调用 map_baked_sets，按 ExpressionSet::available 跳过无定位的舌部套装，提交前核对原始选择，按顺序打包并逐页校验，返回后复核模型、部件、标注与选择再替换 face-shapes-selected.bin。恢复与切换均从工程包只读，单套临时预览文件独立。

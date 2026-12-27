@@ -24,7 +24,7 @@ impl GpuRenderer {
 
         // Evaluate the 26 joint matrices for the current pose and upload the
         // palette; at rest this is exactly identity for every bone.
-        let joints = model_core::pose::facial_joints(&self.rig_bind, pose, self.morph_names(), self.morph_weights());
+        let joints = model_core::pose::compute_joint_matrices(&self.rig_bind, pose);
         self.cached_pose = None;
         let mut joints_uniform = JointsUniform { matrices: [[[0.0; 4]; 4]; JOINT_COUNT] };
         for (index, matrix) in joints.iter().take(JOINT_COUNT).enumerate() {

@@ -87,17 +87,78 @@ impl MouthPart {
     }
 }
 
-/// Use the resolved Studio part assignments for both rig fitting and reference capture.
-pub fn build_faceit_locators(loaded: &LoadedCharacter) -> crate::face::rig_fit::LocatorInputs {
+// Same nearest-side assignment as bind_shared_eyes. Landmarks only select
+// a group, never the rotation center. Preserve the primitive's vertex order.
+pub(super) fn eye_sides(model: &LoadedCharacter, kind: PartKind, points: &[Vec3]) -> Vec<bool> {
+    if let Some(left) = kind.eye_side() {
+        return vec![left; points.len()];
+    }
+    if kind != PartKind::Eyeball {
+        return Vec::new();
+    }
     use crate::config::BoneName;
-    let mut locators = crate::face::rig_fit::LocatorInputs::default();
-    for pivot in &loaded.eye_pivots {
-        match pivot.bone {
-            BoneName::EyeL => locators.eye_pivot_l = Some(pivot.center),
-            BoneName::EyeR => locators.eye_pivot_r = Some(pivot.center),
-            _ => {}
+    let anchor = |name: BoneName| {
+        model
+            .landmarks
+            .iter()
+            .find(|p| p.id == name.as_str())
+            .map(|p| p.position)
+    };
+    let Some((l, r)) = anchor(BoneName::EyeL)
+        .zip(anchor(BoneName::EyeR))
+        .filter(|(l, r)| l.x > r.x)
+    else {
+        return Vec::new();
+    };
+    points
+        .iter()
+        .map(|p| p.distance_squared(l) < p.distance_squared(r))
+        .collect()
+}
+
+// FaceIt pivot_manager.get_eye_pivot_from_vertex_group: first max/min Z,
+// then numpy.mean over the two complete world-space positions.
+fn eye_group_pivot(points: &[Vec3]) -> Option<Vec3> {
+    let mut hi = *points.first()?;
+    let mut lo = hi;
+    for &p in points {
+        if p.z > hi.z {
+            hi = p;
+        }
+        if p.z < lo.z {
+            lo = p;
         }
     }
+    Some(((hi.as_dvec3() + lo.as_dvec3()) * 0.5).as_vec3())
+}
+
+/// Use the resolved Studio part assignments for both rig fitting and reference capture.
+pub fn build_faceit_locators(loaded: &LoadedCharacter) -> crate::face::rig_fit::LocatorInputs {
+    if !loaded.face_options.regions.is_empty()
+        && let Some((view, _)) = super::face_regions::split(loaded)
+    {
+        return build_faceit_locators(&view);
+    }
+    let mut locators = crate::face::rig_fit::LocatorInputs::default();
+    let mut groups = [Vec::new(), Vec::new()];
+    for c in &loaded.classifications {
+        let kind = c.resolved_kind();
+        if !kind.is_eye() {
+            continue;
+        }
+        let Some(part) = loaded
+            .parts
+            .iter()
+            .find(|p| p.node == c.node && p.primitive == c.primitive)
+        else {
+            continue;
+        };
+        let points: Vec<_> = positions(part, loaded).collect();
+        for (point, left) in points.iter().zip(eye_sides(loaded, kind, &points)) {
+            groups[usize::from(!left)].push(*point);
+        }
+    }
+    [locators.eye_pivot_l, locators.eye_pivot_r] = groups.each_ref().map(|v| eye_group_pivot(v));
     for (kind, part) in assigned_parts(loaded) {
         let target = match kind {
             MouthKind::TeethUpper => &mut locators.upper_teeth,

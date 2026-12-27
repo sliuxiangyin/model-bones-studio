@@ -336,9 +336,10 @@ mod batch_samples {
                 let (rest, group): (&[Vec3], &str) = match part.mesh {
                     ClassicMesh::Head(v, _) => (v, "head"),
                     ClassicMesh::Mouth(m) => (&m.positions, &m.node),
+                    ClassicMesh::SharedEyes(v, _) => (v, "shared"),
                     ClassicMesh::LeftEye(v) => (v, "left"),
                     ClassicMesh::RightEye(v) => (v, "right"),
-                    ClassicMesh::Eyelashes(v, _) => (v, "lash"),
+                    ClassicMesh::FacialHair(v, _) | ClassicMesh::Eyelashes(v, _) => (v, "lash"),
                 };
                 assert_eq!(out.node, i);
                 assert_eq!(out.morphs.vertex_count, rest.len());
@@ -427,8 +428,10 @@ mod batch_samples {
                     Some(oral_path.with_extension(format!("{}.f32", m.primitive))),
                     m.node.as_str(),
                 ),
-                ClassicMesh::LeftEye(v) | ClassicMesh::RightEye(v) => (v, None, "eye"),
-                ClassicMesh::Eyelashes(v, _) => (v, None, "lash"),
+                ClassicMesh::SharedEyes(v, _)
+                | ClassicMesh::LeftEye(v)
+                | ClassicMesh::RightEye(v) => (v, None, "eye"),
+                ClassicMesh::FacialHair(v, _) | ClassicMesh::Eyelashes(v, _) => (v, None, "lash"),
             };
             assert_eq!(out.weights.len(), rest.len());
             assert_eq!(out.morphs.vertex_count, rest.len());

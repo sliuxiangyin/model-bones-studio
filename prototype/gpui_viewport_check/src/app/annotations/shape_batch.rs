@@ -111,6 +111,7 @@ pub(super) struct Ready {
     mixed: Option<MorphRuntime>,
     pending: Option<Pending>,
     switching: bool,
+    attachment_note: String,
     original_selection: Vec<ExpressionSet>,
     sets: Vec<ExpressionSet>,
     active: ExpressionSet,
@@ -178,9 +179,10 @@ impl Ready {
         app.shape_selected = None;
         *state = next;
         Ok(format!(
-            "{message} {} 套，当前预览 {}。未分左右的眼球和未分上下的牙齿不参与生成。",
+            "{message} {} 套，当前预览 {}。{}",
             state.saved_shape_sets.len(),
-            self.active.label()
+            self.active.label(),
+            self.attachment_note
         ))
     }
 }
@@ -279,6 +281,7 @@ impl StudioPrototype {
         }
     }
     pub(crate) fn shape_batch(&mut self, generate: bool, requested: Option<ExpressionSet>) {
+        let transfer=!self.face_options().auto_weights;
         if self.annotation_busy() {
             return;
         }
@@ -337,10 +340,11 @@ impl StudioPrototype {
                 let bytes = if generate {
                     let mut index = 0;
                     let total = available.len();
-                    let pages = g.map_baked_sets(
+                    let pages = g.map_secondary(
                         &points,
                         &locators,
                         &snapshot.shape_selection,
+                        transfer,
                         |set| {
                             index += 1;
                             let _ = tx.send(AnnotationJobEvent::Progress(format!(
@@ -403,6 +407,14 @@ impl StudioPrototype {
                 Ok(Output::Batch(Ready {
                     pending,
                     switching: requested.is_some(),
+                    attachment_note: {
+                        let still = g.stationary_attachments(&mesh);
+                        if still.is_empty() || !matches!(active, ExpressionSet::Arkit | ExpressionSet::Audio2Face) {
+                            String::new()
+                        } else {
+                            format!("{}在当前表情集中没有位移。请检查部件指定，使用独立自动绑定时可改为“跟随面部皮肤”后重新生成。",still.join("、"))
+                        }
+                    },
                     original_selection: snapshot.shape_selection.clone(),
                     sets,
                     active,

@@ -560,7 +560,7 @@ fn place_inner(
     locators: &LocatorInputs,
     mirror_pairs: &[(usize, usize)],
     filter_depth: bool,
-    classic_scale: Option<(f32, f32)>,
+    classic_scale: Option<(Vec3, Vec3)>,
 ) -> Result<PlacedRig> {
     if landmarks.len() != LANDMARK_COUNT {
         anyhow::bail!("地标数 {} != {LANDMARK_COUNT}", landmarks.len());

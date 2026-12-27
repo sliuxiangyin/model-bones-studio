@@ -53,12 +53,26 @@ impl StudioPrototype {
         if self.gizmo_hover.take().is_some() {
             cx.notify();
         }
-        if self.partition.is_some(){
-            self.drag_origin=None;
-            if !self.partition_pointer(position,"down",modifiers.control,modifiers.shift,true){
-                self.drag_origin=if modifiers.shift{Some((position,DragMode::Pan))}else if !self.fixed_views{Some((position,DragMode::Orbit))}else{None};
+        if self.partition.is_some() {
+            self.drag_origin = None;
+            if !self.partition_pointer(position, "down", modifiers.control, modifiers.shift, true) {
+                self.drag_origin = if modifiers.shift {
+                    Some((position, DragMode::Pan))
+                } else if !self.fixed_views {
+                    Some((position, DragMode::Orbit))
+                } else {
+                    None
+                };
             }
-            cx.notify();return;
+            cx.notify();
+            return;
+        }
+        if self.annotation_expanded
+            && !modifiers.alt
+            && self.part_menu_open.as_ref().is_some_and(|(_, m)| *m > 0)
+        {
+            self.pick_face_region(position, cx);
+            return;
         }
         if self.annotation_pointer_down(position, cx) {
             self.drag_origin = None;
@@ -149,7 +163,13 @@ impl StudioPrototype {
             self.sculpt_pointer(position, None, false);
             return;
         }
-        if self.partition.is_some(){let used=self.partition_pointer(position,"move",false,false,left);cx.notify();if used{return;}}
+        if self.partition.is_some() {
+            let used = self.partition_pointer(position, "move", false, false, left);
+            cx.notify();
+            if used {
+                return;
+            }
+        }
         if self.annotation_pointer_move(position, cx) {
             return;
         }
@@ -212,7 +232,10 @@ impl StudioPrototype {
             cx.notify();
             return;
         }
-        if self.partition_pointer(position,"up",false,false,false){cx.notify();return;}
+        if self.partition_pointer(position, "up", false, false, false) {
+            cx.notify();
+            return;
+        }
         if self.annotation_pointer_up() {
             self.drag_origin = None;
             cx.notify();
@@ -281,7 +304,10 @@ impl StudioPrototype {
             return;
         }
         // 涂抹进行中：右键先取消这一笔（回滚到按下时的权重），不再处理控制器选择。
-        if self.partition_pointer(Point::default(),"cancel",false,false,false){cx.notify();return;}
+        if self.partition_pointer(Point::default(), "cancel", false, false, false) {
+            cx.notify();
+            return;
+        }
         if self.weight_brush_cancel() {
             cx.notify();
             return;
@@ -350,7 +376,15 @@ impl StudioPrototype {
         _shift: bool,
         cx: &mut Context<Self>,
     ) {
-        if crate::ui::partition::modal(self)||self.partition.as_mut().is_some_and(|w|w.partition_wheel(delta_y)){cx.notify();return;}
+        if crate::ui::partition::modal(self)
+            || self
+                .partition
+                .as_mut()
+                .is_some_and(|w| w.partition_wheel(delta_y))
+        {
+            cx.notify();
+            return;
+        }
         if self.annotation_scroll_drag(delta_y) {
             cx.notify();
             return;

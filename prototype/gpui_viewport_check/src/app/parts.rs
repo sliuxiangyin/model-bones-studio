@@ -3,6 +3,31 @@ use super::*;
 use model_core::face::parts::{PartClassification, PartKind};
 use std::{collections::HashMap, path::PathBuf};
 
+use model_core::loader::{FaceOptions, MeshLayout};
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Draft {
+    kinds: HashMap<Key, PartKind>,
+    pub options: Option<FaceOptions>,
+}
+impl std::ops::Deref for Draft {
+    type Target = HashMap<Key, PartKind>;
+    fn deref(&self) -> &Self::Target {
+        &self.kinds
+    }
+}
+impl std::ops::DerefMut for Draft {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.kinds
+    }
+}
+impl Draft {
+    pub fn clear(&mut self) {
+        *self = Self::default()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.options.is_none() && self.kinds.is_empty()
+    }
+}
 type Key = (String, usize);
 type Manual = Vec<(String, usize, PartKind)>;
 
@@ -10,6 +35,7 @@ pub(crate) struct PartSavePlan {
     path: PathBuf,
     signature: String,
     body: Option<Vec<Key>>,
+    options: FaceOptions,
     after: Manual,
 }
 
@@ -46,7 +72,7 @@ impl PartSavePlan {
             anyhow::ensure!(!points.is_empty(), "请至少保留一个主体网格");
             signature = crate::loader::body_annotation_signature(&points);
         }
-        crate::loader::write_part_classifications(model, &self.signature, &self.after)?;
+        model_core::loader::write_face_parts(model, &self.signature, &self.after, &self.options)?;
         Ok(signature)
     }
 }
@@ -100,6 +126,7 @@ impl PartEntry {
     pub(crate) fn matches(&self, target: PartKind) -> bool {
         self.kinds.iter().any(|&kind| {
             kind == target
+                || (kind == PartKind::Brow && target == PartKind::FacialHair)
                 || (kind == PartKind::Eyeball && target.is_eye())
                 || (kind == PartKind::Teeth
                     && matches!(target, PartKind::TeethUpper | PartKind::TeethLower))
@@ -176,9 +203,21 @@ fn stage(
         source.assign(pending, source.without(target));
         return;
     }
-    if target != PartKind::Body {
+    if !matches!(
+        target,
+        PartKind::Body
+            | PartKind::Lash
+            | PartKind::FacialHair
+            | PartKind::EyeOtherLeft
+            | PartKind::EyeOtherRight
+            | PartKind::Rigid
+    ) {
         for old in entries.iter().filter(|e| {
-            e.node_id != node_id && e.matches(target) && (e.confirmed || e.kind == target)
+            e.node_id != node_id
+                && ((e.matches(target) && (e.confirmed || e.kind == target))
+                    || (target == PartKind::Eyeball && e.kind.is_eye())
+                    || (target == PartKind::Teeth
+                        && matches!(e.kind, PartKind::TeethUpper | PartKind::TeethLower)))
         }) {
             old.assign(pending, old.without(target));
         }
@@ -192,6 +231,78 @@ fn stage(
 }
 
 impl StudioPrototype {
+    pub(crate) fn face_options(&self) -> FaceOptions {
+        self.part_pending
+            .options
+            .clone()
+            .or_else(|| {
+                self.shared_rig
+                    .get()?
+                    .preview_geometry
+                    .as_ref()
+                    .map(|g| g.options.clone())
+            })
+            .unwrap_or_default()
+    }
+    pub(crate) fn set_face_options(&mut self, value: FaceOptions, cx: &mut Context<Self>) {
+        if self.annotation_busy() || self.model_open_rx.is_some() || value == self.face_options() {
+            return;
+        }
+        self.record_annotations();
+        if self.face_options().regions != value.regions
+            && let Ok(mut state) = self.annotation_overlay.lock()
+        {
+            state.clear_face_preview();
+        }
+        self.part_menu_open = None;
+        self.part_pending.options = Some(value);
+        self.record_annotations();
+        self.annotation_note = "面部部件设置已更改，请保存标注后生成".into();
+        cx.notify();
+    }
+    pub(crate) fn pick_face_region(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.annotation_busy() || self.model_open_rx.is_some() {
+            return;
+        }
+        let Some((label, mode)) = self.part_menu_open.clone() else {
+            return;
+        };
+        let Some(target) = PartKind::from_label(&label) else {
+            return;
+        };
+        let Some(hit) = (|| {
+            let r = self.shared_rig.get()?;
+            let g = r.preview_geometry.as_ref()?;
+            let (x, y) = self.image_pixel(position)?;
+            let vp = compute_view_projection_aspect(
+                *self.camera.lock().ok()?,
+                r.center,
+                r.radius,
+                *self.viewport_aspect.lock().ok()?,
+            );
+            let intersect = crate::render::service::VertexSample::face_intersection(
+                vp,
+                (x as u32, y as u32),
+                (WIDTH, HEIGHT),
+            );
+            let hidden = self.hidden_parts.lock().ok()?;
+            g.picker.hit(&hidden, intersect, mode, target)
+        })() else {
+            self.annotation_note = "未命中可见网格".into();
+            cx.notify();
+            return;
+        };
+        if mode == 1 {
+            self.edit_part(target, hit.node, false, cx);
+            return;
+        }
+        let mut o = self.face_options();
+        let n = hit.vertices.len();
+        o.assign(hit);
+        self.set_face_options(o, cx);
+        self.part_menu_open = Some((label, mode));
+        self.annotation_note = format!("已指定 {n} 个顶点，可继续点选，保存标注后生效");
+    }
     pub(crate) fn part_entries(&self) -> Vec<PartEntry> {
         let Some(rig) = self.shared_rig.get() else {
             return Vec::new();
@@ -203,7 +314,35 @@ impl StudioPrototype {
         )
     }
 
+    pub(crate) fn refresh_face_parts(&mut self, cx: &mut Context<Self>) {
+        if self.annotation_busy() || self.model_open_rx.is_some() {
+            return;
+        }
+        self.record_annotations();
+        self.part_pending.options = Some(self.face_options());
+        self.part_menu_open = None;
+        self.annotation_note = "保存标注时重新识别未指定部件，保留全部人工指定".into();
+        self.record_annotations();
+        cx.notify();
+    }
+    pub(crate) fn remaining_teeth(
+        &mut self,
+        node: usize,
+        target: PartKind,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(r) = self.shared_rig.get() else {
+            return;
+        };
+        let Some(g) = &r.preview_geometry else { return };
+        let mut o = self.face_options();
+        for region in g.picker.remaining(&o, node, target) {
+            o.assign(region)
+        }
+        self.set_face_options(o, cx);
+    }
     pub(crate) fn toggle_part_group(&mut self, kind: PartKind, cx: &mut Context<Self>) {
+        self.part_menu_open = None;
         if !self.part_groups_open.remove(&kind) {
             self.part_groups_open.insert(kind);
         }
@@ -233,13 +372,13 @@ impl StudioPrototype {
             return;
         }
         self.record_annotations();
-        stage(
-            &self.part_entries(),
-            &mut self.part_pending,
-            target,
-            node_id,
-            remove,
-        );
+        let mut entries = self.part_entries();
+        if self.face_options().eyes == MeshLayout::Separate && target.eye_side().is_some() {
+            for row in &mut entries {
+                row.shared = false;
+            }
+        }
+        stage(&entries, &mut self.part_pending, target, node_id, remove);
         if !self.part_pending.is_empty()
             && let Ok(mut state) = self.annotation_overlay.lock()
             && state.face_preview.is_some()
@@ -284,6 +423,7 @@ impl StudioPrototype {
                         })
                         .collect()
                 }),
+            options: self.face_options(),
             after: manual_list(&rig.part_classifications, &self.part_pending),
         })
     }
@@ -312,6 +452,7 @@ mod tests {
             path: root.join("other/../character.glb"),
             signature: "test".into(),
             body: None,
+            options: Default::default(),
             after: vec![("Eyes".into(), 0, PartKind::EyeLeft)],
         };
         let (tx, rx) = mpsc::channel();

@@ -571,7 +571,7 @@ fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> V
         children.push(inspector_note(cx, state.face_status.clone(), true));
     }
     children.push(
-        section("自动绑定", None, cx)
+        section("面部部件绑定", None, cx)
             .children(annotation_groups::part_groups(app, cx))
             .into_any_element(),
     );

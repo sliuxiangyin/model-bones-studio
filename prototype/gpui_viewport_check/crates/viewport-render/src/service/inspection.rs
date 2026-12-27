@@ -119,6 +119,16 @@ impl SharedRigHandle {
     }
 }
 
+impl VertexSample {
+    pub fn face_intersection(
+        vp: Mat4,
+        pixel: (u32, u32),
+        size: (u32, u32),
+    ) -> impl Fn([Vec3; 3]) -> Option<(f32, usize)> {
+        let (o, d) = ray(vp, pixel, size);
+        move |points| visible_intersection(o, d, points, [false; 3])
+    }
+}
 fn ray(vp: Mat4, pixel: (u32, u32), size: (u32, u32)) -> (Vec3, Vec3) {
     let inv = vp.inverse();
     let at = |z| {
@@ -240,7 +250,7 @@ pub(super) fn sample(
     let vp = crate::camera::compute_view_projection_aspect(camera, r.center, r.radius, aspect);
     let (o, d) = ray(vp, pixel, (r.width, r.height));
     let bind = pose::RigBind::build(&r.skeleton);
-    let joints = pose::facial_joints(&bind, pose, r.morph_names(), r.morph_weights());
+    let joints = pose::compute_joint_matrices(&bind, pose);
     if r.body_slots.len() != r.body_mesh.positions.len() {
         return None;
     }

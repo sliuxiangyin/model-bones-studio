@@ -197,7 +197,9 @@ impl PoseGraph {
                     .with_context(|| format!("未知动作路径 {path}"))?;
                 let Some(&index) = ids.get(name) else {
                     ensure!(
-                        name == "tongue_master" || name == "tongue" || name.starts_with("tongue."),
+                        // FaceIt drops optional oral controls when no matching group is assigned.
+                        matches!(name, "teeth.T" | "teeth.B" | "tongue_master" | "tongue")
+                            || name.starts_with("tongue."),
                         "缺少动作骨 {name}"
                     );
                     continue;

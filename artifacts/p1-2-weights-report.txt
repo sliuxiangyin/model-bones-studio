@@ -1,82 +1,47 @@
-=== P1-2 skin weights (smplx-transfer) — 45863 vertices, 55 palette bones ===
-[pass] palette is the deform bone set — 55 palette bones, 55 deform bones in skeleton
-[pass] every vertex weighted (no unassigned) — 45863 vertices
+=== P1-2 skin weights (smplx-transfer) — 70241 vertices, 23 palette bones ===
+[pass] palette is the deform bone set — 23 palette bones, 23 deform bones in skeleton
+[pass] every vertex weighted (no unassigned) — 70241 vertices
 [pass] weights normalized (sum = 1) — tolerance 1e-4
 [pass] at most 4 influences per vertex — 0 vertices exceed 4 live influences
 [pass] bone references valid & sorted — indices < palette length, unique, descending
 [pass] weights finite & non-negative — no NaN/inf/negative values
-[pass] no orphan palette bones — 55/55 palette bones referenced
-[pass] region dominance: head — 972 verts; dominant 972/972 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
-[pass] region dominance: torso — 4370 verts; dominant 4290/4370 (98.2%), secondary-only 80, zero/foreign 0; leaks: none
-[pass] region dominance: left arm — 636 verts; dominant 636/636 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
-[pass] region dominance: right arm — 615 verts; dominant 615/615 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
-[pass] region dominance: left leg — 466 verts; dominant 466/466 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
-[pass] region dominance: right leg — 433 verts; dominant 433/433 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
-[pass] left leg isolation — opposite max -0.0000000, mid-thigh min 1.00000 (261 verts), chain min 1.00000
-[pass] right leg isolation — opposite max -0.0000000, mid-thigh min 1.00000 (275 verts), chain min 1.00000
-[pass] brow skin follows brow bones — 626/665 head-shell verts near brow carry a brow weight
-[pass] hand cross-finger weights left — 1427 finger verts; mean cross 0.0185 (≤0.05), >0.05 8.5% (≤20%), >0.20 3.6% (≤12%), max 0.468, chains/vertex 3 (≤3)
-[pass] hand-finger seam left — 0/3106 hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%
-[pass] hand cross-finger weights right — 1191 finger verts; mean cross 0.0265 (≤0.05), >0.05 10.7% (≤20%), >0.20 5.9% (≤12%), max 0.647, chains/vertex 3 (≤3)
-[pass] hand-finger seam right — 0/3080 hand-region triangles jump pure hand (≥0.99) → finger (≥0.5); need ≤0.5%
-[pass] jaw stays inside the mandible region — 2941 weighted verts; behind condyle 0, below chin 0, above mouth line 0, jaw-dominant above mouth line 0
-[FAIL] chin follows the jaw — 1807/4057 verts within 0.229 of the chin carry jaw ≥ 0.8 (min -0.000)
-influence count histogram: 1=13542, 2=13540, 3=8378, 4=10403
-bone impact summary: zero=0 · secondary-only=0 · dominant=55
+[pass] no orphan palette bones — 23/23 palette bones referenced
+[pass] region dominance: head — 2150 verts; dominant 2150/2150 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: torso — 1088 verts; dominant 1088/1088 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: left arm — 3424 verts; dominant 3424/3424 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: right arm — 3254 verts; dominant 3254/3254 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: left leg — 1735 verts; dominant 1735/1735 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] region dominance: right leg — 1775 verts; dominant 1775/1775 (100.0%), secondary-only 0, zero/foreign 0; leaks: none
+[pass] left leg isolation — opposite max -0.0000000, mid-thigh min 1.00000 (741 verts), chain min 1.00000
+[pass] right leg isolation — opposite max -0.0000000, mid-thigh min 1.00000 (808 verts), chain min 1.00000
+[N/A] brow skin follows brow bones — unavailable: no brow bones
+        brow weight band is missing or too narrow
+[pass] jaw stays inside the mandible region — 27406 weighted verts; behind condyle 0, below chin 0, above mouth line 0, jaw-dominant above mouth line 0
+[FAIL] chin follows the jaw — 569/6046 verts within 0.049 of the chin carry jaw ≥ 0.8 (min 0.000)
+influence count histogram: 1=20296, 2=13441, 3=2285, 4=34219
+bone impact summary: zero=0 · secondary-only=0 · dominant=23
 dominant bone distribution:
-    head          13879 (30.3%)
-    pelvis         5880 (12.8%)
-    chest          4292 (9.4%)
-    spine_02       3928 (8.6%)
-    neck           2318 (5.1%)
-    jaw            2102 (4.6%)
-    thigh_r        1741 (3.8%)
-    thigh_l        1714 (3.7%)
-    toe_l          1462 (3.2%)
-    toe_r           723 (1.6%)
-    foot_l          633 (1.4%)
-    upper_arm_r     447 (1.0%)
-    hand_l          427 (0.9%)
-    hand_r          417 (0.9%)
-    upper_arm_l     409 (0.9%)
-    shin_l          407 (0.9%)
-    clavicle_r      346 (0.8%)
-    shin_r          346 (0.8%)
-    foot_r          333 (0.7%)
-    spine_01        322 (0.7%)
-    clavicle_l      321 (0.7%)
-    forearm_l       293 (0.6%)
-    forearm_r       268 (0.6%)
-    middle_03_l     172 (0.4%)
-    thumb_03_l      165 (0.4%)
-    thumb_03_r      150 (0.3%)
-    pinky_03_l      147 (0.3%)
-    ring_03_l       147 (0.3%)
-    index_03_l      139 (0.3%)
-    middle_03_r     139 (0.3%)
-    ring_03_r       137 (0.3%)
-    brow_l          124 (0.3%)
-    index_03_r      122 (0.3%)
-    pinky_03_r      119 (0.3%)
-    brow_r          113 (0.2%)
-    pinky_01_l      104 (0.2%)
-    pinky_01_r       98 (0.2%)
-    index_01_l       87 (0.2%)
-    ring_01_l        73 (0.2%)
-    index_01_r       70 (0.2%)
-    index_02_l       69 (0.2%)
-    ring_01_r        67 (0.1%)
-    middle_01_l      64 (0.1%)
-    middle_02_l      64 (0.1%)
-    ring_02_l        64 (0.1%)
-    pinky_02_l       62 (0.1%)
-    index_02_r       52 (0.1%)
-    middle_01_r      48 (0.1%)
-    middle_02_r      46 (0.1%)
-    thumb_01_l       46 (0.1%)
-    pinky_02_r       43 (0.1%)
-    thumb_01_r       43 (0.1%)
-    ring_02_r        37 (0.1%)
-    thumb_02_l       24 (0.1%)
-    thumb_02_r       20 (0.0%)
+    jaw           16706 (23.8%)
+    head          10586 (15.1%)
+    hand_r         5941 (8.5%)
+    hand_l         5525 (7.9%)
+    foot_r         3999 (5.7%)
+    foot_l         3989 (5.7%)
+    forearm_l      2577 (3.7%)
+    forearm_r      2419 (3.4%)
+    thigh_r        1864 (2.7%)
+    spine_02       1792 (2.6%)
+    neck           1788 (2.5%)
+    shin_r         1673 (2.4%)
+    thigh_l        1644 (2.3%)
+    shin_l         1586 (2.3%)
+    upper_arm_l    1570 (2.2%)
+    chest          1559 (2.2%)
+    pelvis         1487 (2.1%)
+    upper_arm_r    1431 (2.0%)
+    spine_01        844 (1.2%)
+    clavicle_r      445 (0.6%)
+    clavicle_l      417 (0.6%)
+    toe_l           243 (0.3%)
+    toe_r           156 (0.2%)
 === note: simplified weights; joint deformation quality is a deferred warning, not a pass ===

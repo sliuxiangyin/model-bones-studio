@@ -20,6 +20,10 @@ pub use asset::{pack, unpack};
 
 #[derive(Debug)]
 pub struct PreviewGeometry {
+    pub picker: super::face_regions::PickMesh,
+    order: Vec<u32>,
+    layout_error: Option<String>,
+    pub options: super::FaceOptions,
     total: usize,
     base: usize,
     map: Vec<u32>,
@@ -34,15 +38,78 @@ pub struct PreviewGeometry {
 struct EyePart {
     base: usize,
     kind: PartKind,
+    sides: Vec<bool>,
     positions: Vec<Vec3>,
     triangles: Vec<[u32; 3]>,
 }
 
+fn layout_error(m: &LoadedCharacter) -> Option<String> {
+    use super::MeshLayout;
+    for (layout, a, b, pair, label) in [
+        (
+            m.face_options.eyes,
+            PartKind::EyeLeft,
+            PartKind::EyeRight,
+            PartKind::Eyeball,
+            "眼球",
+        ),
+        (
+            m.face_options.teeth,
+            PartKind::TeethUpper,
+            PartKind::TeethLower,
+            PartKind::Teeth,
+            "牙齿",
+        ),
+    ] {
+        if layout == MeshLayout::Auto {
+            continue;
+        }
+        let mut nodes = std::collections::HashSet::new();
+        let mut sides = [false; 2];
+        let mut shared = false;
+        for c in &m.classifications {
+            let k = c.resolved_kind();
+            if [a, b, pair].contains(&k) {
+                nodes.insert(&c.node);
+                sides[0] |= k == a;
+                sides[1] |= k == b;
+                shared |= k == pair;
+            }
+        }
+        if nodes.is_empty() {
+            continue;
+        }
+        if layout == MeshLayout::Separate && (shared || nodes.len() != 2 || sides != [true, true]) {
+            return Some(format!("请分别指定两个独立的{label}网格"));
+        }
+        if layout == MeshLayout::Combined
+            && (nodes.len() != 1 || (!shared && sides != [true, true]))
+        {
+            return Some(format!("请指定一个合并的{label}网格，并检查分组"));
+        }
+        if pair == PartKind::Teeth && shared {
+            return Some("合并牙齿仍有未分组顶点，请用连通区域或局部选择指定上下牙".into());
+        }
+    }
+    None
+}
 impl EyePart {
     fn classic_mesh(&self) -> Result<ClassicMesh<'_>> {
         Ok(match self.kind {
-            PartKind::EyeLeft => ClassicMesh::LeftEye(&self.positions),
-            PartKind::EyeRight => ClassicMesh::RightEye(&self.positions),
+            PartKind::Eyeball => {
+                ensure!(
+                    self.sides.len() == self.positions.len()
+                        && self.sides.contains(&true)
+                        && self.sides.contains(&false),
+                    "无法区分共用网格的左右眼，请检查眼部标注和部件指定"
+                );
+                ClassicMesh::SharedEyes(&self.positions, &self.sides)
+            }
+            PartKind::EyeOtherLeft | PartKind::EyeLeft => ClassicMesh::LeftEye(&self.positions),
+            PartKind::EyeOtherRight | PartKind::EyeRight => ClassicMesh::RightEye(&self.positions),
+            PartKind::FacialHair | PartKind::Brow => {
+                ClassicMesh::FacialHair(&self.positions, &self.triangles)
+            }
             PartKind::Lash => {
                 ensure!(
                     !self.triangles.is_empty(),
@@ -62,6 +129,9 @@ impl PreviewGeometry {
             !self.missing_oral,
             "已指定的牙齿或舌头图元不完整，请检查部件和三角形索引"
         );
+        if let Some(msg) = &self.layout_error {
+            anyhow::bail!("{msg}")
+        }
         for p in &self.eyes {
             p.classic_mesh()?;
         }
@@ -76,6 +146,29 @@ impl PreviewGeometry {
             end = range.end;
         }
         Ok(())
+    }
+
+    /// Report stationary secondary primitives in the saved page, including on reopen.
+    pub fn stationary_attachments(&self, mesh: &MorphRuntime) -> Vec<String> {
+        self.eyes
+            .iter()
+            .filter_map(|p| {
+                let label = match p.kind {
+                    PartKind::Lash => "睫毛",
+                    PartKind::Brow => "眉毛",
+                    PartKind::FacialHair => "面部毛发",
+                    _ => return None,
+                };
+                (p.base..p.base + p.positions.len())
+                    .all(|i| {
+                        let i = self.order.get(i).map_or(i, |v| *v as usize);
+                        mesh.entries[mesh.offsets[i] as usize..mesh.offsets[i + 1] as usize]
+                            .iter()
+                            .all(|e| e[..3].iter().all(|&x| x == 0.))
+                    })
+                    .then(|| format!("{label}（{} 顶点）", p.positions.len()))
+            })
+            .collect()
     }
 
     pub fn control_targets(&self) -> Vec<(String, std::ops::Range<usize>)> {
@@ -125,6 +218,10 @@ impl PreviewGeometry {
             total = p.end();
         }
         Self {
+            picker: Default::default(),
+            order: vec![],
+            layout_error: None,
+            options: Default::default(),
             total: total + 1,
             base: 2,
             map,
@@ -137,11 +234,30 @@ impl PreviewGeometry {
     }
 
     pub fn capture(loaded: &LoadedCharacter, shell: WeldedShell) -> Option<Self> {
+        let picker = super::face_regions::PickMesh::new(loaded);
+        if !loaded.face_options.regions.is_empty() {
+            let (view, order) = super::face_regions::split(loaded)?;
+            let shell = super::welded_head_shell(&view)?;
+            let mut geo = Self::capture_view(&view, shell, picker)?;
+            geo.order = order;
+            geo.options = loaded.face_options.clone();
+            return Some(geo);
+        }
+        Self::capture_view(loaded, shell, picker)
+    }
+    fn capture_view(
+        loaded: &LoadedCharacter,
+        shell: WeldedShell,
+        picker: super::face_regions::PickMesh,
+    ) -> Option<Self> {
         let base = head_shell_part(&loaded.parts)?.vertex_start;
         let mut eyes = Vec::new();
         for c in &loaded.classifications {
             let kind = c.resolved_kind();
-            if !matches!(kind, PartKind::EyeLeft | PartKind::EyeRight | PartKind::Lash) {
+            if !kind.is_eye()
+                && !matches!(kind, PartKind::EyeOtherLeft | PartKind::EyeOtherRight)
+                && !matches!(kind, PartKind::Lash | PartKind::Brow | PartKind::FacialHair)
+            {
                 continue;
             }
             let p = loaded
@@ -153,11 +269,19 @@ impl PreviewGeometry {
             {
                 return None;
             }
+            let positions: Vec<_> = mouth::positions(p, loaded).collect();
+            let sides = if kind == PartKind::Eyeball {
+                mouth::eye_sides(loaded, kind, &positions)
+            } else {
+                Vec::new()
+            };
             eyes.push(EyePart {
                 base: p.vertex_start,
                 kind,
-                positions: mouth::positions(p, loaded).collect(),
-                triangles: if kind == PartKind::Lash {
+                sides,
+                positions,
+                triangles: if matches!(kind, PartKind::Lash | PartKind::Brow | PartKind::FacialHair)
+                {
                     mouth::local_triangles(p, loaded).unwrap_or_default()
                 } else {
                     Vec::new()
@@ -176,6 +300,10 @@ impl PreviewGeometry {
             })
             .count();
         Some(Self {
+            picker,
+            order: Vec::new(),
+            layout_error: layout_error(loaded),
+            options: loaded.face_options.clone(),
             total: loaded.vertices.len(),
             base,
             map: shell.raw_to_welded,
@@ -227,6 +355,17 @@ impl PreviewGeometry {
         rows: &[AnnotationPoint],
         locators: &LocatorInputs,
         sets: &[ExpressionSet],
+        progress: impl FnMut(ExpressionSet),
+        consume: impl FnMut(ExpressionBatch, MorphRuntime) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        self.map_secondary(rows, locators, sets, false, progress, consume)
+    }
+    pub fn map_secondary<T>(
+        &self,
+        rows: &[AnnotationPoint],
+        locators: &LocatorInputs,
+        sets: &[ExpressionSet],
+        transfer: bool,
         mut progress: impl FnMut(ExpressionSet),
         mut consume: impl FnMut(ExpressionBatch, MorphRuntime) -> Result<T>,
     ) -> Result<Vec<T>> {
@@ -243,7 +382,7 @@ impl PreviewGeometry {
             .map(|batch| {
                 progress(batch.set);
                 let runtime = self
-                    .bake_bound(&binding, batch.set)
+                    .bake_bound(&binding, batch.set, transfer)
                     .with_context(|| format!("烘焙 {} 失败", batch.set.label()))?;
                 ensure!(
                     runtime.names.len() == batch.names.len() + 1
@@ -256,7 +395,12 @@ impl PreviewGeometry {
             .collect()
     }
 
-    fn bake_bound(&self, binding: &ClassicBinding, set: ExpressionSet) -> Result<MorphRuntime> {
+    fn bake_bound(
+        &self,
+        binding: &ClassicBinding,
+        set: ExpressionSet,
+        transfer: bool,
+    ) -> Result<MorphRuntime> {
         let file = set.file()?;
         let frames = binding.graph().classic_local_peaks(&file)?;
         // GPU bases are unique primitive identifiers within this in-memory snapshot.
@@ -277,7 +421,7 @@ impl PreviewGeometry {
         for p in &self.eyes {
             parts.push(part(p.base, p.classic_mesh()?));
         }
-        let mut baked = binding.bake_parts(&parts, &frames, 0.)?;
+        let mut baked = binding.bake_secondary(&parts, &frames, 0., transfer)?;
         baked.sort_by_key(|p| p.node);
         let mut chunks = Vec::new();
         for p in baked {
@@ -295,7 +439,10 @@ impl PreviewGeometry {
             );
             chunks.push((p.node, chunk));
         }
-        relative_keys(merge(self.total, chunks)?)
+        Ok(super::face_regions::scatter(
+            relative_keys(merge(self.total, chunks)?)?,
+            &self.order,
+        ))
     }
 }
 

@@ -11,6 +11,7 @@
 //! converted to pure data modules to break the loader -> hand -> shot cycle.
 
 pub mod annotation;
+pub mod arp;
 pub mod correction;
 pub mod config;
 pub mod face;

@@ -13,8 +13,8 @@
 //! SHA 1.1 的上睑骨 + 权重带，不属于这一层。
 
 mod bindings;
-pub(crate) use bindings::{apply_body_selection, bind_shared_eyes, refine_bindings};
 use bindings::resolve_teeth;
+pub(crate) use bindings::{apply_body_selection, bind_shared_eyes, refine_bindings};
 
 use glam::Vec3;
 
@@ -33,6 +33,10 @@ pub enum PartKind {
     TeethUpper,
     TeethLower,
     Tongue,
+    EyeOtherLeft,
+    EyeOtherRight,
+    FacialHair,
+    Rigid,
     Brow,
     Lash,
     Hair,
@@ -54,6 +58,10 @@ impl PartKind {
             PartKind::TeethUpper => "teeth-upper",
             PartKind::TeethLower => "teeth-lower",
             PartKind::Tongue => "tongue",
+            PartKind::EyeOtherLeft => "eye-other-left",
+            PartKind::EyeOtherRight => "eye-other-right",
+            PartKind::FacialHair => "facial-hair",
+            PartKind::Rigid => "rigid",
             PartKind::Brow => "brow",
             PartKind::Lash => "lash",
             PartKind::Hair => "hair",
@@ -74,6 +82,10 @@ impl PartKind {
             "teeth-upper" => PartKind::TeethUpper,
             "teeth-lower" => PartKind::TeethLower,
             "tongue" => PartKind::Tongue,
+            "eye-other-left" => Self::EyeOtherLeft,
+            "eye-other-right" => Self::EyeOtherRight,
+            "facial-hair" => Self::FacialHair,
+            "rigid" => Self::Rigid,
             "brow" => PartKind::Brow,
             "lash" => PartKind::Lash,
             "hair" => PartKind::Hair,
@@ -157,6 +169,27 @@ fn flatten_name(node: &str) -> String {
 pub fn name_prior(node: &str) -> Option<PartKind> {
     if node == BODY_NODE_NAME {
         return Some(PartKind::Body);
+    }
+    let flat = flatten_name(node);
+    if ["beard", "moustache", "mustache", "sideburn", "facialhair"]
+        .iter()
+        .any(|s| flat.contains(s))
+        || node.contains(['须', '鬓'])
+    {
+        return Some(PartKind::FacialHair);
+    }
+    if ["cornea", "iris", "pupil", "角膜", "虹膜", "瞳孔"]
+        .iter()
+        .any(|s| node.to_lowercase().contains(s))
+    {
+        return match (
+            flat.contains("left") || node.contains('左'),
+            flat.contains("right") || node.contains('右'),
+        ) {
+            (true, false) => Some(PartKind::EyeOtherLeft),
+            (false, true) => Some(PartKind::EyeOtherRight),
+            _ => None,
+        };
     }
     if node.contains("眉") {
         return Some(PartKind::Brow);
@@ -254,9 +287,14 @@ pub fn target_bone(kind: PartKind, side: bool, skeleton: &DraftSkeleton) -> Opti
         // 会出现"眼皮合上了睫毛还翘着"的破绽。
         PartKind::Lash => {
             let lid = if side { "lid_upper_l" } else { "lid_upper_r" };
-            if skeleton.bone(lid).is_some() { lid } else { "head" }
+            if skeleton.bone(lid).is_some() {
+                lid
+            } else {
+                "head"
+            }
         }
-        PartKind::Hair => "head",
+        PartKind::Rigid | PartKind::FacialHair | PartKind::Hair => "head",
+        PartKind::EyeOtherLeft | PartKind::EyeOtherRight => return None,
         // 衣服与鞋子跨躯干，本来就该是权重而不是刚性挂接，硬绑反而做坏。
         PartKind::Cloth | PartKind::Shoe => return None,
         PartKind::Teeth | PartKind::Unknown => return None,
@@ -349,7 +387,11 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
 
     let mut out = Vec::with_capacity(parts.len());
     for (index, part) in parts.iter().enumerate() {
-        let prior = if part.node == body { Some(PartKind::Body) } else { name_prior(&part.node) };
+        let prior = if part.node == body {
+            Some(PartKind::Body)
+        } else {
+            name_prior(&part.node)
+        };
         let geometric = kinds[index];
         let (kind, confidence, confirmed, note) = match (prior, geometric) {
             (Some(PartKind::Body), _) => (
@@ -358,12 +400,9 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
                 true,
                 "主体壳体，交给通用求解器".to_string(),
             ),
-            (Some(PartKind::Teeth), Some(geo @ (PartKind::TeethUpper | PartKind::TeethLower))) => (
-                geo,
-                0.9,
-                true,
-                "牙齿按两排高度分侧".to_string(),
-            ),
+            (Some(PartKind::Teeth), Some(geo @ (PartKind::TeethUpper | PartKind::TeethLower))) => {
+                (geo, 0.9, true, "牙齿按两排高度分侧".to_string())
+            }
             (Some(prior), Some(geo)) if prior == geo && geo != PartKind::Teeth => (
                 prior,
                 0.95,
@@ -426,7 +465,11 @@ pub fn classify_body(parts: &[PartGeometry], body: &str) -> Vec<PartClassificati
 ///
 /// 骨架此刻已经包含 SHA 1.1 的面部骨，所以眉能派到 `brow_l/r` 而不是
 /// 退而求其次挂 `head`。
-pub fn assign_bones(classifications: &mut [PartClassification], parts: &[PartGeometry], skeleton: &DraftSkeleton) {
+pub fn assign_bones(
+    classifications: &mut [PartClassification],
+    parts: &[PartGeometry],
+    skeleton: &DraftSkeleton,
+) {
     for (entry, part) in classifications.iter_mut().zip(parts.iter()) {
         let center = part.center();
         // 一个部件横跨两只眼时（导出模型常见的 "HG_Eyes"），把它刚性挂到
@@ -451,7 +494,11 @@ pub fn format_report(classifications: &[PartClassification]) -> String {
             entry.kind.label(),
             entry.bone.as_deref().unwrap_or("-"),
             entry.confidence,
-            if entry.confirmed { "confirmed" } else { "PENDING" },
+            if entry.confirmed {
+                "confirmed"
+            } else {
+                "PENDING"
+            },
             entry.note
         ));
     }
@@ -515,10 +562,7 @@ pub fn check_pending(classifications: &[PartClassification]) -> PendingReport {
 }
 
 /// PENDING 检查的报告段：逐条列出部件、类别、置信度、处置与后果。
-pub fn format_pending(
-    report: &PendingReport,
-    classifications: &[PartClassification],
-) -> String {
+pub fn format_pending(report: &PendingReport, classifications: &[PartClassification]) -> String {
     let mut out = String::new();
     let status = if report.passed() { "pass" } else { "block" };
     out.push_str(&format!(

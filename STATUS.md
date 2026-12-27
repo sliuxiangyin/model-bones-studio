@@ -1,5 +1,26 @@
 # 项目功能状态（唯一事实源）
 
+## 2026-12-27 面部部件绑定（手测阶段）
+
+八类折叠组，眼球和牙齿提供自动、合并、独立模式。附件默认跟随面部皮肤（TRANSFER），可选 AUTO，统一一键生成。对象、连通区域、三角面和单顶点指定保存在部件文件中。局部拾取使用静止几何。合并牙齿由用户标出一侧后可指定剩余顶点，未分清时不按高度猜测。Untitled-game 内存合并头部与睫毛，79,745 顶点保存重读后与独立网格一致。直接连皮的边界、实窗与新增附件原版专项尚待验收。
+
+## 2026-12-27 FaceIt 独立眉毛与睫毛（前一版）
+
+独立图元按 FaceIt AUTO 或显式 TRANSFER 绑定。Untitled-game 的 AUTO 睫毛和原版一样静止，TRANSFER 下 ARKit 编解码后睫毛最大误差 5.887e-6，眉毛 4.236e-7。另三模型重采样后眼部与眉毛 ARKit 通过 1e-5。ARKit 和 Audio2Face 当前页整片附件无位移时提示。未覆盖同图元局部分组、刚性区域、左右眼附属分组、完整手工分类和实窗验收。
+
+## 2026-12-27 · ARP 身体移植定稿与阶段 0-1 起步
+
+- 用户九项确认后定稿 [ARP 身体移植清单 V1.0](蓝图/ARP身体移植清单-V1.0.md)：只做人体，导出完全用 ARP 骨名，不兼容旧工程；首期变形骨+蒙皮+导出（含 Breast），控制器层与 Kilt/Spline/Bendy/手指 IK/三骨腿/Half Bones 二期；MediaPipe 保留并适配 ARP 参考骨拟合；FaceIt 独占面部，删除 `arp_bind_chin` 等头部辅助；旧自研身体代码直接移除。
+- 阶段 0：后台 Blender 5.2.3 LTS 可启用原版 ARP 3.78.46。新增 `prototype/gpui_viewport_check/tools/arp_reference.py`，提取 `assets/arp/human_template.json`（human.blend：339 骨、67 变形骨、65 参考骨、23 骨集合）与 `assets/arp/body_datas.json`（身体表 109 项，剔除 77 项面部表，源 sha256 `e67b1a062ec10455ca7fbc8c7b5bc83af2951f9474023287898644417bfb4f76`）。已核对可复用 FaceIt 算子：`loader/selection_heat.rs`+`heat_solver.cpp`（Bone Heat）、`face/armature_inverse.rs`、`face/constraint_pose.rs`、`loader/selection_transfer.rs`。
+- 阶段 1 参考骨拟合落地：新增 `crates/model-core/src/arp/{math,ref_rig,body_markers,match_ref,match_ref_hand}.rs`，逐行移植 Blender 骨骼 roll 数学与 `auto_rig_smart._match_ref` 的 BODY 分支（左右两侧直接拟合、无镜像 hack、LEGACY 手指语义、`fac=1` 初始缩放）；`tools/arp_match_ref_fixture.py` 在后台 Blender 5.2.3 跑原版 `_match_ref` 生成 `assets/arp/match_ref_fixture.json`（339 骨 head/tail/roll/X 轴/Z 轴）。`match_ref_fixture` 逐骨对照通过（容差 5e-4），`cargo test --locked -p model-core --lib` 256 通过 0 失败 40 忽略（`arp` 21 项）。`human_template.json` 增加 `initial_dimensions`（模板初始 Z 尺寸 1.8392913）。
+- 阶段 1 收尾（MediaPipe 适配与网格自动检测）：新增 `arp/pose_markers.rs`（MediaPipe Pose 33 点 + 双手 21 点 → ARP 手动标记与 LEGACY 手指 `*_auto`；`neck_loc` 沿用 Studio 既有肩耳 0.55 比例，`chin_loc` 取 FaceIt 下巴锚点，待实机标定）与 `arp/auto_detect.rs`（`_auto_detect` BODY 分支，`smart_depth` 两路径、`foot_dir`/bank 脚朝向旋转、颈/脊柱/胸/头；剔除原版 LEGACY 手指网格探测，手指 `*_auto` 原样透传，死循环处加有限 guard）。`tools/arp_auto_detect_fixture.py` 用方块人形网格（184 顶点/324 三角，脚标记偏离脚中心）在后台 Blender 5.2.3 运行原版生成 `assets/arp/auto_detect_fixture.json`（depth=true/false 各 34 个标记），Rust 逐标记与 `foot_dir` 对照最大误差在 5e-4 内；`cargo test --locked -p model-core --lib` 263 通过 0 失败 40 忽略（`arp` 28 项）。
+- 阶段 2 起步（2026-12-27）：新增 `arp/curve.rs`（`generate_nurbs_curve`/`get_curve_length`/`resample_curve`，`assets/arp/curve_fixture.json` 逐点对照）、`arp/edit_rig.rs`（可变编辑骨：`use_connect` 吸附父 tail、改 head/tail 联动相邻骨、`remove_bone`）、`arp/smart_skeleton.rs`（`_set_skeleton` + `set_spine` 参考骨/变形骨几何：3–6 段、STRAIGHT/MODEL_FIT/ARCHED、`root_vertical`、ARCHED+6 比例、`preserve_shape`、锁骨 STRAIGHT）、`arp/neck.rs`（`set_neck` 1–16 段 `subneck_i_ref`/`subneck_twist_i` 与 `neck_ref` 挂接）、`arp/twist.rs`（`set_arm_twist`/`set_leg_twist` 1–N 段几何与 `*_twist_2..N` 增删）。后台 Blender 夹具 `assets/arp/{spine_fixture,neck_fixture,twist_fixture}.json`：脊柱 10 组、颈部 6 组（1/2/3/4/5/16）、扭转 4 组（1–4），Rust 逐骨对照 head/tail/roll/X/Z/parent/connect/deform（容差 2e-4/5e-4），`cargo test --locked -p model-core --lib arp` 38 通过 0 失败。新增 `arp/breast.rs`（`set_breast`：`breast_0{1,2}_ref` 参考骨与 `c_breast_0{1,2}` 变形骨，几何取自末节脊柱参考骨并支持 `c_traj` 回退；禁用时删除），`assets/arp/breast_fixture.json` 3 组（脊柱 3/4 段、启用后禁用）逐骨对照通过。新增 `arp/head_align.rs`（`_align_head_limbs` 身体段：`neck_ref`/`head_ref` 拷贝到 `neck.x`/`head.x`/`neck_twist.x`/`head_scale_fix.x`、`subneck_i_ref` 拷贝到 `subneck_twist_i.x`、`*_twist_tar` 半长与位移，剔除面部块），`assets/arp/head_align_fixture.json` 2 组（neck 1/3 段）逐骨对照通过。新增 `arp/arm_align.rs`（`_align_arm_limbs` 默认 NONE 变形骨段，`assets/arp/arm_align_fixture.json` 2 组 twist 1/2 逐骨对照）、`arp/fingers.rs`（`set_fingers` 五种开关组合，`assets/arp/fingers_fixture.json` 4 组对照）、`arp/leg_align.rs`（`_align_leg_limbs` 默认 NONE 变形骨段含 POS_Z+ACTIVE 参考骨 roll，`assets/arp/leg_align_fixture.json` 2 组 twist 1/2 逐骨对照）。新增 `arp/spine_align.rs`（`_align_spine_limbs` 默认 NONE 变形骨段：`root.x` 经 `c_root` 反向 z 对齐后拷贝、`spine_XX.x` 从参考骨重拷、NONE 分支 deform 开关，`assets/arp/spine_align_fixture.json` 5 组逐骨对照）；`arp::smart_skeleton` 补齐锁骨 `MODEL_FIT`（原版无修改分支）与 `TILTED`（无控制器自定义形状顶点偏移），`assets/arp/spine_fixture.json` 扩为 12 组逐骨对照。`cargo test --locked -p model-core --lib arp` 44 通过 0 失败（2026-12-27 复核）。控制器/mch 骨（`c_subneck_*`、`c_neck_master`、`*_twist_tar`、`c_spine_*`）不建模；原版骨自定义属性（`neck_count`、`twist_bones_amount(_prev)`、`spine_count`）未建模。
+- 未做/未验证：阶段 2 剩余 `_align_arm_limbs`/`_align_leg_limbs` 控制器与权重更新段、`set_toes` 五趾链、`set_arm_*`/`set_leg_*` 其余控制器段、`_initialize_armature`/`_finalize_armature`/`edit_rig`、锁骨 MODEL_FIT/TILTED、`set_spine` `bottom`/主控/反向/拉伸/权重更新组、`_align_head_limbs` 面部以外剩余控制器段、`align_neck_master`/`align_spine_master_bones`、锁骨 TILTED 的 `c_shoulder` 自定义形状顶点偏移；2.1 已核对无变形骨改动；`pose_to_markers`/`auto_detect` 尚未接入二进制 crate 的 `pose_detect` 管线（含双手 21 点回投影），`neck_loc`/`chin_loc` 换算待在真实角色样本上标定；阶段 3 蒙皮与导出未动；未跑整个工作区测试套件；未在实窗验证。
+
+## 2026-12-27 · FaceIt 眼球分组与预览
+
+已移除 eyeLook 固定角度驱动，保留身体眼骨。共用及独立眼球按左右组计算原版上下极点中点并烘焙。三份当前标注样本 ARKit 眼球保存重读对照通过，最大误差 7.99e-7。已有眼部数据需重新生成。未做实窗穿模验收，未覆盖眼球和皮肤焊在同一图元的情况。
+
 ## 2026-12-27 · 手部特写单手分区裁剪与自动识别优先
 
 - 手部特写所有取景统一按正式身体分区标签裁剪目标侧手部与腕缝短前臂袖口，其它身体部位不再进入离屏图；取景腕点、掌心和指链贴合点优先取分区标签，未标注手部才回退 Pose 或几何。自动识别同样优先用分区取景裁剪，失败且未提供外部定位时才运行全身 Pose 复核。

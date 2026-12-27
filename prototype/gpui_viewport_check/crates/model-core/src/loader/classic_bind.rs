@@ -77,8 +77,10 @@ pub(crate) fn prepare_head(
 
 // FaceIt smart_bind defaults to AUTO for secondary meshes (bind_operators.py
 // 30, 393–407). Only after bone heat does it remove the non-lid groups.
-pub(crate) fn bind_lashes(
+pub(crate) fn bind_secondary(
     rig: &PlacedRig,
+    transfer: Option<(&[Vec3], &Weights)>,
+    lashes: bool,
     vertices: &[Vec3],
     triangles: &[[u32; 3]],
     modifier: &BindModifier,
@@ -101,14 +103,47 @@ pub(crate) fn bind_lashes(
         .filter(|b| b.deform && !b.removed && !is_part_bone(&b.name))
         .map(|b| (b.name.as_str(), Vec3::from(b.head), Vec3::from(b.tail)));
     let faces: Vec<_> = triangles.iter().map(|t| t.map(|i| i as usize)).collect();
-    let source = match selection_heat::auto_weights(vertices, &faces, bones) {
-        Ok(weights) => weights,
-        // FaceIt keeps the unweighted secondary object when ARMATURE_AUTO fails.
-        Err(e) if e.is::<selection_heat::SingularHeat>() => {
-            return Ok(vec![Vec::new(); vertices.len()]);
+    // FaceIt _transfer_weights uses NEAREST before global smoothing, preserving raw mass.
+    let source: Weights = if let Some((head, rows)) = transfer {
+        ensure!(head.len() == rows.len(), "面部主体与权重数量不一致");
+        super::selection_transfer::TransferGeometry {
+            evaluated: head,
+            queries: vertices,
         }
-        Err(e) => return Err(e),
+        .indices()?
+        .into_iter()
+        .map(|i| rows[i].clone())
+        .collect()
+    } else {
+        match selection_heat::auto_weights(vertices, &faces, bones) {
+            Ok(weights) => weights,
+            // FaceIt keeps the unweighted secondary object when ARMATURE_AUTO fails.
+            Err(e) if e.is::<selection_heat::SingularHeat>() => {
+                return Ok(vec![Vec::new(); vertices.len()]);
+            }
+            Err(e) => return Err(e),
+        }
     };
+    // AUTO parents the duplicate to the rig. TRANSFER retains the object's resize round trip.
+    let auto;
+    let modifier = if transfer.is_some() {
+        modifier
+    } else {
+        auto = BindModifier {
+            source_world: glam::Mat4::IDENTITY,
+            target_world: modifier.target_world,
+            armature_world: modifier.armature_world,
+            channels: modifier.channels.clone(),
+        };
+        &auto
+    };
+    if !lashes {
+        let mut smooth = smooth_neighbors(&source, &adjacency(vertices.len(), &faces));
+        for (_, weight) in smooth.iter_mut().flatten() {
+            *weight = weight.min(1.);
+        }
+        return modifier.transfer_lid_groups(vertices, &smooth);
+    }
     finish_lashes(&source, vertices, triangles, modifier)
 }
 
@@ -143,13 +178,6 @@ fn finish_lashes(
     for (_, weight) in smooth.iter_mut().flatten() {
         *weight = weight.min(1.);
     }
-    // AUTO parented lash duplicates and their targets are both in object space.
-    let modifier = BindModifier {
-        source_world: glam::Mat4::IDENTITY,
-        target_world: modifier.target_world,
-        armature_world: modifier.armature_world,
-        channels: modifier.channels.clone(),
-    };
     // FaceIt bind_operators.py 422–431 removes non-lid groups without filling gaps.
     modifier.transfer_lid_groups(vertices, &smooth)
 }

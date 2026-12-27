@@ -1,0 +1,4733 @@
+{
+ "source": "auto_rig_pro_master 3.78.46 set_fingers bone deletion (default args)",
+ "blender": "5.2.3 LTS",
+ "preset_sha256": "43de1c4aa4a12a08adf18b257911e6f17979cdd1a94c832fda19920d0ab3541a",
+ "auto_rig_sha256": "f64525fcb04e4b5fbf008b3e696151d05a4cd836c0bf2040c2762db38838a232",
+ "cases": [
+  {
+   "settings": {
+    "id": "fingers_index_only",
+    "calls": [
+     [
+      ".l",
+      [
+       false,
+       true,
+       false,
+       false,
+       false
+      ]
+     ],
+     [
+      ".r",
+      [
+       false,
+       true,
+       false,
+       false,
+       false
+      ]
+     ]
+    ]
+   },
+   "error": "",
+   "pre_names": [
+    "c_index1.l",
+    "c_index1.r",
+    "c_index1_base.l",
+    "c_index1_base.r",
+    "c_index2.l",
+    "c_index2.r",
+    "c_index3.l",
+    "c_index3.r",
+    "c_middle1.l",
+    "c_middle1.r",
+    "c_middle1_base.l",
+    "c_middle1_base.r",
+    "c_middle2.l",
+    "c_middle2.r",
+    "c_middle3.l",
+    "c_middle3.r",
+    "c_pinky1.l",
+    "c_pinky1.r",
+    "c_pinky1_base.l",
+    "c_pinky1_base.r",
+    "c_pinky2.l",
+    "c_pinky2.r",
+    "c_pinky3.l",
+    "c_pinky3.r",
+    "c_ring1.l",
+    "c_ring1.r",
+    "c_ring1_base.l",
+    "c_ring1_base.r",
+    "c_ring2.l",
+    "c_ring2.r",
+    "c_ring3.l",
+    "c_ring3.r",
+    "c_thumb1.l",
+    "c_thumb1.r",
+    "c_thumb1_base.l",
+    "c_thumb1_base.r",
+    "c_thumb2.l",
+    "c_thumb2.r",
+    "c_thumb3.l",
+    "c_thumb3.r",
+    "index1.l",
+    "index1.r",
+    "index1_base_ref.l",
+    "index1_base_ref.r",
+    "index1_ref.l",
+    "index1_ref.r",
+    "index1_rot.l",
+    "index1_rot.r",
+    "index2_ref.l",
+    "index2_ref.r",
+    "index2_rot.l",
+    "index2_rot.r",
+    "index3_ref.l",
+    "index3_ref.r",
+    "index3_rot.l",
+    "index3_rot.r",
+    "index_bend_all.l",
+    "index_bend_all.r",
+    "middle1.l",
+    "middle1.r",
+    "middle1_base_ref.l",
+    "middle1_base_ref.r",
+    "middle1_ref.l",
+    "middle1_ref.r",
+    "middle1_rot.l",
+    "middle1_rot.r",
+    "middle2_ref.l",
+    "middle2_ref.r",
+    "middle2_rot.l",
+    "middle2_rot.r",
+    "middle3_ref.l",
+    "middle3_ref.r",
+    "middle3_rot.l",
+    "middle3_rot.r",
+    "middle_bend_all.l",
+    "middle_bend_all.r",
+    "pinky1.l",
+    "pinky1.r",
+    "pinky1_base_ref.l",
+    "pinky1_base_ref.r",
+    "pinky1_ref.l",
+    "pinky1_ref.r",
+    "pinky1_rot.l",
+    "pinky1_rot.r",
+    "pinky2_ref.l",
+    "pinky2_ref.r",
+    "pinky2_rot.l",
+    "pinky2_rot.r",
+    "pinky3_ref.l",
+    "pinky3_ref.r",
+    "pinky3_rot.l",
+    "pinky3_rot.r",
+    "pinky_bend_all.l",
+    "pinky_bend_all.r",
+    "ring1.l",
+    "ring1.r",
+    "ring1_base_ref.l",
+    "ring1_base_ref.r",
+    "ring1_ref.l",
+    "ring1_ref.r",
+    "ring1_rot.l",
+    "ring1_rot.r",
+    "ring2_ref.l",
+    "ring2_ref.r",
+    "ring2_rot.l",
+    "ring2_rot.r",
+    "ring3_ref.l",
+    "ring3_ref.r",
+    "ring3_rot.l",
+    "ring3_rot.r",
+    "ring_bend_all.l",
+    "ring_bend_all.r",
+    "thumb1.l",
+    "thumb1.r",
+    "thumb1_ref.l",
+    "thumb1_ref.r",
+    "thumb1_rot.l",
+    "thumb1_rot.r",
+    "thumb2_ref.l",
+    "thumb2_ref.r",
+    "thumb2_rot.l",
+    "thumb2_rot.r",
+    "thumb3_ref.l",
+    "thumb3_ref.r",
+    "thumb3_rot.l",
+    "thumb3_rot.r",
+    "thumb_bend_all.l",
+    "thumb_bend_all.r"
+   ],
+   "bones": {
+    "c_index1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.006757,
+      1.174707
+     ],
+     "tail": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "roll": 0.014157
+    },
+    "index1_rot.r": {
+     "parent": "c_index1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "c_index1.r": {
+     "parent": "index1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "index1.r": {
+     "parent": "c_index1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "index2_rot.r": {
+     "parent": "index1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": -0.191919
+    },
+    "c_index2.r": {
+     "parent": "index2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": -0.191919
+    },
+    "index3_rot.r": {
+     "parent": "c_index2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      -0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": -0.283064
+    },
+    "c_index3.r": {
+     "parent": "index3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      -0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": -0.283064
+    },
+    "index_bend_all.r": {
+     "parent": "c_index1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "c_index1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.006757,
+      1.174707
+     ],
+     "tail": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "roll": -0.014157
+    },
+    "index_bend_all.l": {
+     "parent": "c_index1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "index1_rot.l": {
+     "parent": "c_index1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "c_index1.l": {
+     "parent": "index1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "index1.l": {
+     "parent": "c_index1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "index2_rot.l": {
+     "parent": "index1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": 0.191919
+    },
+    "c_index2.l": {
+     "parent": "index2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": 0.191919
+    },
+    "index3_rot.l": {
+     "parent": "c_index2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": 0.283064
+    },
+    "c_index3.l": {
+     "parent": "index3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": 0.283064
+    },
+    "index1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      -0.012262,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "roll": -0.785394
+    },
+    "index1_ref.r": {
+     "parent": "index1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "roll": -0.16612
+    },
+    "index2_ref.r": {
+     "parent": "index1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "roll": -0.166121
+    },
+    "index3_ref.r": {
+     "parent": "index2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      -0.040873,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "index1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      -0.012262,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "roll": 0.785394
+    },
+    "index1_ref.l": {
+     "parent": "index1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "roll": 0.16612
+    },
+    "index2_ref.l": {
+     "parent": "index1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "roll": 0.166121
+    },
+    "index3_ref.l": {
+     "parent": "index2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      -0.040873,
+      1.026938
+     ],
+     "roll": 0.166117
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "fingers_none",
+    "calls": [
+     [
+      ".l",
+      [
+       false,
+       false,
+       false,
+       false,
+       false
+      ]
+     ],
+     [
+      ".r",
+      [
+       false,
+       false,
+       false,
+       false,
+       false
+      ]
+     ]
+    ]
+   },
+   "error": "",
+   "pre_names": [
+    "c_index1.l",
+    "c_index1.r",
+    "c_index1_base.l",
+    "c_index1_base.r",
+    "c_index2.l",
+    "c_index2.r",
+    "c_index3.l",
+    "c_index3.r",
+    "c_middle1.l",
+    "c_middle1.r",
+    "c_middle1_base.l",
+    "c_middle1_base.r",
+    "c_middle2.l",
+    "c_middle2.r",
+    "c_middle3.l",
+    "c_middle3.r",
+    "c_pinky1.l",
+    "c_pinky1.r",
+    "c_pinky1_base.l",
+    "c_pinky1_base.r",
+    "c_pinky2.l",
+    "c_pinky2.r",
+    "c_pinky3.l",
+    "c_pinky3.r",
+    "c_ring1.l",
+    "c_ring1.r",
+    "c_ring1_base.l",
+    "c_ring1_base.r",
+    "c_ring2.l",
+    "c_ring2.r",
+    "c_ring3.l",
+    "c_ring3.r",
+    "c_thumb1.l",
+    "c_thumb1.r",
+    "c_thumb1_base.l",
+    "c_thumb1_base.r",
+    "c_thumb2.l",
+    "c_thumb2.r",
+    "c_thumb3.l",
+    "c_thumb3.r",
+    "index1.l",
+    "index1.r",
+    "index1_base_ref.l",
+    "index1_base_ref.r",
+    "index1_ref.l",
+    "index1_ref.r",
+    "index1_rot.l",
+    "index1_rot.r",
+    "index2_ref.l",
+    "index2_ref.r",
+    "index2_rot.l",
+    "index2_rot.r",
+    "index3_ref.l",
+    "index3_ref.r",
+    "index3_rot.l",
+    "index3_rot.r",
+    "index_bend_all.l",
+    "index_bend_all.r",
+    "middle1.l",
+    "middle1.r",
+    "middle1_base_ref.l",
+    "middle1_base_ref.r",
+    "middle1_ref.l",
+    "middle1_ref.r",
+    "middle1_rot.l",
+    "middle1_rot.r",
+    "middle2_ref.l",
+    "middle2_ref.r",
+    "middle2_rot.l",
+    "middle2_rot.r",
+    "middle3_ref.l",
+    "middle3_ref.r",
+    "middle3_rot.l",
+    "middle3_rot.r",
+    "middle_bend_all.l",
+    "middle_bend_all.r",
+    "pinky1.l",
+    "pinky1.r",
+    "pinky1_base_ref.l",
+    "pinky1_base_ref.r",
+    "pinky1_ref.l",
+    "pinky1_ref.r",
+    "pinky1_rot.l",
+    "pinky1_rot.r",
+    "pinky2_ref.l",
+    "pinky2_ref.r",
+    "pinky2_rot.l",
+    "pinky2_rot.r",
+    "pinky3_ref.l",
+    "pinky3_ref.r",
+    "pinky3_rot.l",
+    "pinky3_rot.r",
+    "pinky_bend_all.l",
+    "pinky_bend_all.r",
+    "ring1.l",
+    "ring1.r",
+    "ring1_base_ref.l",
+    "ring1_base_ref.r",
+    "ring1_ref.l",
+    "ring1_ref.r",
+    "ring1_rot.l",
+    "ring1_rot.r",
+    "ring2_ref.l",
+    "ring2_ref.r",
+    "ring2_rot.l",
+    "ring2_rot.r",
+    "ring3_ref.l",
+    "ring3_ref.r",
+    "ring3_rot.l",
+    "ring3_rot.r",
+    "ring_bend_all.l",
+    "ring_bend_all.r",
+    "thumb1.l",
+    "thumb1.r",
+    "thumb1_ref.l",
+    "thumb1_ref.r",
+    "thumb1_rot.l",
+    "thumb1_rot.r",
+    "thumb2_ref.l",
+    "thumb2_ref.r",
+    "thumb2_rot.l",
+    "thumb2_rot.r",
+    "thumb3_ref.l",
+    "thumb3_ref.r",
+    "thumb3_rot.l",
+    "thumb3_rot.r",
+    "thumb_bend_all.l",
+    "thumb_bend_all.r"
+   ],
+   "bones": {}
+  },
+  {
+   "settings": {
+    "id": "fingers_three",
+    "calls": [
+     [
+      ".l",
+      [
+       true,
+       false,
+       false,
+       true,
+       true
+      ]
+     ]
+    ]
+   },
+   "error": "",
+   "pre_names": [
+    "c_index1.l",
+    "c_index1.r",
+    "c_index1_base.l",
+    "c_index1_base.r",
+    "c_index2.l",
+    "c_index2.r",
+    "c_index3.l",
+    "c_index3.r",
+    "c_middle1.l",
+    "c_middle1.r",
+    "c_middle1_base.l",
+    "c_middle1_base.r",
+    "c_middle2.l",
+    "c_middle2.r",
+    "c_middle3.l",
+    "c_middle3.r",
+    "c_pinky1.l",
+    "c_pinky1.r",
+    "c_pinky1_base.l",
+    "c_pinky1_base.r",
+    "c_pinky2.l",
+    "c_pinky2.r",
+    "c_pinky3.l",
+    "c_pinky3.r",
+    "c_ring1.l",
+    "c_ring1.r",
+    "c_ring1_base.l",
+    "c_ring1_base.r",
+    "c_ring2.l",
+    "c_ring2.r",
+    "c_ring3.l",
+    "c_ring3.r",
+    "c_thumb1.l",
+    "c_thumb1.r",
+    "c_thumb1_base.l",
+    "c_thumb1_base.r",
+    "c_thumb2.l",
+    "c_thumb2.r",
+    "c_thumb3.l",
+    "c_thumb3.r",
+    "index1.l",
+    "index1.r",
+    "index1_base_ref.l",
+    "index1_base_ref.r",
+    "index1_ref.l",
+    "index1_ref.r",
+    "index1_rot.l",
+    "index1_rot.r",
+    "index2_ref.l",
+    "index2_ref.r",
+    "index2_rot.l",
+    "index2_rot.r",
+    "index3_ref.l",
+    "index3_ref.r",
+    "index3_rot.l",
+    "index3_rot.r",
+    "index_bend_all.l",
+    "index_bend_all.r",
+    "middle1.l",
+    "middle1.r",
+    "middle1_base_ref.l",
+    "middle1_base_ref.r",
+    "middle1_ref.l",
+    "middle1_ref.r",
+    "middle1_rot.l",
+    "middle1_rot.r",
+    "middle2_ref.l",
+    "middle2_ref.r",
+    "middle2_rot.l",
+    "middle2_rot.r",
+    "middle3_ref.l",
+    "middle3_ref.r",
+    "middle3_rot.l",
+    "middle3_rot.r",
+    "middle_bend_all.l",
+    "middle_bend_all.r",
+    "pinky1.l",
+    "pinky1.r",
+    "pinky1_base_ref.l",
+    "pinky1_base_ref.r",
+    "pinky1_ref.l",
+    "pinky1_ref.r",
+    "pinky1_rot.l",
+    "pinky1_rot.r",
+    "pinky2_ref.l",
+    "pinky2_ref.r",
+    "pinky2_rot.l",
+    "pinky2_rot.r",
+    "pinky3_ref.l",
+    "pinky3_ref.r",
+    "pinky3_rot.l",
+    "pinky3_rot.r",
+    "pinky_bend_all.l",
+    "pinky_bend_all.r",
+    "ring1.l",
+    "ring1.r",
+    "ring1_base_ref.l",
+    "ring1_base_ref.r",
+    "ring1_ref.l",
+    "ring1_ref.r",
+    "ring1_rot.l",
+    "ring1_rot.r",
+    "ring2_ref.l",
+    "ring2_ref.r",
+    "ring2_rot.l",
+    "ring2_rot.r",
+    "ring3_ref.l",
+    "ring3_ref.r",
+    "ring3_rot.l",
+    "ring3_rot.r",
+    "ring_bend_all.l",
+    "ring_bend_all.r",
+    "thumb1.l",
+    "thumb1.r",
+    "thumb1_ref.l",
+    "thumb1_ref.r",
+    "thumb1_rot.l",
+    "thumb1_rot.r",
+    "thumb2_ref.l",
+    "thumb2_ref.r",
+    "thumb2_rot.l",
+    "thumb2_rot.r",
+    "thumb3_ref.l",
+    "thumb3_ref.r",
+    "thumb3_rot.l",
+    "thumb3_rot.r",
+    "thumb_bend_all.l",
+    "thumb_bend_all.r"
+   ],
+   "bones": {
+    "c_pinky1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.027669,
+      1.174707
+     ],
+     "tail": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "roll": -0.103459
+    },
+    "pinky_bend_all.r": {
+     "parent": "c_pinky1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "pinky1_rot.r": {
+     "parent": "c_pinky1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "c_pinky1.r": {
+     "parent": "pinky1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "pinky1.r": {
+     "parent": "c_pinky1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "pinky2_rot.r": {
+     "parent": "pinky1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": -0.281498
+    },
+    "c_pinky2.r": {
+     "parent": "pinky2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": -0.281498
+    },
+    "pinky3_rot.r": {
+     "parent": "c_pinky2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      -0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": -0.422658
+    },
+    "c_pinky3.r": {
+     "parent": "pinky3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      -0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": -0.422658
+    },
+    "c_ring1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.019792,
+      1.174707
+     ],
+     "tail": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "roll": -0.015901
+    },
+    "ring_bend_all.r": {
+     "parent": "c_ring1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "ring1_rot.r": {
+     "parent": "c_ring1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "c_ring1.r": {
+     "parent": "ring1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "ring1.r": {
+     "parent": "c_ring1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "ring2_rot.r": {
+     "parent": "ring1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": -0.202051
+    },
+    "c_ring2.r": {
+     "parent": "ring2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": -0.202051
+    },
+    "ring3_rot.r": {
+     "parent": "c_ring2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      -0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": -0.349403
+    },
+    "c_ring3.r": {
+     "parent": "ring3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      -0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": -0.349403
+    },
+    "c_middle1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.013747,
+      1.174707
+     ],
+     "tail": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "roll": 0.08497
+    },
+    "middle_bend_all.r": {
+     "parent": "c_middle1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "middle1_rot.r": {
+     "parent": "c_middle1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "c_middle1.r": {
+     "parent": "middle1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "middle1.r": {
+     "parent": "c_middle1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "middle2_rot.r": {
+     "parent": "middle1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "tail": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "roll": -0.173946
+    },
+    "c_middle2.r": {
+     "parent": "middle2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "tail": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "roll": -0.173946
+    },
+    "middle3_rot.r": {
+     "parent": "c_middle2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "tail": [
+      -0.706033,
+      0.012332,
+      1.164992
+     ],
+     "roll": -0.296561
+    },
+    "c_middle3.r": {
+     "parent": "middle3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "tail": [
+      -0.706033,
+      0.012332,
+      1.164992
+     ],
+     "roll": -0.296561
+    },
+    "c_index1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.006757,
+      1.174707
+     ],
+     "tail": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "roll": 0.014157
+    },
+    "index1_rot.r": {
+     "parent": "c_index1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "c_index1.r": {
+     "parent": "index1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "index1.r": {
+     "parent": "c_index1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "index2_rot.r": {
+     "parent": "index1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": -0.191919
+    },
+    "c_index2.r": {
+     "parent": "index2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": -0.191919
+    },
+    "index3_rot.r": {
+     "parent": "c_index2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      -0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": -0.283064
+    },
+    "c_index3.r": {
+     "parent": "index3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      -0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": -0.283064
+    },
+    "index_bend_all.r": {
+     "parent": "c_index1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "c_thumb1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb_bend_all.r": {
+     "parent": "c_thumb1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb1_rot.r": {
+     "parent": "c_thumb1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "c_thumb1.r": {
+     "parent": "thumb1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb1.r": {
+     "parent": "c_thumb1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb2_rot.r": {
+     "parent": "thumb1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": -1.818153
+    },
+    "c_thumb2.r": {
+     "parent": "thumb2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": -1.818153
+    },
+    "thumb3_rot.r": {
+     "parent": "c_thumb2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      -0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": -1.61068
+    },
+    "c_thumb3.r": {
+     "parent": "thumb3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      -0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": -1.61068
+    },
+    "c_pinky1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.027669,
+      1.174707
+     ],
+     "tail": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "roll": 0.103459
+    },
+    "pinky_bend_all.l": {
+     "parent": "c_pinky1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "pinky1_rot.l": {
+     "parent": "c_pinky1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "c_pinky1.l": {
+     "parent": "pinky1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "pinky1.l": {
+     "parent": "c_pinky1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "pinky2_rot.l": {
+     "parent": "pinky1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": 0.281498
+    },
+    "c_pinky2.l": {
+     "parent": "pinky2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": 0.281498
+    },
+    "pinky3_rot.l": {
+     "parent": "c_pinky2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": 0.422658
+    },
+    "c_pinky3.l": {
+     "parent": "pinky3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": 0.422658
+    },
+    "c_ring1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.019792,
+      1.174707
+     ],
+     "tail": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "roll": 0.015901
+    },
+    "ring_bend_all.l": {
+     "parent": "c_ring1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "ring1_rot.l": {
+     "parent": "c_ring1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "c_ring1.l": {
+     "parent": "ring1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "ring1.l": {
+     "parent": "c_ring1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "ring2_rot.l": {
+     "parent": "ring1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": 0.202051
+    },
+    "c_ring2.l": {
+     "parent": "ring2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": 0.202051
+    },
+    "ring3_rot.l": {
+     "parent": "c_ring2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": 0.349403
+    },
+    "c_ring3.l": {
+     "parent": "ring3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": 0.349403
+    },
+    "c_thumb1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb_bend_all.l": {
+     "parent": "c_thumb1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb1_rot.l": {
+     "parent": "c_thumb1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "c_thumb1.l": {
+     "parent": "thumb1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb1.l": {
+     "parent": "c_thumb1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb2_rot.l": {
+     "parent": "thumb1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": 1.818153
+    },
+    "c_thumb2.l": {
+     "parent": "thumb2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": 1.818153
+    },
+    "thumb3_rot.l": {
+     "parent": "c_thumb2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": 1.61068
+    },
+    "c_thumb3.l": {
+     "parent": "thumb3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": 1.61068
+    },
+    "pinky1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      0.006131,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      0.020437,
+      1.07292
+     ],
+     "roll": -0.785396
+    },
+    "pinky1_ref.r": {
+     "parent": "pinky1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      0.020437,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      0.020437,
+      1.057593
+     ],
+     "roll": -0.16611
+    },
+    "pinky2_ref.r": {
+     "parent": "pinky1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      0.020437,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      0.020437,
+      1.042265
+     ],
+     "roll": -0.166122
+    },
+    "pinky3_ref.r": {
+     "parent": "pinky2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      0.020437,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      0.020437,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "ring1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      0.0,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      0.0,
+      1.07292
+     ],
+     "roll": -0.785396
+    },
+    "ring1_ref.r": {
+     "parent": "ring1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      0.0,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      0.0,
+      1.057593
+     ],
+     "roll": -0.166121
+    },
+    "ring2_ref.r": {
+     "parent": "ring1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      0.0,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      0.0,
+      1.042265
+     ],
+     "roll": -0.166123
+    },
+    "ring3_ref.r": {
+     "parent": "ring2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      0.0,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      0.0,
+      1.026938
+     ],
+     "roll": -0.166116
+    },
+    "middle1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      -0.006131,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      -0.020437,
+      1.07292
+     ],
+     "roll": -0.785395
+    },
+    "middle1_ref.r": {
+     "parent": "middle1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      -0.020437,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      -0.020437,
+      1.057593
+     ],
+     "roll": -0.166122
+    },
+    "middle2_ref.r": {
+     "parent": "middle1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      -0.020437,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      -0.020437,
+      1.042265
+     ],
+     "roll": -0.166124
+    },
+    "middle3_ref.r": {
+     "parent": "middle2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      -0.020437,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      -0.020437,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "index1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      -0.012262,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "roll": -0.785394
+    },
+    "index1_ref.r": {
+     "parent": "index1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "roll": -0.16612
+    },
+    "index2_ref.r": {
+     "parent": "index1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "roll": -0.166121
+    },
+    "index3_ref.r": {
+     "parent": "index2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      -0.040873,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "thumb1_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.669298,
+      -0.056201,
+      1.098466
+     ],
+     "tail": [
+      -0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "roll": -2.089944
+    },
+    "thumb2_ref.r": {
+     "parent": "thumb1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "tail": [
+      -0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "roll": -2.111217
+    },
+    "thumb3_ref.r": {
+     "parent": "thumb2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "tail": [
+      -0.756153,
+      -0.091965,
+      1.047374
+     ],
+     "roll": -2.111213
+    },
+    "pinky1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      0.006131,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      0.020437,
+      1.07292
+     ],
+     "roll": 0.785396
+    },
+    "pinky1_ref.l": {
+     "parent": "pinky1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      0.020437,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      0.020437,
+      1.057593
+     ],
+     "roll": 0.16611
+    },
+    "pinky2_ref.l": {
+     "parent": "pinky1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      0.020437,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      0.020437,
+      1.042265
+     ],
+     "roll": 0.166122
+    },
+    "pinky3_ref.l": {
+     "parent": "pinky2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      0.020437,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      0.020437,
+      1.026938
+     ],
+     "roll": 0.166117
+    },
+    "ring1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      0.0,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      0.0,
+      1.07292
+     ],
+     "roll": 0.785396
+    },
+    "ring1_ref.l": {
+     "parent": "ring1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      0.0,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      0.0,
+      1.057593
+     ],
+     "roll": 0.166121
+    },
+    "ring2_ref.l": {
+     "parent": "ring1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      0.0,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      0.0,
+      1.042265
+     ],
+     "roll": 0.166123
+    },
+    "ring3_ref.l": {
+     "parent": "ring2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      0.0,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      0.0,
+      1.026938
+     ],
+     "roll": 0.166116
+    },
+    "thumb1_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.669298,
+      -0.056201,
+      1.098466
+     ],
+     "tail": [
+      0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "roll": 2.089944
+    },
+    "thumb2_ref.l": {
+     "parent": "thumb1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "tail": [
+      0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "roll": 2.111217
+    },
+    "thumb3_ref.l": {
+     "parent": "thumb2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "tail": [
+      0.756153,
+      -0.091965,
+      1.047374
+     ],
+     "roll": 2.111213
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "fingers_all_true",
+    "calls": [
+     [
+      ".l",
+      [
+       true,
+       true,
+       true,
+       true,
+       true
+      ]
+     ],
+     [
+      ".r",
+      [
+       true,
+       true,
+       true,
+       true,
+       true
+      ]
+     ]
+    ]
+   },
+   "error": "",
+   "pre_names": [
+    "c_index1.l",
+    "c_index1.r",
+    "c_index1_base.l",
+    "c_index1_base.r",
+    "c_index2.l",
+    "c_index2.r",
+    "c_index3.l",
+    "c_index3.r",
+    "c_middle1.l",
+    "c_middle1.r",
+    "c_middle1_base.l",
+    "c_middle1_base.r",
+    "c_middle2.l",
+    "c_middle2.r",
+    "c_middle3.l",
+    "c_middle3.r",
+    "c_pinky1.l",
+    "c_pinky1.r",
+    "c_pinky1_base.l",
+    "c_pinky1_base.r",
+    "c_pinky2.l",
+    "c_pinky2.r",
+    "c_pinky3.l",
+    "c_pinky3.r",
+    "c_ring1.l",
+    "c_ring1.r",
+    "c_ring1_base.l",
+    "c_ring1_base.r",
+    "c_ring2.l",
+    "c_ring2.r",
+    "c_ring3.l",
+    "c_ring3.r",
+    "c_thumb1.l",
+    "c_thumb1.r",
+    "c_thumb1_base.l",
+    "c_thumb1_base.r",
+    "c_thumb2.l",
+    "c_thumb2.r",
+    "c_thumb3.l",
+    "c_thumb3.r",
+    "index1.l",
+    "index1.r",
+    "index1_base_ref.l",
+    "index1_base_ref.r",
+    "index1_ref.l",
+    "index1_ref.r",
+    "index1_rot.l",
+    "index1_rot.r",
+    "index2_ref.l",
+    "index2_ref.r",
+    "index2_rot.l",
+    "index2_rot.r",
+    "index3_ref.l",
+    "index3_ref.r",
+    "index3_rot.l",
+    "index3_rot.r",
+    "index_bend_all.l",
+    "index_bend_all.r",
+    "middle1.l",
+    "middle1.r",
+    "middle1_base_ref.l",
+    "middle1_base_ref.r",
+    "middle1_ref.l",
+    "middle1_ref.r",
+    "middle1_rot.l",
+    "middle1_rot.r",
+    "middle2_ref.l",
+    "middle2_ref.r",
+    "middle2_rot.l",
+    "middle2_rot.r",
+    "middle3_ref.l",
+    "middle3_ref.r",
+    "middle3_rot.l",
+    "middle3_rot.r",
+    "middle_bend_all.l",
+    "middle_bend_all.r",
+    "pinky1.l",
+    "pinky1.r",
+    "pinky1_base_ref.l",
+    "pinky1_base_ref.r",
+    "pinky1_ref.l",
+    "pinky1_ref.r",
+    "pinky1_rot.l",
+    "pinky1_rot.r",
+    "pinky2_ref.l",
+    "pinky2_ref.r",
+    "pinky2_rot.l",
+    "pinky2_rot.r",
+    "pinky3_ref.l",
+    "pinky3_ref.r",
+    "pinky3_rot.l",
+    "pinky3_rot.r",
+    "pinky_bend_all.l",
+    "pinky_bend_all.r",
+    "ring1.l",
+    "ring1.r",
+    "ring1_base_ref.l",
+    "ring1_base_ref.r",
+    "ring1_ref.l",
+    "ring1_ref.r",
+    "ring1_rot.l",
+    "ring1_rot.r",
+    "ring2_ref.l",
+    "ring2_ref.r",
+    "ring2_rot.l",
+    "ring2_rot.r",
+    "ring3_ref.l",
+    "ring3_ref.r",
+    "ring3_rot.l",
+    "ring3_rot.r",
+    "ring_bend_all.l",
+    "ring_bend_all.r",
+    "thumb1.l",
+    "thumb1.r",
+    "thumb1_ref.l",
+    "thumb1_ref.r",
+    "thumb1_rot.l",
+    "thumb1_rot.r",
+    "thumb2_ref.l",
+    "thumb2_ref.r",
+    "thumb2_rot.l",
+    "thumb2_rot.r",
+    "thumb3_ref.l",
+    "thumb3_ref.r",
+    "thumb3_rot.l",
+    "thumb3_rot.r",
+    "thumb_bend_all.l",
+    "thumb_bend_all.r"
+   ],
+   "bones": {
+    "c_pinky1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.027669,
+      1.174707
+     ],
+     "tail": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "roll": -0.103459
+    },
+    "pinky_bend_all.r": {
+     "parent": "c_pinky1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "pinky1_rot.r": {
+     "parent": "c_pinky1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "c_pinky1.r": {
+     "parent": "pinky1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "pinky1.r": {
+     "parent": "c_pinky1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": -0.185352
+    },
+    "pinky2_rot.r": {
+     "parent": "pinky1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": -0.281498
+    },
+    "c_pinky2.r": {
+     "parent": "pinky2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": -0.281498
+    },
+    "pinky3_rot.r": {
+     "parent": "c_pinky2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      -0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": -0.422658
+    },
+    "c_pinky3.r": {
+     "parent": "pinky3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      -0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": -0.422658
+    },
+    "c_ring1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.019792,
+      1.174707
+     ],
+     "tail": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "roll": -0.015901
+    },
+    "ring_bend_all.r": {
+     "parent": "c_ring1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "ring1_rot.r": {
+     "parent": "c_ring1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "c_ring1.r": {
+     "parent": "ring1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "ring1.r": {
+     "parent": "c_ring1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": -0.078287
+    },
+    "ring2_rot.r": {
+     "parent": "ring1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": -0.202051
+    },
+    "c_ring2.r": {
+     "parent": "ring2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": -0.202051
+    },
+    "ring3_rot.r": {
+     "parent": "c_ring2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      -0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": -0.349403
+    },
+    "c_ring3.r": {
+     "parent": "ring3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      -0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": -0.349403
+    },
+    "c_middle1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.013747,
+      1.174707
+     ],
+     "tail": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "roll": 0.08497
+    },
+    "middle_bend_all.r": {
+     "parent": "c_middle1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "middle1_rot.r": {
+     "parent": "c_middle1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "c_middle1.r": {
+     "parent": "middle1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "middle1.r": {
+     "parent": "c_middle1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": -0.144011
+    },
+    "middle2_rot.r": {
+     "parent": "middle1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "tail": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "roll": -0.173946
+    },
+    "c_middle2.r": {
+     "parent": "middle2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.660707,
+      0.011797,
+      1.175739
+     ],
+     "tail": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "roll": -0.173946
+    },
+    "middle3_rot.r": {
+     "parent": "c_middle2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "tail": [
+      -0.706033,
+      0.012332,
+      1.164992
+     ],
+     "roll": -0.296561
+    },
+    "c_middle3.r": {
+     "parent": "middle3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.685497,
+      0.012199,
+      1.17131
+     ],
+     "tail": [
+      -0.706033,
+      0.012332,
+      1.164992
+     ],
+     "roll": -0.296561
+    },
+    "c_index1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.573474,
+      0.006757,
+      1.174707
+     ],
+     "tail": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "roll": 0.014157
+    },
+    "index1_rot.r": {
+     "parent": "c_index1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "c_index1.r": {
+     "parent": "index1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "index1.r": {
+     "parent": "c_index1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "index2_rot.r": {
+     "parent": "index1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": -0.191919
+    },
+    "c_index2.r": {
+     "parent": "index2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": -0.191919
+    },
+    "index3_rot.r": {
+     "parent": "c_index2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      -0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": -0.283064
+    },
+    "c_index3.r": {
+     "parent": "index3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      -0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": -0.283064
+    },
+    "index_bend_all.r": {
+     "parent": "c_index1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      -0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": -0.078804
+    },
+    "c_thumb1_base.r": {
+     "parent": "hand.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb_bend_all.r": {
+     "parent": "c_thumb1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb1_rot.r": {
+     "parent": "c_thumb1_base.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "c_thumb1.r": {
+     "parent": "thumb1_rot.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb1.r": {
+     "parent": "c_thumb1.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": -2.129729
+    },
+    "thumb2_rot.r": {
+     "parent": "thumb1.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": -1.818153
+    },
+    "c_thumb2.r": {
+     "parent": "thumb2_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": -1.818153
+    },
+    "thumb3_rot.r": {
+     "parent": "c_thumb2.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      -0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": -1.61068
+    },
+    "c_thumb3.r": {
+     "parent": "thumb3_rot.r",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      -0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": -1.61068
+    },
+    "c_pinky1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.027669,
+      1.174707
+     ],
+     "tail": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "roll": 0.103459
+    },
+    "pinky_bend_all.l": {
+     "parent": "c_pinky1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "pinky1_rot.l": {
+     "parent": "c_pinky1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "c_pinky1.l": {
+     "parent": "pinky1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "pinky1.l": {
+     "parent": "c_pinky1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.629116,
+      0.042673,
+      1.166881
+     ],
+     "tail": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "roll": 0.185352
+    },
+    "pinky2_rot.l": {
+     "parent": "pinky1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": 0.281498
+    },
+    "c_pinky2.l": {
+     "parent": "pinky2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.648885,
+      0.044,
+      1.162904
+     ],
+     "tail": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "roll": 0.281498
+    },
+    "pinky3_rot.l": {
+     "parent": "c_pinky2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": 0.422658
+    },
+    "c_pinky3.l": {
+     "parent": "pinky3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.661443,
+      0.044485,
+      1.15912
+     ],
+     "tail": [
+      0.672886,
+      0.04486,
+      1.153782
+     ],
+     "roll": 0.422658
+    },
+    "c_ring1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.019792,
+      1.174707
+     ],
+     "tail": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "roll": 0.015901
+    },
+    "ring_bend_all.l": {
+     "parent": "c_ring1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "ring1_rot.l": {
+     "parent": "c_ring1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "c_ring1.l": {
+     "parent": "ring1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "ring1.l": {
+     "parent": "c_ring1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.630336,
+      0.027183,
+      1.173669
+     ],
+     "tail": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "roll": 0.078287
+    },
+    "ring2_rot.l": {
+     "parent": "ring1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": 0.202051
+    },
+    "c_ring2.l": {
+     "parent": "ring2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.657477,
+      0.029553,
+      1.171336
+     ],
+     "tail": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "roll": 0.202051
+    },
+    "ring3_rot.l": {
+     "parent": "c_ring2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": 0.349403
+    },
+    "c_ring3.l": {
+     "parent": "ring3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.678583,
+      0.030111,
+      1.166893
+     ],
+     "tail": [
+      0.696383,
+      0.028589,
+      1.160946
+     ],
+     "roll": 0.349403
+    },
+    "c_middle1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.013747,
+      1.174707
+     ],
+     "tail": [
+      0.632358,
+      0.0131,
+      1.179668
+     ],
+     "roll": -0.08497
+    },
+    "middle_bend_all.l": {
+     "parent": "c_middle1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": 0.144011
+    },
+    "middle1_rot.l": {
+     "parent": "c_middle1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": 0.144011
+    },
+    "c_middle1.l": {
+     "parent": "middle1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": 0.144011
+    },
+    "middle1.l": {
+     "parent": "c_middle1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.632358,
+      0.0131,
+      1.179668
+     ],
+     "tail": [
+      0.660707,
+      0.011797,
+      1.175739
+     ],
+     "roll": 0.144011
+    },
+    "middle2_rot.l": {
+     "parent": "middle1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.660707,
+      0.011797,
+      1.175739
+     ],
+     "tail": [
+      0.685497,
+      0.012199,
+      1.17131
+     ],
+     "roll": 0.173946
+    },
+    "c_middle2.l": {
+     "parent": "middle2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.660707,
+      0.011797,
+      1.175739
+     ],
+     "tail": [
+      0.685497,
+      0.012199,
+      1.17131
+     ],
+     "roll": 0.173946
+    },
+    "middle3_rot.l": {
+     "parent": "c_middle2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.685497,
+      0.012199,
+      1.17131
+     ],
+     "tail": [
+      0.706033,
+      0.012332,
+      1.164992
+     ],
+     "roll": 0.296561
+    },
+    "c_middle3.l": {
+     "parent": "middle3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.685497,
+      0.012199,
+      1.17131
+     ],
+     "tail": [
+      0.706033,
+      0.012332,
+      1.164992
+     ],
+     "roll": 0.296561
+    },
+    "c_index1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.573474,
+      0.006757,
+      1.174707
+     ],
+     "tail": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "roll": -0.014157
+    },
+    "index_bend_all.l": {
+     "parent": "c_index1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "index1_rot.l": {
+     "parent": "c_index1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "c_index1.l": {
+     "parent": "index1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "index1.l": {
+     "parent": "c_index1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.632325,
+      -0.005249,
+      1.175401
+     ],
+     "tail": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "roll": 0.078804
+    },
+    "index2_rot.l": {
+     "parent": "index1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": 0.191919
+    },
+    "c_index2.l": {
+     "parent": "index2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.657154,
+      -0.006514,
+      1.173536
+     ],
+     "tail": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "roll": 0.191919
+    },
+    "index3_rot.l": {
+     "parent": "c_index2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": 0.283064
+    },
+    "c_index3.l": {
+     "parent": "index3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.677181,
+      -0.008265,
+      1.169961
+     ],
+     "tail": [
+      0.69631,
+      -0.008315,
+      1.164413
+     ],
+     "roll": 0.283064
+    },
+    "c_thumb1_base.l": {
+     "parent": "hand.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb_bend_all.l": {
+     "parent": "c_thumb1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb1_rot.l": {
+     "parent": "c_thumb1_base.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "c_thumb1.l": {
+     "parent": "thumb1_rot.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb1.l": {
+     "parent": "c_thumb1.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.570646,
+      -0.002555,
+      1.171726
+     ],
+     "tail": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "roll": 2.129729
+    },
+    "thumb2_rot.l": {
+     "parent": "thumb1.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": 1.818153
+    },
+    "c_thumb2.l": {
+     "parent": "thumb2_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.601066,
+      -0.019058,
+      1.159875
+     ],
+     "tail": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "roll": 1.818153
+    },
+    "thumb3_rot.l": {
+     "parent": "c_thumb2.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": 1.61068
+    },
+    "c_thumb3.l": {
+     "parent": "thumb3_rot.l",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.63187,
+      -0.020053,
+      1.153623
+     ],
+     "tail": [
+      0.651555,
+      -0.019987,
+      1.152757
+     ],
+     "roll": 1.61068
+    },
+    "pinky1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      0.006131,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      0.020437,
+      1.07292
+     ],
+     "roll": -0.785396
+    },
+    "pinky1_ref.r": {
+     "parent": "pinky1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      0.020437,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      0.020437,
+      1.057593
+     ],
+     "roll": -0.16611
+    },
+    "pinky2_ref.r": {
+     "parent": "pinky1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      0.020437,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      0.020437,
+      1.042265
+     ],
+     "roll": -0.166122
+    },
+    "pinky3_ref.r": {
+     "parent": "pinky2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      0.020437,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      0.020437,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "ring1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      0.0,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      0.0,
+      1.07292
+     ],
+     "roll": -0.785396
+    },
+    "ring1_ref.r": {
+     "parent": "ring1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      0.0,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      0.0,
+      1.057593
+     ],
+     "roll": -0.166121
+    },
+    "ring2_ref.r": {
+     "parent": "ring1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      0.0,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      0.0,
+      1.042265
+     ],
+     "roll": -0.166123
+    },
+    "ring3_ref.r": {
+     "parent": "ring2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      0.0,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      0.0,
+      1.026938
+     ],
+     "roll": -0.166116
+    },
+    "middle1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      -0.006131,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      -0.020437,
+      1.07292
+     ],
+     "roll": -0.785395
+    },
+    "middle1_ref.r": {
+     "parent": "middle1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      -0.020437,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      -0.020437,
+      1.057593
+     ],
+     "roll": -0.166122
+    },
+    "middle2_ref.r": {
+     "parent": "middle1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      -0.020437,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      -0.020437,
+      1.042265
+     ],
+     "roll": -0.166124
+    },
+    "middle3_ref.r": {
+     "parent": "middle2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      -0.020437,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      -0.020437,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "index1_base_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.673385,
+      -0.012262,
+      1.094378
+     ],
+     "tail": [
+      -0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "roll": -0.785394
+    },
+    "index1_ref.r": {
+     "parent": "index1_base_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "tail": [
+      -0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "roll": -0.16612
+    },
+    "index2_ref.r": {
+     "parent": "index1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "tail": [
+      -0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "roll": -0.166121
+    },
+    "index3_ref.r": {
+     "parent": "index2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "tail": [
+      -0.817463,
+      -0.040873,
+      1.026938
+     ],
+     "roll": -0.166117
+    },
+    "thumb1_ref.r": {
+     "parent": "hand_ref.r",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.669298,
+      -0.056201,
+      1.098466
+     ],
+     "tail": [
+      -0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "roll": -2.089944
+    },
+    "thumb2_ref.r": {
+     "parent": "thumb1_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "tail": [
+      -0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "roll": -2.111217
+    },
+    "thumb3_ref.r": {
+     "parent": "thumb2_ref.r",
+     "connect": true,
+     "deform": false,
+     "head": [
+      -0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "tail": [
+      -0.756153,
+      -0.091965,
+      1.047374
+     ],
+     "roll": -2.111213
+    },
+    "pinky1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      0.006131,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      0.020437,
+      1.07292
+     ],
+     "roll": 0.785396
+    },
+    "pinky1_ref.l": {
+     "parent": "pinky1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      0.020437,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      0.020437,
+      1.057593
+     ],
+     "roll": 0.16611
+    },
+    "pinky2_ref.l": {
+     "parent": "pinky1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      0.020437,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      0.020437,
+      1.042265
+     ],
+     "roll": 0.166122
+    },
+    "pinky3_ref.l": {
+     "parent": "pinky2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      0.020437,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      0.020437,
+      1.026938
+     ],
+     "roll": 0.166117
+    },
+    "ring1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      0.0,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      0.0,
+      1.07292
+     ],
+     "roll": 0.785396
+    },
+    "ring1_ref.l": {
+     "parent": "ring1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      0.0,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      0.0,
+      1.057593
+     ],
+     "roll": 0.166121
+    },
+    "ring2_ref.l": {
+     "parent": "ring1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      0.0,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      0.0,
+      1.042265
+     ],
+     "roll": 0.166123
+    },
+    "ring3_ref.l": {
+     "parent": "ring2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      0.0,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      0.0,
+      1.026938
+     ],
+     "roll": 0.166116
+    },
+    "middle1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      -0.006131,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      -0.020437,
+      1.07292
+     ],
+     "roll": 0.785395
+    },
+    "middle1_ref.l": {
+     "parent": "middle1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      -0.020437,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      -0.020437,
+      1.057593
+     ],
+     "roll": 0.166122
+    },
+    "middle2_ref.l": {
+     "parent": "middle1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      -0.020437,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      -0.020437,
+      1.042265
+     ],
+     "roll": 0.166124
+    },
+    "middle3_ref.l": {
+     "parent": "middle2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      -0.020437,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      -0.020437,
+      1.026938
+     ],
+     "roll": 0.166117
+    },
+    "index1_base_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.673385,
+      -0.012262,
+      1.094378
+     ],
+     "tail": [
+      0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "roll": 0.785394
+    },
+    "index1_ref.l": {
+     "parent": "index1_base_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.694843,
+      -0.040873,
+      1.07292
+     ],
+     "tail": [
+      0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "roll": 0.16612
+    },
+    "index2_ref.l": {
+     "parent": "index1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.735717,
+      -0.040873,
+      1.057593
+     ],
+     "tail": [
+      0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "roll": 0.166121
+    },
+    "index3_ref.l": {
+     "parent": "index2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.77659,
+      -0.040873,
+      1.042265
+     ],
+     "tail": [
+      0.817463,
+      -0.040873,
+      1.026938
+     ],
+     "roll": 0.166117
+    },
+    "thumb1_ref.l": {
+     "parent": "hand_ref.l",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.669298,
+      -0.056201,
+      1.098466
+     ],
+     "tail": [
+      0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "roll": 2.089944
+    },
+    "thumb2_ref.l": {
+     "parent": "thumb1_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.705062,
+      -0.071528,
+      1.078029
+     ],
+     "tail": [
+      0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "roll": 2.111217
+    },
+    "thumb3_ref.l": {
+     "parent": "thumb2_ref.l",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.730607,
+      -0.081746,
+      1.062702
+     ],
+     "tail": [
+      0.756153,
+      -0.091965,
+      1.047374
+     ],
+     "roll": 2.111213
+    }
+   }
+  }
+ ]
+}

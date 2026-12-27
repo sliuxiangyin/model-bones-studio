@@ -7,6 +7,11 @@ use glam::Vec3;
 // of eyes, eye.L/R, DEF-face and MCH-eyes_parent. Includes evaluated bounds.
 const TEMPLATE_DIM: [f32; 3] = [0.17560336, 0.13582991, 0.2035777];
 
+pub(super) fn object_scale(factor: f32) -> Vec3 {
+    let bounds = Vec3::from(TEMPLATE_DIM);
+    bounds * factor / bounds
+}
+
 fn scale(points: &[Vec3]) -> Result<f32> {
     ensure!(
         points.len() == LANDMARK_COUNT && points.iter().all(|p| p.is_finite()),
@@ -71,9 +76,15 @@ pub(super) fn classic_edit_axes(
     // Match Blender edit space. Applying scale before translating the chain
     // changes the last bits of short segments and hence heat visibility.
     // Blender inverts the diagonal object matrix via cofactors in f32.
-    let square = factor * factor;
-    let inverse = square / (square * factor);
-    ensure!(inverse.is_finite() && inverse > 0., "骨架逆缩放退化");
+    // FaceIt assigns rig.dimensions = dim_rig * scale_factor. Blender divides
+    // by the original bounds separately on each axis (including f32 rounding).
+    let axes_scale = object_scale(factor);
+    let [x, y, z] = axes_scale.to_array();
+    let inverse = Vec3::new(y * z, x * z, x * y) / (x * (y * z));
+    ensure!(
+        inverse.is_finite() && inverse.min_element() > 0.,
+        "骨架逆缩放退化"
+    );
     let local = |p: Vec3| p * inverse;
     let part = |v: &Option<Vec<Vec3>>| v.as_ref().map(|v| v.iter().copied().map(local).collect());
     let local_inputs = LocatorInputs {
@@ -90,7 +101,7 @@ pub(super) fn classic_edit_axes(
         &local_inputs,
         &[],
         false,
-        Some((factor, inverse)),
+        Some((axes_scale, inverse)),
     )?;
     let id = |name: &str| {
         assets
@@ -120,10 +131,8 @@ pub(super) fn classic_edit_axes(
     }
     let jaw = id("jaw_master")?;
     // EditBone.align_orientation uses mathutils.Vector.normalized (normalize_vn).
-    let axis = Vec3::from(bones[jaw].tail) - Vec3::from(bones[jaw].head);
-    let length = axis.as_dvec3().length() as f32;
-    ensure!(length > 0., "下颌方向退化");
-    let direction = axis * length.recip();
+    // FaceIt's edit_bones lookup returns another RNA wrapper even for jaw_master.
+    // Its own align_orientation round trip affects the subsequent tangent roll.
     let group = assets
         .entries
         .iter()
@@ -131,16 +140,18 @@ pub(super) fn classic_edit_axes(
         .context("缺少下颌定位组")?;
     for name in &group.all {
         let i = id(name)?;
-        if i != jaw {
-            let head = Vec3::from(bones[i].head);
-            let length = head.distance(Vec3::from(bones[i].tail));
-            bones[i].tail = (head + direction * length).to_array();
-        }
+        let axis = Vec3::from(bones[jaw].tail) - Vec3::from(bones[jaw].head);
+        let length = axis.as_dvec3().length() as f32;
+        ensure!(length > 0., "下颌方向退化");
+        let direction = axis * length.recip();
+        let head = Vec3::from(bones[i].head);
+        let length = head.distance(Vec3::from(bones[i].tail));
+        bones[i].tail = (head + direction * length).to_array();
     }
     let axes = rig.clone();
     for b in &mut rig.bones {
-        b.head = (Vec3::from(b.head) * factor).to_array();
-        b.tail = (Vec3::from(b.tail) * factor).to_array();
+        b.head = (Vec3::from(b.head) * axes_scale).to_array();
+        b.tail = (Vec3::from(b.tail) * axes_scale).to_array();
     }
     rig.similarity.scale = factor;
     rig.similarity.rms *= factor;

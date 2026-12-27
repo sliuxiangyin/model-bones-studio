@@ -1,5 +1,27 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+## 2026-12-27 面部部件绑定回归
+
+`FACEIT_TEST_JOIN_LASH=1` 配合 `grouped_eye_roundtrip` 验证同图元的非连接睫毛。`face_options_reopen` 使用隔离工程验证人工指定。待补直接连接眼睑的边界与原版 Smart Bind 对照、合并牙齿和附属眼件专项、实窗拾取和主题验收。隔离 nren 工程身体检查与上一版三份报告哈希一致，姿态探针仍为 26/28。
+
+## 2026-12-27 FaceIt 附件对照
+
+用 `export_real_eyes` 输出焊接头壳和附件，`faceit_reference.py --grouped-set ARKIT` 以相同下唇点位采样，`grouped_eye_roundtrip` 对比工程编解码后各顶点。`MBS_FACEIT_TRANSFER=1` 两侧同时启用。Blender 实测重复查询同一编辑骨时 Python 对象身份不同，102 组须按原顺序对自身也调用方向对齐。继续覆盖同图元分组和用户工程手工指定。
+
+## ARP 身体移植阶段 0-1 · 2026-12-27
+
+按[ARP 身体移植清单](蓝图/ARP身体移植清单-V1.0.md)与[ARP 身体移植 TODO](蓝图/ARP身体移植TODO.md)（逐函数执行清单）执行。阶段 0 已完成：后台 `D:/Program Files/Blender Foundation/Blender 5.0/blender.exe`（实际 5.2.3 LTS）启用 ARP 3.78.46，`tools/arp_reference.py -- template|datas` 生成 `assets/arp/human_template.json` 与 `body_datas.json`。阶段 1 已落地：`crates/model-core/src/arp/{mod,datas,template,math,ref_rig,body_markers,match_ref,match_ref_hand}.rs`；`tools/arp_match_ref_fixture.py` 后台运行原版 `_match_ref`（BODY、无镜像、LEGACY 手指、5 指）生成 `assets/arp/match_ref_fixture.json`，Rust 逐骨对照 head/tail/roll/X 轴/Z 轴最大偏差在 5e-4 内，`cargo test --locked -p model-core --lib` 256 通过。
+
+阶段 1 收尾：新增 `crates/model-core/src/arp/pose_markers.rs`（MediaPipe 33 点/双手 21 点 → ARP 手动标记 + LEGACY 手指 `*_auto`）与 `arp/auto_detect.rs`（`auto_detect/{arms,feet,legs,spine}.rs`，`_auto_detect` BODY 分支，`smart_depth` 两路径）；`tools/arp_auto_detect_fixture.py` 后台运行原版生成 `assets/arp/auto_detect_fixture.json`（depth=true/false 各 34 标记，脚标记偏中心覆盖朝向旋转符号），Rust 逐标记与 `foot_dir` 对照在 5e-4 内，`model-core` 全量 263 通过 0 失败 40 忽略。
+
+阶段 2 首批（2026-12-27）：新增 `arp/{curve,edit_rig,smart_skeleton,neck,twist}.rs` 与夹具测试 `curve_fixture`（3 控制点/5 重采样，逐点 2e-4）、`smart_skeleton_fixture`（`assets/arp/spine_fixture.json` 10 组：3–6 段 × STRAIGHT/MODEL_FIT/ARCHED × root_vertical）、`neck_fixture`（`neck_fixture.json` 6 组：1–16 段，`subneck_i_ref`/`subneck_twist_i`）、`twist_fixture`（`twist_fixture.json` 4 组：1–4 段，双腿双臂逐骨含 parent/connect/deform）。脚本 `tools/arp_{curve,spine,neck,twist}_fixture.py` 后台 Blender 5.2.3 生成。`edit_rig` 补齐 `use_connect=True` 吸附父 tail 与 `remove_bone`；`apply_set_skeleton` 已串联 `set_spine`→颈部/形状→`set_neck`→腿/臂 twist→锁骨 STRAIGHT。`cargo test --locked -p model-core --lib arp` 38 通过 0 失败。随后补 Breast：`arp/breast.rs::set_breast`（参考骨 `breast_0{1,2}_ref` + 变形骨 `c_breast_0{1,2}`，脊柱段数 3/4 与开关），`assets/arp/breast_fixture.json` 3 组逐骨对照通过，`arp` 39 通过。未做：`_align_head_limbs`/手臂手指/腿脚趾、`_initialize/_finalize_armature`、锁骨 MODEL_FIT/TILTED、脊柱 bottom/权重组、控制器与骨属性。
+
+下一步：继续阶段 2（`_align_arm_limbs`/`set_arm_*`/`set_fingers`、`_align_leg_limbs`/`set_leg_*`/`set_toes`、`set_breast`、`_initialize/_finalize_armature`、2.10/2.11 契约与矩阵），以及把 `pose_to_markers`/`auto_detect` 接入二进制 crate 的 `pose_detect` 管线并在真实角色样本标定 `neck_loc`/`chin_loc` 换算。阶段 3 蒙皮先复用 `selection_heat::auto_weights`，再补 Remesh/Decimate/Data Transfer POLYINTERP_NEAREST 对照。
+
+## 2026-12-27 · 眼球分组复验
+
+隔离样本运行 export_real_eyes，原版参考脚本用 --grouped-set ARKIT，在共用对象上建左右组并调用原版支点函数。grouped_eye_roundtrip 对照完整眼球形态键、对侧静止和左眼向内 0.63 加向下 0.27。手测先重新生成、归零，再逐键和组合检查。
+
 ## 手部特写分区裁剪与常驻取景 · 2026-12-27
 
 `capture::Session::shoot` 统一经 `CoarseRegions::hand_region` 用正式身体标签裁剪单手并在腕缝保留两圈前臂袖口；取景腕点与掌心改用标签，`detect_hand_placement` 只在自动识别失败且调用方未提供定位时复核。特写编辑器改用 `capture::Worker` 常驻线程复用同一渲染器和模型快照，打开不再跑全身定位；抽屉手指组「手动框选」作为自动失败兜底。

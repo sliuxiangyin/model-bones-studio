@@ -72,6 +72,7 @@ impl GpuRenderer {
         );
         let face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         let LoadedCharacter {
+            face_options: _,
             vertices,
             indices,
             components,

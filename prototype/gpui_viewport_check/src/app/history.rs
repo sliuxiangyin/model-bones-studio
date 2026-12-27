@@ -7,8 +7,9 @@ use crate::{
     render::backend::sculpt::BlinkSnapshot,
 };
 use gpui_kit::{Context, Window};
+#[cfg(test)]
 use model_core::face::parts::PartKind;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 struct Timeline<T> {
     states: VecDeque<T>,
@@ -67,7 +68,7 @@ struct Annotations {
     face_draft: Option<FaceItLandmarks>,
     hand_notes: Notes,
     detection_labels: [String; 4],
-    part_pending: HashMap<(String, usize), PartKind>,
+    part_pending: super::parts::Draft,
 }
 
 // A protected partial hand can skip the automatic merge, leaving its progress label behind.

@@ -1,0 +1,7706 @@
+{
+ "source": "auto_rig_pro_master 3.78.46 _match_ref + _set_skeleton spine matrix",
+ "blender": "5.2.3 LTS",
+ "preset_sha256": "43de1c4aa4a12a08adf18b257911e6f17979cdd1a94c832fda19920d0ab3541a",
+ "smart_sha256": "9fde75d41df1992a0c0634c4469e7a0dc00b78dffaed9abdac5476254b648477",
+ "cases": [
+  {
+   "settings": {
+    "id": "c3_straight_rv",
+    "spine_count": 3,
+    "spine_shape": "STRAIGHT",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.151294
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.151294
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.332107
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.332107
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c4_straight_rv",
+    "spine_count": 4,
+    "spine_shape": "STRAIGHT",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.106129
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.376914
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.376914
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.106287
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.106287
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241725
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.241725
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.377316
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.377316
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c5_straight_no_rv",
+    "spine_count": 5,
+    "spine_shape": "STRAIGHT",
+    "root_vertical": false
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.079051
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.187365
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.187365
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.295678
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.295678
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.403992
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04.x": {
+     "parent": "c_spine_04.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.403992
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.079166
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.079166
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.187559
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.187559
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.295891
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.295891
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.404499
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.404499
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_04_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_04_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_04_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c6_straight_rv",
+    "spine_count": 6,
+    "spine_shape": "STRAIGHT",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.060999
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04.x": {
+     "parent": "c_spine_04.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.422045
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_05.x": {
+     "parent": "c_spine_05.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.422045
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.061013
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.061013
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.151378
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.151378
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.24168
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.24168
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.332157
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.332157
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.422441
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_05_ref.x": {
+     "parent": "spine_04_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.422441
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_05_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_05_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_05_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c3_model_fit",
+    "spine_count": 3,
+    "spine_shape": "MODEL_FIT",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c4_model_fit",
+    "spine_count": 4,
+    "spine_shape": "MODEL_FIT",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.106129
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.376914
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.376914
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.106287
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.106287
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241725
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.241725
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.377316
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.377316
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c5_model_fit_no_rv",
+    "spine_count": 5,
+    "spine_shape": "MODEL_FIT",
+    "root_vertical": false
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.079051
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.187365
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.187365
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.295678
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.295678
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.403992
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04.x": {
+     "parent": "c_spine_04.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.403992
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.079166
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.079166
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.187559
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.187559
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.295891
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.295891
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.404499
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.404499
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_04_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_04_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_04_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c3_arched",
+    "spine_count": 3,
+    "spine_shape": "ARCHED",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.150026
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.150026
+     ],
+     "tail": [
+      0.0,
+      -0.048171,
+      1.334044
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.967403,
+      -0.253243
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.048171,
+      1.334044
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.965374,
+      0.260869
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c6_arched_rv",
+    "spine_count": 6,
+    "spine_shape": "ARCHED",
+    "root_vertical": true
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.060999
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_04.x": {
+     "parent": "c_spine_04.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.422045
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_05.x": {
+     "parent": "c_spine_05.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.422045
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.10451
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.00641
+     ],
+     "tail": [
+      0.0,
+      -0.040573,
+      1.133882
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.952897,
+      -0.303295
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.0183,
+      1.063905
+     ],
+     "tail": [
+      0.0,
+      -0.046627,
+      1.194644
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.977323,
+      -0.211755
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.03566,
+      1.144026
+     ],
+     "tail": [
+      0.0,
+      -0.04444,
+      1.277511
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.997843,
+      -0.065637
+     ]
+    },
+    "spine_04_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.041911,
+      1.23906
+     ],
+     "tail": [
+      0.0,
+      -0.031186,
+      1.372402
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.996781,
+      0.080172
+     ]
+    },
+    "spine_05_ref.x": {
+     "parent": "spine_04_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.028497,
+      1.40584
+     ],
+     "tail": [
+      0.0,
+      0.006091,
+      1.535064
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.965996,
+      0.258557
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_05_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.006091,
+      1.535064
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.994711,
+      -0.102716
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_05_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_05_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c4_arched_no_rv",
+    "spine_count": 4,
+    "spine_shape": "ARCHED",
+    "root_vertical": false
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.106129
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.241522
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.376914
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "spine_03.x": {
+     "parent": "c_spine_03.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.376914
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      -0.036234,
+      1.10478
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.965352,
+      -0.260952
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.036234,
+      1.10478
+     ],
+     "tail": [
+      0.0,
+      -0.056878,
+      1.241983
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.988869,
+      -0.148787
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.056878,
+      1.241983
+     ],
+     "tail": [
+      0.0,
+      -0.038598,
+      1.379406
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.991268,
+      0.131859
+     ]
+    },
+    "spine_03_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      -0.038598,
+      1.379406
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -0.960319,
+      0.278903
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_03_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      0.01973,
+      0.99022,
+      0.138112
+     ],
+     "z_axis": [
+      0.140039,
+      -0.139515,
+      0.980268
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_03_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.010218,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      0.01973,
+      -0.99022,
+      -0.138113
+     ],
+     "z_axis": [
+      -0.140039,
+      -0.139515,
+      0.980268
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c3_straight_rv_tilted",
+    "spine_count": 3,
+    "spine_shape": "STRAIGHT",
+    "root_vertical": true,
+    "shoulders_align": "TILTED"
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.151294
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.151294
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.332107
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.332107
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.017371,
+      0.010218,
+      1.46663
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.183517,
+     "x_axis": [
+      -0.0,
+      1.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.099503,
+      0.0,
+      0.995037
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.017371,
+      0.010218,
+      1.46663
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.382854,
+     "x_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ],
+     "z_axis": [
+      0.099504,
+      0.0,
+      0.995037
+     ]
+    }
+   }
+  },
+  {
+   "settings": {
+    "id": "c3_straight_rv_modelfit",
+    "spine_count": 3,
+    "spine_shape": "STRAIGHT",
+    "root_vertical": true,
+    "shoulders_align": "MODEL_FIT"
+   },
+   "error": "",
+   "pre": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.064725
+     ],
+     "tail": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      -0.001129,
+      1.233546
+     ],
+     "tail": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -0.0,
+      -0.0
+     ],
+     "z_axis": [
+      -0.0,
+      -0.999897,
+      0.014335
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.124011
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.277286
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   },
+   "bones": {
+    "spine_01.x": {
+     "parent": "c_spine_01.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.15126
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02.x": {
+     "parent": "c_spine_02.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.0,
+      1.331783
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck.x": {
+     "parent": "c_neck.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      0.0,
+      0.001291,
+      1.402368
+     ],
+     "tail": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      6e-06,
+      7e-06
+     ],
+     "z_axis": [
+      7e-06,
+      -0.971078,
+      -0.238762
+     ]
+    },
+    "head.x": {
+     "parent": "c_head.x",
+     "connect": false,
+     "deform": true,
+     "head": [
+      -0.0,
+      -0.018992,
+      1.484861
+     ],
+     "tail": [
+      0.0,
+      -0.018992,
+      1.76145
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      -2e-06,
+      -2e-06
+     ],
+     "z_axis": [
+      -2e-06,
+      -1.0,
+      0.0
+     ]
+    },
+    "root_ref.x": {
+     "parent": null,
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      0.970737
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.151294
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_01_ref.x": {
+     "parent": "root_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.151294
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.332107
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "spine_02_ref.x": {
+     "parent": "spine_01_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.332107
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "neck_ref.x": {
+     "parent": "spine_02_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.512306
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "head_ref.x": {
+     "parent": "neck_ref.x",
+     "connect": true,
+     "deform": false,
+     "head": [
+      0.0,
+      0.0,
+      1.594052
+     ],
+     "tail": [
+      0.0,
+      0.0,
+      1.839291
+     ],
+     "roll": 0.0,
+     "x_axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z_axis": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "shoulder_ref.r": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      -0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      -0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 0.001926,
+     "x_axis": [
+      -0.049412,
+      0.987754,
+      0.14799
+     ],
+     "z_axis": [
+      0.14978,
+      -0.139167,
+      0.978876
+     ]
+    },
+    "shoulder_ref.l": {
+     "parent": "spine_02_ref.x",
+     "connect": false,
+     "deform": false,
+     "head": [
+      0.030655,
+      0.020437,
+      1.43056
+     ],
+     "tail": [
+      0.173711,
+      0.010218,
+      1.450997
+     ],
+     "roll": 6.281259,
+     "x_axis": [
+      -0.049412,
+      -0.987754,
+      -0.14799
+     ],
+     "z_axis": [
+      -0.14978,
+      -0.139167,
+      0.978876
+     ]
+    }
+   }
+  }
+ ]
+}

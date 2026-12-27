@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
@@ -291,7 +291,7 @@ pub(crate) struct StudioPrototype {
     /// 部件确认：类别下拉展开的是哪个部件（节点名, primitive）。
     pub(crate) part_menu_open: Option<(String, usize)>,
     /// 部件确认：选了但还没写回 sidecar 的类别。
-    pub(crate) part_pending: HashMap<(String, usize), PartKind>,
+    pub(crate) part_pending: parts::Draft,
     /// 标注面板里展开的部件分组（主体/眼球/上牙/下牙/舌头）。
     pub(crate) part_groups_open: HashSet<PartKind>,
     pub(crate) sculpt_camera: Option<CameraState>,
@@ -905,7 +905,7 @@ impl StudioPrototype {
             morph_query: String::new(),
             morph_edit: None,
             part_menu_open: None,
-            part_pending: HashMap::new(),
+            part_pending: Default::default(),
             part_groups_open: [PartKind::Body].into_iter().collect(),
 
             sculpt_camera: None,

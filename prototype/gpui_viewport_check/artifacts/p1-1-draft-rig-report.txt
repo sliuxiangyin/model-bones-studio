@@ -1,0 +1,110 @@
+=== SHA Skeleton 1.2 rig (draft), character height 1.688 ===
+[FAIL] required bones complete & unique — 58 bones present, 60 required (SHA 1.2, 30 of them finger bones from hand landmarks)
+        expected [brow_l,brow_r,chest,clavicle_l,clavicle_r,eye_l,eye_r,foot_l,foot_r,forearm_l,forearm_r,hand_l,hand_r,head,index_01_l,index_01_r,index_02_l,index_02_r,index_03_l,index_03_r,jaw,lid_upper_l,lid_upper_r,middle_01_l,middle_01_r,middle_02_l,middle_02_r,middle_03_l,middle_03_r,neck,pelvis,pinky_01_l,pinky_01_r,pinky_02_l,pinky_02_r,pinky_03_l,pinky_03_r,ring_01_l,ring_01_r,ring_02_l,ring_02_r,ring_03_l,ring_03_r,root,shin_l,shin_r,spine_01,spine_02,thigh_l,thigh_r,thumb_01_l,thumb_01_r,thumb_02_l,thumb_02_r,thumb_03_l,thumb_03_r,toe_l,toe_r,upper_arm_l,upper_arm_r], found [chest,clavicle_l,clavicle_r,eye_l,eye_r,foot_l,foot_r,forearm_l,forearm_r,hand_l,hand_r,head,index_01_l,index_01_r,index_02_l,index_02_r,index_03_l,index_03_r,jaw,lid_upper_l,lid_upper_r,middle_01_l,middle_01_r,middle_02_l,middle_02_r,middle_03_l,middle_03_r,neck,pelvis,pinky_01_l,pinky_01_r,pinky_02_l,pinky_02_r,pinky_03_l,pinky_03_r,ring_01_l,ring_01_r,ring_02_l,ring_02_r,ring_03_l,ring_03_r,root,shin_l,shin_r,spine_01,spine_02,thigh_l,thigh_r,thumb_01_l,thumb_01_r,thumb_02_l,thumb_02_r,thumb_03_l,thumb_03_r,toe_l,toe_r,upper_arm_l,upper_arm_r]
+[pass] parent hierarchy matches SHA Skeleton 1.2 — root → pelvis → spine → chest → neck → head plus limbs
+[FAIL] left/right mirror semantics — 26 pairs; max geometric asymmetry 0.0330 (tolerance 0.0338)
+        missing mirror pair brow_l/brow_r
+[pass] all bones traceable to root — 58/60 bones reach root
+[pass] bone lengths non-zero — min length 0.0165 (threshold 0.000169)
+[pass] local axes orthonormal & right-handed — max error 4.62e-7, min determinant 1.000000
+[pass] deform/control bone split — 53 deform bones (contract: 55 of 60), 5 control
+[FAIL] bind pose matches landmarks — landmark-headed bones sit on their candidates（1 个枢轴有意迁移：eye_l 迁移 0.0000）
+        eye_r: 枢轴迁移 0.0525 超出容差 0.0200（C3：head 移到右眼珠包围盒中心）
+--- landmark candidates (SHA character space, unconfirmed) ---
+       id               x        y        z    conf
+       root            0.007   -0.029    0.000   0.50
+       pelvis          0.009    0.003    0.899   1.00
+       spine_01        0.009   -0.026    1.015   1.00
+       spine_02        0.008   -0.031    1.131   1.00
+       chest           0.008   -0.016    1.271   1.00
+       neck           -0.002    0.017    1.398   0.45
+       head           -0.005   -0.019    1.558   1.00
+       shoulder_l      0.159    0.018    1.359   1.00
+       elbow_l         0.299    0.019    1.162   0.99
+       wrist_l         0.417   -0.137    1.024   0.25
+       hand_tip_l      0.432   -0.176    0.992   0.97
+       hip_l           0.097   -0.002    0.899   1.00
+       knee_l          0.099   -0.010    0.470   0.98
+       ankle_l         0.127   -0.010    0.065   0.97
+       toe_l           0.143   -0.087    0.022   0.96
+       shoulder_r     -0.144    0.022    1.368   1.00
+       elbow_r        -0.290    0.022    1.175   0.98
+       wrist_r        -0.411   -0.130    1.029   0.98
+       hand_tip_r     -0.430   -0.171    0.995   0.97
+       hip_r          -0.079    0.002    0.899   1.00
+       knee_r         -0.099   -0.011    0.474   0.98
+       ankle_r        -0.130   -0.023    0.044   0.98
+       toe_r          -0.136   -0.096    0.020   0.97
+       jaw             0.000   -0.099    1.477   0.85
+       eye_l           0.030   -0.083    1.585   0.90
+       eye_r          -0.036   -0.126    1.555   0.25
+       thumb_1_l       0.397   -0.163    1.034   1.00
+       thumb_2_l       0.395   -0.178    1.022   1.00
+       thumb_3_l       0.397   -0.200    1.006   1.00
+       thumb_4_l       0.400   -0.216    0.986   1.00
+       index_1_l       0.434   -0.182    1.009   1.00
+       index_2_l       0.442   -0.205    0.980   1.00
+       index_3_l       0.444   -0.218    0.962   1.00
+       index_4_l       0.442   -0.229    0.946   1.00
+       middle_1_l      0.442   -0.165    1.001   1.00
+       middle_2_l      0.456   -0.187    0.971   1.00
+       middle_3_l      0.458   -0.198    0.954   1.00
+       middle_4_l      0.454   -0.211    0.932   1.00
+       ring_1_l        0.444   -0.151    0.991   1.00
+       ring_2_l        0.455   -0.161    0.963   1.00
+       ring_3_l        0.456   -0.170    0.944   1.00
+       ring_4_l        0.453   -0.177    0.926   1.00
+       pinky_1_l       0.440   -0.131    0.979   1.00
+       pinky_2_l       0.445   -0.140    0.960   1.00
+       pinky_3_l       0.445   -0.145    0.944   1.00
+       pinky_4_l       0.441   -0.151    0.926   1.00
+       thumb_1_r      -0.399   -0.158    1.033   1.00
+       thumb_2_r      -0.396   -0.180    1.019   1.00
+       thumb_3_r      -0.397   -0.201    1.005   1.00
+       thumb_4_r      -0.400   -0.216    0.986   1.00
+       index_1_r      -0.434   -0.184    1.008   1.00
+       index_2_r      -0.442   -0.205    0.980   1.00
+       index_3_r      -0.444   -0.218    0.963   1.00
+       index_4_r      -0.442   -0.232    0.942   1.00
+       middle_1_r     -0.447   -0.167    0.996   1.00
+       middle_2_r     -0.458   -0.192    0.965   1.00
+       middle_3_r     -0.457   -0.202    0.947   1.00
+       middle_4_r     -0.453   -0.216    0.923   1.00
+       ring_1_r       -0.446   -0.149    0.985   1.00
+       ring_2_r       -0.456   -0.163    0.960   1.00
+       ring_3_r       -0.456   -0.171    0.941   1.00
+       ring_4_r       -0.451   -0.182    0.914   1.00
+       pinky_1_r      -0.441   -0.130    0.977   1.00
+       pinky_2_r      -0.445   -0.140    0.960   1.00
+       pinky_3_r      -0.445   -0.145    0.944   1.00
+       pinky_4_r      -0.441   -0.154    0.918   1.00
+[ref ] Blender v1 comparison — 26/26 bones matched
+       bone              head     tail     axis    deform  parent
+       chest              3.209   3.572   21.8°      ok       ok
+       clavicle_l         3.491   3.821   39.5°      ok       ok
+       clavicle_r         3.491   3.813   36.2°      ok       ok
+       eye_l              4.381   4.384    0.0°      ok       ok
+       eye_r              4.381   4.384    0.0°      ok       ok
+       foot_l             0.480   0.463   35.2°      ok       ok
+       foot_r             0.494   0.461   45.8°      ok       ok
+       forearm_l          4.043   4.275   56.9°      ok       ok
+       forearm_r          4.032   4.271   56.3°      ok       ok
+       hand_l             4.275   4.465   56.7°      ok       ok
+       hand_r             4.271   4.468   55.9°      ok       ok
+       head               4.022   4.712    9.0°      ok       ok
+       jaw                4.187   4.253   22.3°      ok       ok
+       neck               3.572   4.022   10.2°      ok       ok
+       pelvis             2.481   2.725  179.3°      ok       ok
+       root               0.491   0.550    0.0°      ok       ok
+       shin_l             1.372   0.480    1.0°      ok       ok
+       shin_r             1.368   0.494    2.4°      ok       ok
+       spine_01           2.725   2.989    2.7°      ok       ok
+       spine_02           2.989   3.209    6.3°      ok       ok
+       thigh_l            2.585   1.372    2.9°      ok       ok
+       thigh_r            2.587   1.368    0.4°      ok       ok
+       toe_l              0.463   0.640   11.5°      ok       ok
+       toe_r              0.461   0.643   10.8°      ok       ok
+       upper_arm_l        3.821   4.043   50.4°      ok       ok
+       upper_arm_r        3.813   4.032   48.7°      ok       ok
+       totals: head mean 2.826 max 4.381 (eye_l); tail mean 2.843 max 4.712 (head); axis mean 29.3° max 179.3° (pelvis)
+=== note: draft rig from unconfirmed landmark candidates; not a validated bind ===

@@ -65,17 +65,19 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
             true,
         ));
 
-    let binding = section("自动绑定", None)
+    let binding = section("面部部件绑定", None)
         .child(note(cx, "生成形态键时自动计算面部骨架和蒙皮权重。", true))
-        .child(btn("rig-shapes", "选择表情集")
-            .disabled(app.annotation_busy())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.open_face_panel(FacePanelTab::Shape);
-                cx.notify();
-            })));
+        .child(
+            btn("rig-shapes", "选择表情集")
+                .disabled(app.annotation_busy())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_face_panel(FacePanelTab::Shape);
+                    cx.notify();
+                })),
+        );
 
     let entries = app.part_entries();
-    let parts = section("部件状态", Some("4 类".into()))
+    let parts = section("部件状态", Some("8 类".into()))
         .child(part_line(
             "主体头部",
             part_status(app, &entries, &[PartKind::Body]),
@@ -91,6 +93,26 @@ pub(super) fn pane(app: &StudioPrototype, cx: &Cx) -> Div {
         .child(part_line(
             "舌头",
             part_status(app, &entries, &[PartKind::Tongue]),
+        ))
+        .child(part_line(
+            "眼球附属部件",
+            part_status(
+                app,
+                &entries,
+                &[PartKind::EyeOtherLeft, PartKind::EyeOtherRight],
+            ),
+        ))
+        .child(part_line(
+            "睫毛",
+            part_status(app, &entries, &[PartKind::Lash]),
+        ))
+        .child(part_line(
+            "面部毛发",
+            part_status(app, &entries, &[PartKind::FacialHair]),
+        ))
+        .child(part_line(
+            "刚性附件",
+            part_status(app, &entries, &[PartKind::Rigid]),
         ));
 
     div()

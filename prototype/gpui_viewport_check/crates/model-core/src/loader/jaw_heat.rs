@@ -45,7 +45,7 @@ pub use selection_transfer::BindModifier;
 #[path = "classic_bind.rs"]
 mod classic_bind;
 pub use classic_bind::bind_classic_head;
-pub(crate) use classic_bind::{bind_lashes, prepare_head};
+pub(crate) use classic_bind::{bind_secondary, prepare_head};
 
 fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
     let mut rows = vec![Row::default(); v.len()];

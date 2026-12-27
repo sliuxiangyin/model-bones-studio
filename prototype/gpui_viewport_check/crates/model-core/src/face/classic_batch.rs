@@ -12,8 +12,10 @@ use std::collections::HashSet;
 pub enum ClassicMesh<'a> {
     Head(&'a [Vec3], &'a [[u32; 3]]),
     Eyelashes(&'a [Vec3], &'a [[u32; 3]]),
+    FacialHair(&'a [Vec3], &'a [[u32; 3]]),
     LeftEye(&'a [Vec3]),
     RightEye(&'a [Vec3]),
+    SharedEyes(&'a [Vec3], &'a [bool]),
     Mouth(&'a MouthPart),
 }
 
@@ -33,7 +35,12 @@ pub struct BakedPart {
 impl<'a> ClassicMesh<'a> {
     fn positions(self) -> &'a [Vec3] {
         match self {
-            Self::Head(v, _) | Self::Eyelashes(v, _) | Self::LeftEye(v) | Self::RightEye(v) => v,
+            Self::SharedEyes(v, _)
+            | Self::Head(v, _)
+            | Self::FacialHair(v, _)
+            | Self::Eyelashes(v, _)
+            | Self::LeftEye(v)
+            | Self::RightEye(v) => v,
             Self::Mouth(part) => &part.positions,
         }
     }
@@ -79,6 +86,15 @@ impl ClassicBinding {
         frames: &[ControlFrame],
         threshold: f32,
     ) -> Result<Vec<BakedPart>> {
+        self.bake_secondary(parts, frames, threshold, false)
+    }
+    pub(crate) fn bake_secondary(
+        &self,
+        parts: &[ClassicPart<'_>],
+        frames: &[ControlFrame],
+        threshold: f32,
+        transfer: bool,
+    ) -> Result<Vec<BakedPart>> {
         validate(parts)?;
         ensure!(threshold.is_finite() && threshold >= 0., "烘焙阈值无效");
         let table = self.graph.pose_table(&self.palette, frames)?;
@@ -86,8 +102,13 @@ impl ClassicBinding {
             ClassicMesh::Head(v, t) => Some((v, t)),
             _ => None,
         });
+        let mut source = None;
         let mut main = if let Some((v, t)) = head {
-            let (rows, _) = jaw_heat::prepare_head(v, t, &self.rig, &self.points, &self.modifier)?;
+            let (rows, raw) =
+                jaw_heat::prepare_head(v, t, &self.rig, &self.points, &self.modifier)?;
+            if transfer {
+                source = Some((v, raw));
+            }
             Some(self.index_rows(rows)?)
         } else {
             None
@@ -97,12 +118,29 @@ impl ClassicBinding {
             let points = part.mesh.positions();
             let weights = match part.mesh {
                 ClassicMesh::Head(..) => main.take().context("缺少头壳权重"),
-                ClassicMesh::Eyelashes(v, t) => {
-                    jaw_heat::bind_lashes(&self.rig, v, t, &self.modifier)
-                        .and_then(|r| self.index_rows(r))
+                ClassicMesh::Eyelashes(v, t) | ClassicMesh::FacialHair(v, t) => {
+                    ensure!(!transfer || source.is_some(), "权重传递缺少主体");
+                    jaw_heat::bind_secondary(
+                        &self.rig,
+                        source.as_ref().map(|(v, w)| (*v, w)),
+                        matches!(part.mesh, ClassicMesh::Eyelashes(..)),
+                        v,
+                        t,
+                        &self.modifier,
+                    )
+                    .and_then(|r| self.index_rows(r))
                 }
                 ClassicMesh::LeftEye(_) => self.eyeball(true, points.len()),
                 ClassicMesh::RightEye(_) => self.eyeball(false, points.len()),
+                ClassicMesh::SharedEyes(_, sides) => {
+                    ensure!(sides.len() == points.len(), "左右眼分组与网格不匹配");
+                    let left = self.eyeball(true, 1)?;
+                    let right = self.eyeball(false, 1)?;
+                    Ok(sides
+                        .iter()
+                        .map(|&l| if l { left[0].clone() } else { right[0].clone() })
+                        .collect())
+                }
                 ClassicMesh::Mouth(p) => self.mouth(p),
             }
             .with_context(|| format!("绑定失败 {} / {}", part.node, part.primitive))?;

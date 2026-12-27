@@ -22,6 +22,7 @@ fn eyelash_geometry_routes_and_invalidates_asset() -> Result<()> {
     {
         g.eyes.push(EyePart {
             base: base + i * 3,
+            sides: Vec::new(),
             kind,
             positions: g.positions.clone(),
             triangles: vec![[0, 1, 2]],
@@ -68,6 +69,9 @@ impl PreviewGeometry {
         add(&serde_json::to_vec(&(self.total, self.base, names))?);
         add(bytemuck::cast_slice(points));
         add(bytemuck::cast_slice(&self.map));
+        if !self.order.is_empty() {
+            add(bytemuck::cast_slice(&self.order));
+        }
         add(bytemuck::cast_slice(&self.positions));
         add(bytemuck::cast_slice(&self.triangles));
         for positions in [
@@ -92,8 +96,14 @@ impl PreviewGeometry {
         }
         for p in &self.eyes {
             add(format!("{:?}:{}", p.kind, p.base).as_bytes());
+            if !p.sides.is_empty() {
+                add(&p.sides.iter().copied().map(u8::from).collect::<Vec<_>>());
+            }
             add(bytemuck::cast_slice(&p.positions));
-            if p.kind == PartKind::Lash {
+            if matches!(
+                p.kind,
+                PartKind::Lash | PartKind::Brow | PartKind::FacialHair
+            ) {
                 add(bytemuck::cast_slice(&p.triangles));
             }
         }

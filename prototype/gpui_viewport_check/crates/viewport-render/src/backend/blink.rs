@@ -566,7 +566,7 @@ fn blink_gpu() -> Result<()> {
         assert!(shared.lock().unwrap().action("取消"));
         renderer.sync_sculpt();
     }
-    // Hold skin/lash deltas constant and disable only the gaze driver for the control frame.
+    // Renaming a morph must never add or remove an eye-bone transform.
     let pose = PoseState::rest(JOINT_COUNT);
     let draw = |r: &mut GpuRenderer| {
         r.render_interactive(camera, &pose, None, None, None, None)
@@ -591,8 +591,8 @@ fn blink_gpu() -> Result<()> {
         .zip(control.chunks_exact(4))
         .filter(|(a, b)| a != b)
         .count();
-    println!("eye-only GPU pixels changed: {changed}");
-    assert!(changed > 50);
+    assert_eq!(changed, 0);
+    assert!(active != rest);
     renderer.morph_runtime.as_mut().unwrap().names[slot] = key.into();
     renderer.clear_morph_weights();
     assert!(rest == draw(&mut renderer)?);
@@ -740,12 +740,9 @@ fn blink_model() -> Result<()> {
         ] {
             let key = format!("eyeLook{dir}{side}");
             let slot = rt.index_of(&key).unwrap();
-            let rotations = model_core::pose::gaze(&bind, std::slice::from_ref(&key), &[1.]);
-            assert_eq!(rotations.len(), 1);
-            let (joint, m) = rotations[0];
-            assert_eq!(joint, i);
-            assert!(m.transform_point3(center).distance(center) < 1e-5);
-            assert!(m.transform_vector3(-Vec3::Y).dot(axis) > 0.3);
+            let joints = model_core::pose::compute_joint_matrices(&bind, &PoseState::rest(JOINT_COUNT));
+            assert!(joints[i].transform_point3(center).distance(center) < 1e-5);
+            assert!(joints[i].transform_vector3(-Vec3::Y).dot(axis).abs() < 1e-5);
             let moved = s
                 .lashes
                 .iter()

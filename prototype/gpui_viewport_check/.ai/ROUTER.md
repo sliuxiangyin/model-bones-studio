@@ -1,5 +1,9 @@
 # 按问题选入口
 
+ARP 身体移植数据表与 human 模板见 [arp](modules/arp.md) 的 `get`、`HumanTemplate::get`，MediaPipe→ARP 标记见 `pose_to_markers`，网格自动检测见 `auto_detect`，参考骨拟合见 `match_ref`，阶段 2 变形骨（曲线、编辑骨、`_set_skeleton`/`set_spine`、`set_neck`、四肢 `set_*_twist`、头颈对齐、手臂/腿部对齐与手指开关）见 `arp::curve`、`edit_rig`、`smart_skeleton`、`neck`、`twist`、`head_align`、`arm_align`、`leg_align`、`spine_align`、`fingers`、可选的 Breast 见 `breast::set_breast`；清单与阶段看 [ARP 身体移植清单 V1.0](../../../蓝图/ARP身体移植清单-V1.0.md) 与 [ARP 身体移植 TODO](../../../蓝图/ARP身体移植TODO.md)。
+
+眼球穿模、合并双眼和 eyeLook 查 [资源与模型](modules/loader.md) 及 [面部几何](modules/face.md)。
+
 FaceIt 四套表情和眼部全网格对照见 [face](modules/face.md) 的 `classic_full_mesh_tracks`，GLB 采样和自动蒙皮见 [loader](modules/loader.md)。
 
 形态键包多选、生成、恢复与分套切换见 `src/app/annotations/shape_batch.rs` 和 `src/ui/annotation_window/face_panel/shape.rs`。

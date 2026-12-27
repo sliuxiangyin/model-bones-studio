@@ -154,12 +154,7 @@ impl GpuRenderer {
         }
         let view_projection =
             compute_view_projection_aspect(camera, self.center, self.radius, aspect);
-        let joints = model_core::pose::facial_joints(
-            &self.rig_bind,
-            pose,
-            self.morph_names(),
-            self.morph_weights(),
-        );
+        let joints = model_core::pose::compute_joint_matrices(&self.rig_bind, pose);
         let rest = self.body_rest_positions();
         let brush_def = brush::Brush {
             bone,

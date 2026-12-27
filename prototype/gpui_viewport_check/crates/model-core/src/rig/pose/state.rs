@@ -260,64 +260,6 @@ fn normalize_degrees(degrees: f32) -> f32 {
     if value == -0.0 { 0.0 } else { value }
 }
 
-/// Rest-space eye transforms: SHA forward is -Y, up is +Z, character left is +X.
-pub fn gaze(bind: &RigBind, names: &[String], weights: &[f32]) -> Vec<(usize, Mat4)> {
-    let mut angles = [[0.0f32; 2]; 2];
-    for (name, &w) in names.iter().zip(weights) {
-        if w == 0.0 || !w.is_finite() {
-            continue;
-        }
-        let Some(key) = name.strip_prefix("eyeLook") else {
-            continue;
-        };
-        let (side, dir) = if let Some(k) = key.strip_suffix("Left") {
-            (0, k)
-        } else if let Some(k) = key.strip_suffix("Right") {
-            (1, k)
-        } else {
-            continue;
-        };
-        let [yaw, pitch] = &mut angles[side];
-        match dir {
-            "Out" => *yaw += 28.0 * w,
-            "In" => *yaw -= 28.0 * w,
-            "Up" => *pitch -= 20.0 * w,
-            "Down" => *pitch += 25.0 * w,
-            _ => (),
-        }
-    }
-    angles
-        .into_iter()
-        .enumerate()
-        .filter_map(|(side, [yaw, pitch])| {
-            if yaw == 0.0 && pitch == 0.0 {
-                return None;
-            }
-            let i = bind.bone_index(["eye_l", "eye_r"][side])?;
-            let c = bind.bone_head(i);
-            let r = Mat4::from_rotation_z(yaw.to_radians() * [1., -1.][side])
-                * Mat4::from_rotation_x(pitch.to_radians());
-            Some((
-                i,
-                Mat4::from_translation(c) * r * Mat4::from_translation(-c),
-            ))
-        })
-        .collect()
-}
-
-pub fn facial_joints(
-    bind: &RigBind,
-    pose: &PoseState,
-    names: &[String],
-    weights: &[f32],
-) -> Vec<Mat4> {
-    let mut joints = compute_joint_matrices(bind, pose);
-    for (i, rotation) in gaze(bind, names, weights) {
-        joints[i] *= rotation;
-    }
-    joints
-}
-
 /// Apply one FaceIt-style world-space bone delta to the matching SHA bone.
 /// Rotation is converted through the existing parent-aware pose path, while
 /// translation is evaluated at the placed bone head to keep spaces separate.
