@@ -6,7 +6,11 @@
 
 | 文件 | 职责 |
 |---|---|
-| `src/app.rs` | StudioPrototype 共享状态、对象选择、相机操作和拾取协调 |
+| `src/app.rs` | StudioPrototype 共享状态和骨骼树遍历，初始化查 startup，选择查 selection，相机查 camera，拾取查 picking |
+| `src/app/camera.rs` | 相机、视图快捷键与视口尺寸同步 |
+| `src/app/picking.rs` | 视口像素映射、对象与骨骼拾取 |
+| `src/app/selection.rs` | 对象树、形态键与选中项同步 |
+| `src/app/startup.rs` | 应用初始化及窗口状态构造 |
 | `src/app/modes.rs` | 编辑、姿态、标注模式切换，草稿挂起恢复与双入口 Tab 快捷键 |
 | `src/app/history.rs` | 双入口撤销重做，标注、姿态、形态键与权重历史 |
 | `src/app/controls.rs` | 视口按下、移动、释放与滚轮分发，区分修形、分区围栏与笔刷、权重涂抹和普通操作 |

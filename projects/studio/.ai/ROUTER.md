@@ -76,4 +76,4 @@ Rust 张嘴移植见 [face](modules/face.md) 的 `jaw_bind --native`、`jaw_rang
 | [人体姿态检测](modules/pose_detect.md) | 检测失败看 detect 与 FFI，取景看 shot，索引对应看 mapping | `detect_pose` |
 | [标注与重算](modules/annotation.md) | 标注模式、草稿挂起与 Tab 看 app/modes，保存和取消留在原页看 app/annotations/session，自动绑定对象聚合看 app/parts，菜单看 topbar，单手框选看 hand_editor，自动校正、居中和贴肤看 correction，人工确认和分级复检看 app/correction 与 report，撤销看 app/history，保存失败看 regen/rollback，点位拖动从 app 查起，覆盖层看后端，保存与重算看 regen | `annotation_state` |
 | [资源与模型](modules/loader.md) | 工作目录、GLB 关联和内容冲突查 project，资源路径查 runtime，加载查 loader，导出查 export | `export_glb` |
-| [启动与检查](modules/cli.md) | 命令行开关查 cli，生成操作查 generate，检查结果查 pipeline 与 report | `main` |
+| [启动与检查](modules/cli.md) | 命令行优先级查 cli.rs，具体开关查 src/cli/ 下各组 dispatch，生成操作查 generate，检查结果查 pipeline 与 report | `main` |

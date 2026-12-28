@@ -40,7 +40,11 @@
 | `crates/model-core/src/face/parts.rs` | 部件分类、刚性挂接和待定报告 |
 | `crates/model-core/src/face/bones.rs` | 眼球枢轴和眼眉骨几何推导 |
 | `crates/model-core/src/face/faceit.rs` | FaceIt 语义地标、镜像和约束解析 |
+| `crates/model-core/src/face/faceit/landmark_io.rs` | 地标文档保存与恢复 |
+| `crates/model-core/src/face/faceit/tests.rs` | 地标解析及保存回归测试 |
 | `crates/model-core/src/face/rig_fit.rs` | 基于语义地标拟合 FaceIt 骨架 |
+| `crates/model-core/src/face/rig_fit/similarity.rs` | 正面和三维相似变换拟合 |
+| `crates/model-core/src/face/rig_fit/tests.rs` | 拟合与摆骨回归测试 |
 | `crates/model-core/src/face/faceit_weights.rs` | FaceIt 离线烘焙变形骨权重 |
 | `crates/model-core/src/face/jaw_geometry.rs` | `edges` 与 `nearest_five` 供八点修正和支点评分共用 |
 | `crates/model-core/src/face/jaw_calibration.rs` | `grid`、`select`、`jaw_transform`、`solve`、`match_lips` 分别处理耳前支点、评分、刚体、幅度和下唇等开口匹配 |

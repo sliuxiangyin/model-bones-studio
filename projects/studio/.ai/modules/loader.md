@@ -26,7 +26,12 @@ FaceIt 经典凸包入口为 `crates/model-core/src/loader/jaw_hull.rs` 的 `cla
 | `crates/model-core/src/project.rs` | 工作目录、路径索引、文件锁与原子写入 |
 | `crates/model-core/src/project/content.rs` | GLB 内容校验与替换保护 |
 | `crates/model-core/src/runtime.rs` | 可执行文件相对资源和模型路径解析 |
-| `crates/model-core/src/loader.rs` | GLB 网格、贴图加载和角色数据组装（含部件确认 sidecar 的读写） |
+| `crates/model-core/src/loader.rs` | GLB 加载入口与场景读取，角色组装查 assembly，部件确认查 classification，身体标注查 annotations_io |
+| `crates/model-core/src/loader/assembly.rs` | 分区读取和角色组装 |
+| `crates/model-core/src/loader/scene_nodes.rs` | 主体选择与场景节点遍历 |
+| `crates/model-core/src/loader/annotations_io.rs` | 身体标注持久化及检测合并 |
+| `crates/model-core/src/loader/classification.rs` | 部件分类签名、人工确认与面部配置 |
+| `crates/model-core/src/loader/annotation_sidecar_tests.rs` | 身体标注兼容与往返测试 |
 | `crates/model-core/tests/binding_cache.rs` | 隔离双模型验证缓存命中、绕过、损坏恢复和导出一致性 |
 | `crates/model-core/src/loader/binding_cache.rs` | 默认求解、独立策略与绕缓存计时、最终权重输入签名 |
 | `crates/model-core/src/loader/binding_cache/storage.rs` | 固定宽度记录、数据有效性与校验、原子发布 |

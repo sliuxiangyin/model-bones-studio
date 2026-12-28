@@ -9,6 +9,12 @@
 | `src/binding_cli.rs` | --binding、--smplx-template、--check-binding 的解析、assets/smplx/neutral.smplx.json 自动发现与无头验证 |
 | `src/main.rs` | 宿主入口与跨 crate 别名 |
 | `src/cli.rs` | 参数解析、无头任务分派和 GUI 启动 |
+| `src/cli/portrait.rs` | 无头面部截图参数与执行 |
+| `src/cli/hands.rs` | 手部探针、烘焙与手指姿态 |
+| `src/cli/landmarks.rs` | FaceIt 地标、摆骨与姿态重锚定 |
+| `src/cli/parts.rs` | 唇缝、口腔几何与部件分类 |
+| `src/cli/snapshots.rs` | 面部姿态、标注和形态键验收 |
+| `src/cli/model.rs` | 模型信息、导出及身体检测 |
 | `src/generate.rs` | cli 的生成与实时重新生成子模块 |
 | `crates/model-core/src/pipeline.rs` | 草稿骨架、蒙皮求值和检查报告编排 |
 | `crates/model-core/src/report.rs` | 报告输出接口与写入实现 |

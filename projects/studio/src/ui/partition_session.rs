@@ -200,7 +200,7 @@ pub(super) fn action(cx: &Cx, text: &'static str, kind: u8) -> AnyElement {
                         w.prompt = 3;
                     }
                 }
-                2 if w.past.is_empty() => {
+                2 if !w.edits.can_undo() => {
                     if let Some(old) = w.image.take() {
                         let _ = window.drop_image(old);
                     }

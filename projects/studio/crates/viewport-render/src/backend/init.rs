@@ -2,6 +2,11 @@
 
 use super::*;
 
+mod antialias;
+mod outline;
+mod picking;
+mod targets;
+
 impl GpuRenderer {
     /// Same renderer at an arbitrary framebuffer size.
     ///
@@ -152,106 +157,14 @@ impl GpuRenderer {
             info.name, adapter_limits.max_texture_dimension_2d, texture_size
         );
 
-        let output = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-color-final"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        // Mesh, overlay and outline render here; FXAA samples it into `output`.
-        let scene = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-color-scene"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        // P3: the interactive mesh pass renders into these 4x attachments and
-        // resolves colour into `scene`. `depth` stays single-sample for the
-        // part-id pass and for overlay occlusion; headless snapshots keep the
-        // original single-sample `pipeline` and never touch these textures.
-        let scene_msaa = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-color-scene-msaa4"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 4,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let depth_msaa = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-depth-msaa4"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 4,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        // Component-id mask: cleared to 0 (background) and written by fs_main.
-        let part_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("character-preview-part-ids"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R32Uint,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let targets::Resources {
+            output,
+            scene,
+            depth,
+            scene_msaa,
+            depth_msaa,
+            part_texture,
+        } = targets::create(&device, width, height);
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-camera"),
@@ -595,272 +508,21 @@ impl GpuRenderer {
             cache: None,
         });
 
-        // --- GPU post chain ---------------------------------------------------
-        let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("character-post-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../post.wgsl").into()),
-        });
-        let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("character-post-linear-sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-            ..Default::default()
-        });
+        let antialias::Resources {
+            post_shader,
+            fxaa_pipeline,
+            surface_fxaa_rgba_pipeline,
+            surface_fxaa_bgra_pipeline,
+            fxaa_group,
+        } = antialias::create(&device, &queue, width, height, &scene, &depth, &camera_buffer);
 
-        // FXAA: scene texture -> final output texture.
-        let fxaa_params = FxaaParams {
-            data: [1.0 / width as f32, 1.0 / height as f32, 0.0, 0.0],
-        };
-        let fxaa_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-fxaa-params"),
-            size: std::mem::size_of::<FxaaParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&fxaa_buffer, 0, bytemuck::bytes_of(&fxaa_params));
-        let fxaa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-fxaa-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3, visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4, visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None,
-                },
-            ],
-        });
-        let scene_view = scene.create_view(&wgpu::TextureViewDescriptor::default());
-        let fxaa_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-fxaa-group"),
-            layout: &fxaa_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&scene_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&linear_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: fxaa_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&depth.create_view(&Default::default())) },
-                wgpu::BindGroupEntry { binding: 4, resource: camera_buffer.as_entire_binding() },
-            ],
-        });
-        let fxaa_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("character-fxaa-pipeline-layout"),
-            bind_group_layouts: &[Some(&fxaa_layout)],
-            immediate_size: 0,
-        });
-        let fxaa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("character-fxaa-pipeline"),
-            layout: Some(&fxaa_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &post_shader,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &post_shader,
-                entry_point: Some("fs_fxaa"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        // Stage-C swapchain variants use the non-swizzled FXAA entry point and
-        // target the surface's own format, so no CPU byte order assumption is
-        // involved in direct presentation.
-        let surface_fxaa_rgba_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("character-fxaa-surface-rgba"),
-                layout: Some(&fxaa_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &post_shader,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &post_shader,
-                    entry_point: Some("fs_fxaa_surface"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-        let surface_fxaa_bgra_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("character-fxaa-surface-bgra"),
-                layout: Some(&fxaa_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &post_shader,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &post_shader,
-                    entry_point: Some("fs_fxaa_surface"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Bgra8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-
-        // Selected-component outline: part-id mask -> colour scene.
-        let outline_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-outline-params"),
-            size: std::mem::size_of::<OutlineParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let outline_params = OutlineParams {
-            data: [0.0, 1.0 / width as f32, 1.0 / height as f32, 0.0],
-        };
-        queue.write_buffer(&outline_buffer, 0, bytemuck::bytes_of(&outline_params));
-        let outline_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-outline-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Uint,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let part_view = part_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let outline_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-outline-group"),
-            layout: &outline_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&part_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: outline_buffer.as_entire_binding(),
-                },
-            ],
-        });
-        let outline_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("character-outline-pipeline-layout"),
-                // post.wgsl declares outline resources at group 1; group 0 is
-                // reserved for the FXAA bindings in the same module.
-                bind_group_layouts: &[None, Some(&outline_layout)],
-                immediate_size: 0,
-            });
-        let alpha_blend = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::SrcAlpha,
-                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let outline_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("character-outline-pipeline"),
-            layout: Some(&outline_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &post_shader,
-                entry_point: Some("vs_fullscreen"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &post_shader,
-                entry_point: Some("fs_outline"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(alpha_blend.clone()),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let outline::Resources {
+            outline_buffer,
+            outline_group,
+            part_view,
+            alpha_blend,
+            outline_pipeline,
+        } = outline::create(&device, &queue, width, height, &part_texture, &post_shader);
 
         // GPU skeleton/landmark overlay: instanced quads with depth sampling.
         // Headless snapshots render their own aspect; the interactive renderer
@@ -1144,99 +806,13 @@ impl GpuRenderer {
             cache: None,
         });
 
-        // --- GPU point pick ---------------------------------------------------
-        // Samples `part_texture` at a few pixels inside a compute pass, so
-        // hover/click map back 16 bytes instead of the whole ~6.5 MB mask.
-        let pick_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("character-pick-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../pick.wgsl").into()),
-        });
-        let pick_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("character-pick-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Uint,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: false },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let pick_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-pick-params"),
-            size: std::mem::size_of::<PickParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let pick_result_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-pick-result"),
-            size: PICK_RESULT_BYTES,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_SRC
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let pick_readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-pick-readback"),
-            size: PICK_RESULT_BYTES,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let pick_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-pick-group"),
-            layout: &pick_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&part_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: pick_params_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: pick_result_buffer.as_entire_binding(),
-                },
-            ],
-        });
-        let pick_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("character-pick-pipeline-layout"),
-            bind_group_layouts: &[Some(&pick_layout)],
-            immediate_size: 0,
-        });
-        let pick_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("character-pick-pipeline"),
-            layout: Some(&pick_pipeline_layout),
-            module: &pick_shader,
-            entry_point: Some("cs_pick"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let picking::Resources {
+            pick_pipeline,
+            pick_group,
+            pick_params_buffer,
+            pick_result_buffer,
+            pick_readback,
+        } = picking::create(&device, &part_view);
 
         let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("character-preview-vertices"),

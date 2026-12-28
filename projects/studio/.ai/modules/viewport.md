@@ -15,6 +15,10 @@
 | `crates/viewport-render/src/lib.rs` | 渲染库导出与领域别名 |
 | `crates/viewport-render/src/backend.rs` | GPU 上下文、资源状态和后端子模块入口 |
 | `crates/viewport-render/src/backend/init.rs` | 设备、管线、纹理和着色器绑定 |
+| `crates/viewport-render/src/backend/init/targets.rs` | 渲染目标、深度及部件纹理创建 |
+| `crates/viewport-render/src/backend/init/antialias.rs` | 后处理着色器与三种输出格式的抗锯齿管线 |
+| `crates/viewport-render/src/backend/init/outline.rs` | 选中部件描边与混合配置 |
+| `crates/viewport-render/src/backend/init/picking.rs` | 部件拾取计算管线与回读缓冲 |
 | `crates/viewport-render/src/backend/progressive.rs` | 几何首帧占位、后台贴图与形态键、取消及回收 |
 | `crates/viewport-render/src/service/geometry.rs` | 单读取线程、合并连续请求、隔离回执 |
 | `crates/viewport-render/src/backend/illumination.rs` | 材质预览按需光照任务、精确分位数、RGBA 上传 |
@@ -30,6 +34,8 @@
 | `crates/viewport-render/src/backend/partition_view.rs` | `partition_preview` 上传草稿区间、围栏及笔圈，`partition_depth` 按需读取主视口深度 |
 | `crates/viewport-render/src/backend/skin_view.rs` | 主体位图、离屏取景临时遮罩与恢复、选骨权重、逐面主导骨与拉伸 GPU 管线 |
 | `crates/viewport-render/src/service.rs` | 渲染线程、命令、帧消息、共享骨架与部件源节点编号。`ApplyPartition` 传递候选，`publish_rig` 共享分区标签、主体及设备；`jaw_preview::route` 在渲染快照中切换原骨骼和 FaceIt 回放，`src/ui/panels.rs` 的 `pivot_picker` 通过共享 Pivot 选择预烘焙支点，避免双驱动。backend/draw.rs 隐藏内部槽，`set_auto_jaw_snapshot` 与交互共用 route 和 Pivot::apply。`src/face/shot.rs` 的 jaw_series 启用 MODEL_BONES_AUTO_JAW=1 后输出自动幅度五档图，再设 MODEL_BONES_JAW_SLIDER=1 可从 jawOpen 权重输入对照控制器。面板经 Preview::pivot_for 按槽位显示自动选择，并提示控制器优先。`backend/sculpt.rs` 的 `sync_sculpt` 消费幅度变更并重建形态缓冲，完整槽名不变则保留权重。MODEL_BONES_JAW_RANGE 可验证 100/120/140/160 档 |
+| `crates/viewport-render/src/service/brush_batch.rs` | 单帧笔刷请求、权重发布和光标刷新 |
+| `crates/viewport-render/src/service/publication.rs` | 绑定与标注状态发布 |
 | `crates/viewport-render/src/camera.rs` | 轴向正交 / 自由透视相机矩阵和屏幕投影 |
 | `crates/viewport-render/src/gizmo.rs` | 方向轴布局、缩放、命中几何与 `ViewGizmoState` 共享状态 |
 | `crates/viewport-render/src/overlay.rs` | 骨骼和地标的叠加颜色与锚点 |

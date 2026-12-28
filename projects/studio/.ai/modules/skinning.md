@@ -29,7 +29,9 @@
 | `crates/model-core/src/bin/p0_baseline/motion.rs` | 15 项骨架相对姿态与目标/观察区域 |
 | `crates/model-core/src/bin/p0_baseline/motion/geometry.rs` | 静止选区、位移、拉伸和面积压缩 |
 | `crates/model-core/src/rig/skinning.rs` | 通用权重求解与蒙皮检查（含下颌影响域检查） |
+| `crates/model-core/src/rig/skinning/validation.rs` | 区域权重检查与诊断 |
 | `crates/model-core/src/loader/weights.rs` | 通用求解后的下颌影响域闸门、脸手特化权重和影响写入 |
+| `crates/model-core/src/loader/weights/hand.rs` | 手指链、网格距离与手部权重约束 |
 | `crates/model-core/src/loader/jaw_tests.rs` | 下颌影响域闸门的回归测试 |
 | `crates/model-core/src/rig/skinning/brush.rs` | 权重笔刷纯算法：屏幕投影与背面剔除、按面板宽高比还原的屏幕圆判定、圆形衰减、四槽归一化、清除与保留上报、撤销增量 |
 | `crates/viewport-render/src/backend/weight_brush.rs` | 渲染线程按笔刷重写顶点槽位（只动 `[52,84)` 32 字节）、清除/恢复写回与笔刷圆圈（横向半径按宽高比压扁，屏幕上成正圆） |
