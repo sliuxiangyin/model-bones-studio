@@ -33,12 +33,12 @@
 
 | 路径 | 内容 |
 |---|---|
-| `prototype/` | 五个独立原型，见 [.ai/PROJECTS.md](.ai/PROJECTS.md) 的项目注册表 |
-| `prototype/gpui_viewport_check/` | 视口主体：模型导入、骨架、蒙皮、面部、形态键、GPUI 界面 |
-| `prototype/turn_manager/` | 语音话轮引擎与调试器 |
-| `prototype/motion_capture/` | 实时动作捕捉 |
-| `prototype/mediapipe_probe/` | MediaPipe 单图探针 |
-| `prototype/ui-design/` | HTML 设计稿 |
+| `projects/` | 五个独立原型，见 [.ai/PROJECTS.md](.ai/PROJECTS.md) 的项目注册表 |
+| `projects/studio/` | 视口主体：模型导入、骨架、蒙皮、面部、形态键、GPUI 界面 |
+| `projects/turn_manager/` | 语音话轮引擎与调试器 |
+| `projects/motion_capture/` | 实时动作捕捉 |
+| `projects/mediapipe_probe/` | MediaPipe 单图探针 |
+| `projects/ui-design/` | HTML 设计稿 |
 | `tools/ai-index/` | 共享符号索引工具（源码）；二进制在 `tools/bin/`，不入库 |
 | `.ai/` | 项目注册表、模块地图、Rust 规范、共享索引说明 |
 | `.minimax/skills/project-code-navigator/` | 项目代码导航技能与使用指南 |
@@ -51,10 +51,10 @@
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File tools\build-ai-index.ps1
 tools\bin\ai-index.exe list
-tools\bin\ai-index.exe --project gpui_viewport_check symbol sculpt_pointer
+tools\bin\ai-index.exe --project studio symbol sculpt_pointer
 ~~~
 
-视口项目的无头回归（在 `prototype/gpui_viewport_check` 内）：
+视口项目的无头回归（在 `projects/studio` 内）：
 
 ~~~powershell
 cargo run --locked -- --check

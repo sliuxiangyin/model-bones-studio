@@ -16,8 +16,8 @@
 
 | 能力 | 位置 | 说明 |
 |---|---|---|
-| MediaPipe Pose FFI（完整） | `prototype/motion_capture/src/ffi.rs` | v0.10.35 ABI 绑定，pose/face/hand 三套齐全，带 compile-time assert。**本仓库已有可用实现，不必重写** |
-| Pose 模型文件 | `prototype/motion_capture/runtime/models/pose_landmarker_lite.task` | 复制一份进本项目 `runtime/models/` 即可 |
+| MediaPipe Pose FFI（完整） | `projects/motion_capture/src/ffi.rs` | v0.10.35 ABI 绑定，pose/face/hand 三套齐全，带 compile-time assert。**本仓库已有可用实现，不必重写** |
+| Pose 模型文件 | `projects/motion_capture/runtime/models/pose_landmarker_lite.task` | 复制一份进本项目 `runtime/models/` 即可 |
 | DLL 导出 | `runtime/mediapipe/libmediapipe.dll` | 实测导出 `MpPoseLandmarkerCreate` / `MpPoseLandmarkerDetectForVideo` / `MpPoseLandmarkerClose`；**没有** `MpPoseLandmarkerDetectForImage` → 必须用 **VIDEO 模式 + 单调时间戳**（motion_capture 已这么用） |
 | 深度回投影 | `src/face/annotate.rs` 的 `backproject` | 1→2→4→8 px 递增搜索取最前表面，已在脸上实测通过（轮廓点不会掉进颅骨里） |
 | 离屏渲染 | `src/face/shot.rs` | 用视口自己的 WGPU 管线出图 + 深度 + 相机矩阵，支持 `frame_center` / `frame_radius` / `yaw` / `pitch` → 改成全身取景即可复用 |

@@ -11,14 +11,14 @@
 - 已完成测试立方体和真实静态人物网格两阶段原型；当前设备 NVIDIA GeForce RTX 3050 Laptop GPU（Vulkan）。
 - 两个阶段都通过 GPU readback → CPU 像素缓冲 → GPUI RenderImage 显示；测试立方体为 320×320，人物预览为 640×640。
 - 结论：桌面 UI、WGPU 和真实 GLB 几何的基本集成可行；CPU 往返预览路径不等于生产视口性能，尚未验证零拷贝。
-- 记录：[视口原型说明](../prototype/gpui_viewport_check/README.md)。
+- 记录：[视口原型说明](../projects/studio/README.md)。
 
 ### 导入真实人物模型并建立安全工作副本
 
 - 已将 `D:\code\course\人物\nren-12.blend` 原件复制到 `assets/characters/nren-12_working.blend`；创建时 SHA-256 一致，未修改原件。
 - 已从 Blender 5.2.3 LTS 场景导出 `assets/characters/nren-12_preview.glb`，导出全部 16 个视口可见网格；已将 GLB 真实静态几何接入 GPUI + WGPU 原型视口。
 - 已记录资产哈希和转换信息：[模型资产清单](../assets/characters/nren-12.manifest.json)。模型来源/授权仍待补录。
-- 原型截图：[真实模型视口截图](../prototype/gpui_viewport_check/artifacts/nren-12-glb-in-studio.png)。当前只验证静态网格，尚未显示贴图或骨架。
+- 原型截图：[真实模型视口截图](../projects/studio/artifacts/nren-12-glb-in-studio.png)。当前只验证静态网格，尚未显示贴图或骨架。
 
 ### 基于真实模型确认规范并确定项目内部骨架约定
 
@@ -42,7 +42,7 @@
 - 从现有 26 个确定性候选点构建骨层级、bind 矩阵和局部轴；轴构造规则按 SHA V1.0 骨架约定在 Rust 中实现，不修改标准。
 - 结构检查与 Blender v1 相同规则：必需骨骼唯一且齐全、父子关系正确、左右镜像语义正确、可追溯到 root、骨骼长度非零、局部轴正交且右手系、bind pose 与候选一致。
 - 与 `nren-12_p1_body_rig_v1_sha_axes.blend` 的关节位置对比，偏差记录在案。骨架数据预留 `draft/confirmed` 状态字段。
-- 完成条件：已满足——实现见 `prototype/gpui_viewport_check/src/skeleton.rs`；`cargo run -- --check` 无头回归 8/8 结构检查通过（26 骨、23 变形、左右镜像不对称 0.012、局部轴正交误差 4e-7、右手系行列式 1.0）。
+- 完成条件：已满足——实现见 `projects/studio/src/skeleton.rs`；`cargo run -- --check` 无头回归 8/8 结构检查通过（26 骨、23 变形、左右镜像不对称 0.012、局部轴正交误差 4e-7、右手系行列式 1.0）。
 - 与 Blender 参考的偏差：四肢/眼 0.01–0.23，躯干中轴 0.14–0.53；轴偏差均值 13.9°（jaw 最大 59° 为几何差异）。报告 `artifacts/p1-1-draft-rig-report.txt`。
 - 顺带修正候选生成器两处（不改冻结标准）：截面深度由中位数改为截尾中程值（镜像不对称 0.103→0.012）；`root` 改放身体中面地面。局部轴补上「近似平行回退」阈值 sin10°。
 

@@ -170,11 +170,11 @@ R03 保存标注后，按当前部件指定重算骨架、约束与蒙皮，再�
 
 ### P4 / P5 组合表情与控制驱动验收
 
-在独立后台 Blender 打开原版 `FaceitControlRig.blend`，使用 `prototype/gpui_viewport_check/tools/faceit_control_template.py` 导出模板，另用 `faceit_control_probe.py` 生成隔离公式样本（均用 `--` 传入未占用的输出路径）。设置 `FACEIT_CONTROL_SAMPLE` 指向后者，子项目执行 `cargo +1.100.0 test --locked -p model-core --lib control_rig -- --include-ignored --nocapture`。52 条驱动 × 4 个输入 × 2 档倍率 × 3 档自动闭嘴按 1e-5 比较。四个动态滑块使用参考骨限位。另用 `expression_gpu_restore` 回读组合、稳定帧、清空及退出。实际控件几何、贴合、眼神机制骨和形态键限幅另验。
+在独立后台 Blender 打开原版 `FaceitControlRig.blend`，使用 `projects/studio/tools/faceit_control_template.py` 导出模板，另用 `faceit_control_probe.py` 生成隔离公式样本（均用 `--` 传入未占用的输出路径）。设置 `FACEIT_CONTROL_SAMPLE` 指向后者，子项目执行 `cargo +1.100.0 test --locked -p model-core --lib control_rig -- --include-ignored --nocapture`。52 条驱动 × 4 个输入 × 2 档倍率 × 3 档自动闭嘴按 1e-5 比较。四个动态滑块使用参考骨限位。另用 `expression_gpu_restore` 回读组合、稳定帧、清空及退出。实际控件几何、贴合、眼神机制骨和形态键限幅另验。
 
 全量功能迁移优先。保留用户反馈的 jawOpen 正侧面上唇前突、下唇及下巴后收、嘴角偏方，后续相同标注、部件和视角对照原版，不用视觉补偿。
 
-网格预览用 `prototype/gpui_viewport_check/tools/faceit_applied_check.py` 传入快照目录、`assets/faceit/arkit_expressions.face` 和 `studio_mesh_preview classic_timeline_tracks classic_root_stages`。覆盖头壳和口腔的 53 个形态键、模拟接缝及空白区间、连续局部动作和根骨阶段。GPU 专项将 `FACEIT_SNAPSHOT` 指向快照绝对路径，`MODEL_BONES_STUDIO_WORKDIR` 指向其 `scratch` 下新建空临时目录，在视口项目运行 `cargo +1.100.0 test --locked -p viewport-render --lib expression_gpu_restore -- --ignored --nocapture`。使用真实 nren GLB，清空骨段线以隔离网格像素，检查张嘴有变化、中性可复现、退出还原。睫毛覆盖率、合并眼球和原版顶点误差须另验。
+网格预览用 `projects/studio/tools/faceit_applied_check.py` 传入快照目录、`assets/faceit/arkit_expressions.face` 和 `studio_mesh_preview classic_timeline_tracks classic_root_stages`。覆盖头壳和口腔的 53 个形态键、模拟接缝及空白区间、连续局部动作和根骨阶段。GPU 专项将 `FACEIT_SNAPSHOT` 指向快照绝对路径，`MODEL_BONES_STUDIO_WORKDIR` 指向其 `scratch` 下新建空临时目录，在视口项目运行 `cargo +1.100.0 test --locked -p viewport-render --lib expression_gpu_restore -- --ignored --nocapture`。使用真实 nren GLB，清空骨段线以隔离网格像素，检查张嘴有变化、中性可复现、退出还原。睫毛覆盖率、合并眼球和原版顶点误差须另验。
 
 Studio 面骨预览验收时设置 `FACEIT_SNAPSHOT` 指向隔离快照绝对路径，在视口子项目执行 `cargo +1.100.0 test --locked -p model-core --lib -- --ignored --nocapture studio_preview_poses snapshot_lip_migration` 和 `cargo +1.100.0 test --locked --workspace`。检查三模型的 74 点工作副本、姿态顺序、张嘴运动、未保存下唇编辑、空表及过期结果保护。实窗另验上一个、下一个、恢复中性、隐藏、部件变更和撤销，核对草稿及原始 GLB 保持不变。网格轨迹按独立专项验收。
 
@@ -233,7 +233,7 @@ P3.5～P3.6 在独立快照中分别执行 `--snapshot-parts --heat-probe` 与 `
 
 P4.1～P4.3 运行 `classic_timeline_tracks`，逐模型核对 `scratch/<模型名>.local-frames.json` 中 0～521 帧的局部矩阵与口锁。最终网格另验。用 `FACEIT_BAKE_SAMPLE` 指定隔离样本执行 `fitted_morph_bake`，再指定 `FACEIT_CLASSIC_ACTION` 指向原版 ARKit 文件，核对局部姿态与烘焙顶点。补测尺寸缩放、帧间插值、独立部件和新 Rigify。
 
-P3.5 开发期在隔离 `FACEIT_SNAPSHOT` 中用后台 Blender `--factory-startup --python-exit-code 1 --python prototype/gpui_viewport_check/tools/faceit_reference.py -- <FaceIt目录> <模型名> --snapshot-parts --root-probe`，每模型独占新建 `scratch/<模型名>.root.npz`。`faceit_applied_check.py` 的 `classic_root_stages` 核对实际头壳初值及 10 轮平滑，`classic_head_weights` 单独核对所有变形骨，二者独立验收。
+P3.5 开发期在隔离 `FACEIT_SNAPSHOT` 中用后台 Blender `--factory-startup --python-exit-code 1 --python projects/studio/tools/faceit_reference.py -- <FaceIt目录> <模型名> --snapshot-parts --root-probe`，每模型独占新建 `scratch/<模型名>.root.npz`。`faceit_applied_check.py` 的 `classic_root_stages` 核对实际头壳初值及 10 轮平滑，`classic_head_weights` 单独核对所有变形骨，二者独立验收。
 
 P3.6 / P4.3 用 `faceit_applied_check.py` 依次传入隔离样本目录、原版 ARKit 动作路径和 `classic_batch_tracks`。每模型检查 53 帧图元标识、顶点数、表情顺序和自主权重下的头壳与牙舌轨迹，峰值须低于 1e-5。眼球支点和眼睑三角形只检查刚性或运动，另采真实眼球与睫毛独立网格逐帧比对。
 

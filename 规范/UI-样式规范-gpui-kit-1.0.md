@@ -8,7 +8,7 @@
 
 ## 1. 版本与技术栈
 
-- 依赖：`prototype/gpui_viewport_check/Cargo.toml` 固定 `gpui-kit = "1.0.0"`（2026-12-14 发布）。
+- 依赖：`projects/studio/Cargo.toml` 固定 `gpui-kit = "1.0.0"`（2026-12-14 发布）。
 - 语言/工具链：Rust 1.100.0（`rust-toolchain.toml`），edition 2024。
 - `gpui-kit` 是门面 crate：`gpui_kit::*` 是 GPUI 核心，`gpui_kit::component::*` 是带样式组件库与主题，`gpui_kit::assets::Assets` 是图标资源。
 - 入口写法（已固定）：`application().with_assets(assets::Assets).run(|cx| { init(cx); ... })`。
@@ -64,7 +64,7 @@
 
 ## 6. 字体与用色（1.1）
 
-以下为暗色工作区的**逻辑像素**。系统 DPI 由 GPUI 统一处理，不对字号额外乘缩放因子。检查器和标注面板共用 [palette::text](../prototype/gpui_viewport_check/src/ui/palette.rs) 和 [panel_title / panel_heading](../prototype/gpui_viewport_check/src/ui/widgets.rs)。正文用主题字体，计数和对齐数值用主题等宽字体。颜色值只用于设计核对，业务代码使用对应语义函数。
+以下为暗色工作区的**逻辑像素**。系统 DPI 由 GPUI 统一处理，不对字号额外乘缩放因子。检查器和标注面板共用 [palette::text](../projects/studio/src/ui/palette.rs) 和 [panel_title / panel_heading](../projects/studio/src/ui/widgets.rs)。正文用主题字体，计数和对齐数值用主题等宽字体。颜色值只用于设计核对，业务代码使用对应语义函数。
 
 | 固定位置 / 示例 | 字号 | 字重 | 前景色（palette） |
 | --- | ---: | --- | --- |

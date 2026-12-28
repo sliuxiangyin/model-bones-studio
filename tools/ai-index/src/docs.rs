@@ -11,7 +11,7 @@ const PATH_ROOTS: [&str; 11] = [
     "artifacts",
     "configs",
     "models",
-    "prototype",
+    "projects",
     ".ai",
 ];
 
@@ -123,7 +123,7 @@ fn exists_in(target: &str, bases: &[&Path]) -> bool {
 /// 仓库下登记的原型目录
 fn project_roots(repo: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(entries) = fs::read_dir(repo.join("prototype")) else {
+    let Ok(entries) = fs::read_dir(repo.join("projects")) else {
         return out;
     };
     for entry in entries.flatten() {

@@ -1,5 +1,53 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+## ARP 身体移植 3.1 · 对象级绑定 · 2026-12-28
+
+新增 `arp::bind_objects`（`BindObject`/`BindModifier`/`BindScene`/`BindState`/`BindPrefs`）：`add_armature_modifiers` 逐行移植 `remove_current`、`rig_add`/`rig` 创建与空 object 补写、`rig` 新建 `use_deform_preserve_volume`/editmode/on_cage、按 50 次上限将 `rig`/`rig_add`/MIRROR 移到栈顶；`bind_finalize` 移植 `rig_add` 隐藏、代理骨架删除与空目标回填 `rig_original`、清空选择/激活 rig/pose_position；`bind_parent` 移植 `parent_bound_objects` 的 `parent_set(OBJECT, keep_transform)` 与关闭时 VHDS 清父级。后台夹具 `projects/studio/tools/arp_bind_objects_fixture.py` 生成 `assets/arp/bind_objects_fixture.json`（14 用例：modifier 顺序与属性、finalize 代理骨、parenting 矩阵、串联流程），`arp::bind_objects_fixture` 全部通过（矩阵容差 1e-4）；夹具确认 Blender 的 `parent_set` 将 `parent_inverse` 设为 `inv(rig.matrix_world)` 并保持旧世界矩阵，删除代理骨会清空其他对象 modifier.object 引用。验证：`model-core` 298 通过 0 失败 44 忽略；`studio arp_rig` 5 通过。未做：`bind_set_collec`、`restore_scale_fix`、`_unbind_to_rig` 与其余每对象绑定步。
+
+## 2026-12-28 标注防误拖与对称验收
+
+分别点选身体和面部，检查普通左拖不改点、按住 G 移动鼠标无需左键且松 G 确认、面部首尾显示 #1 与 #72。开关对称后分别从两侧拖动，核对滚轮、Esc、单步撤销和保存重开。详见[状态](STATUS.md)。
+
+## ARP 身体移植 3.2 · Split Parts 与 bbone rest 样条 · 2026-12-28
+
+新增 `arp::bbone_spline`（Blender `armature.cc` rest 参数/手柄/`BKE_pchan_bbone_spline_compute(for_deform=false)`、`equalize_cubic_bezier`/`evaluate_cubic_bezier` 与 `curve.cc` `BKE_curve_forward_diff_bezier`、`cubic_tangent_factor_circle_v3` 的逐行移植），返回多段骨被 `armature_skinning.cc` 使用的段端点；`prepare_heat_bind` 增 `bbone_points`（乘 `rig_scale`），`expand_sources` 改按样条端点展开。`human_template.json` 每骨补 `bbone` 属性（ease/curve/scale/scale_easing/handle 类型与自定义手柄），`TemplateBone`/`EditBone` 增字段（`create_bone` 用 Blender EditBone 默认值）。`bind_mesh_heat` 接 `split=true` 的 Split Parts（`loose_parts` 连通块逐块独立骨热后按原索引写回）。`arp_bind_heat_fixture.py`/`bind_heat_fixture.json` 扩为 5 用例（`heat_only`/`heat_improve`/`heat_split_single`/`heat_split_parts`/`heat_split_improve`），`loader/jaw_heat.rs` 的 `source()` 距离改为 Blender f32 运算顺序 `len / (0.5 * (cosine + 1.001))`（`solve_signed` 回归不变）。验证：`cargo test --locked -p model-core --lib` 296 通过 0 失败 43 忽略；`cargo test --locked -p studio --bin studio arp_rig` 5 通过。未做：`_bind_to_rig` 其余对象级流程与 Split Parts 后的 optimize highres/data transfer/preserve volume/scale fix/selected verts/selected bones/armature modifier/parenting 等，以及 `bind_finalize`/`bind_set_collec`/`bind_parent`/`restore_scale_fix`/`_unbind_to_rig`、PSEUDO_VOXELS（3.3）、导出/界面。
+
+## FaceIt 动态约束核对 · 2026-12-28
+
+`compare_copy_stack` 同时设置 FACEIT_SNAPSHOT 为 samples-t2y0zxiq、FACEIT_APPLIED_MODEL 为模型名、FACEIT_COPY_PROBE 为 faceit-p0 下对应完整文件。role-1 用 copy-3e60be0250268d23.json、role-1_export 用 copy-0b5fb4b3b65d1af9.json、nren-12_preview 用 copy-513ab066f27ea28b.json。旧快照缺 parent_rest，单列诊断。后续核对 nren 应用中性姿态后的下睑末段、更多独立模型与人工标注，保留实窗暂停约定。
+
+## FaceIt 绑定与定位核对 · 2026-12-28
+
+对照原版 `bind_operators.py` 与 smart_bind RNA，缩放 100、主体平滑 (0.5,10,0.1)、睫毛 (0.5,2,1)、整体 (0.5,1,0)。主体智能权重后传递、睫毛清理及扩展，再整体平滑。核对 `selection_heat.rs`、`classic_bind.rs`、`selection_smooth.rs`、`jaw_heat.rs`。默认参数一致不代表任意非默认值可调。`classic_rest_matrices` 使用 `samples-t2y0zxiq`。`grouped_eye_roundtrip` 检查 72 槽重排和逐一清空 74 个输入名的拒绝路径。手测从部件面板调整单个轴、保存重开、重新生成、组合预览及导出后复核，保留原始 GLB。
+
+## FaceIt 次级网格默认值 · 2026-12-28
+
+用 `bpy.ops.faceit.smart_bind.get_rna_type().properties['weight_secondary_method'].default` 核实 AUTO。`grouped_eye_roundtrip` 在捕获几何前设置模型选项，通过桌面共用的 `map_baked_sets` 对照三模型、双模式和四套表情。继续核查缩放、主体边界、整体及睫毛平滑各参数与原版有效调用。
+
+## FaceIt 跨模型偏差追踪 · 2026-12-28
+
+108、眼睑变形骨及小权重重映射已修复。默认双模式 758/758，另测手动支点 TRANSFER 130/130。后续核查独立定位器、72 点空间语义、其他骨骼中间值与高级选项。保留 `samples-attachments-1227` 下 nren-12_preview 眼睑逐阶段对照。`MBS_TRACE_LIDS=1` 配合 A2F TRANSFER 采集，Rust `MBS_AUDIT_BIND=1` 检查 LID DELTA 及 REPLAY。`MBS_ORAL_STAGES_ONLY=1` 配合原版 `--snapshot-parts --oral-bind` 及 Rust `FACEIT_STAGE_PREFIX` 分离静止矩阵、求值坐标、权重传递三种回放。TRANSFER 独立核查两侧睫毛。保留重合缝点，不加模型专属索引或容差。
+
+## FaceIt A5/A6 分阶段回归 · 2026-12-28
+
+使用 Petite-01 隔离快照、TRANSFER 和 A2F，在 `MBS_TRACE_LIDS=1` 下采集原版凸包三角面、选区和权重。以 `MBS_AUDIT_BIND=1` 对照 503、522、541、552 和睫毛 422、432、smooth。原版输入回放 `replay_lash_expansion` 与独立求解 `grouped_eye_roundtrip` 分开验收。已核对 Petite-01 的凸包有向三角面、最近面选区和眼睑权重归一化顺序。下一步按相同方式验证其他拓扑、AUTO 绑定以及中间骨热列解，禁止按样本顶点号修正。
+
+## ARP 身体移植 3.2 · HEAT_MAP 骨热核心（bind_prepare + bbone 多段）· 2026-12-27
+
+`loader/selection_heat.rs` 拆出 `solve_columns`/`auto_raw_columns`（原始列解、不缩放坐标，`solve_signed` 行为不变），`loader/jaw_heat.rs` 增 `auto_heat_columns`。新增 `arp::bind_heat`：`prepare_heat_bind` 复刻 `bind_prepare` 变形骨（Improve Hips `c_thigh_b.side` 启用变形/已 deform 关闭，Improve Heels 新建 `foot_heel_h.side`，骨段按 `rig_scale` 转世界），`heat_weights` 按 Blender `armature_skinning.cc` 展开 `bbone_segments>1` 多段热源（模板 5 骨各 5 段，倒序入列）并合成组权重（单段 `heat_limit_weight`；多段正解 f32 累加、末段仅按 `heat_limit_weight(sum)<=0` 删除且保留未 remap 总和），`improve_bound_weights` 接 `weight_improve::improve_weights`。模板 `assets/arp/human_template.json` 重新生成（每骨 `bbone_segments`），`TemplateBone`/`EditBone` 增字段；`leg_align.rs` 补 `c_thigh_b` 由 `thigh_ref` 派生几何与 roll（17240–17298）。后台夹具 `tools/arp_bind_heat_fixture.py` → `assets/arp/bind_heat_fixture.json`（`heat_only`/`heat_improve`），`arp::bind_heat_fixture` 逐变形骨 head/tail、组顺序与逐顶点权重（1e-5）对照通过；`cargo test --locked -p model-core --lib` 287 通过 0 失败 41 忽略（`arp` 49 项）。未做：`_bind_to_rig` 每对象流程与 Split Parts/Optimize High Res/Data Transfer/Apply Shape Keys/Preserve Volume/Scale Fix/Selected Verts/Selected Bones/armature modifier/parenting、`bind_finalize`/`bind_set_collec`/`bind_parent`/`restore_scale_fix`/`_unbind_to_rig`、PSEUDO_VOXELS（3.3）与导出/界面（3.5/3.6）。
+
+## ARP 身体移植 1.8 · 真实样本对照扩展（role-1_export、nren-12 smart_depth）· 2026-12-27
+
+沿用 `tools/arp_real_sample_compare.py` 与同一口径（手指标记由 MediaPipe 21 点作为两侧共同输入，原版 LEGACY 网格手指探测不参与，Rust 父级差异单列）完成另两次对照：`role-1_export.glb` 默认参数（67 手动 / 84 自动 / 68 变形骨，最大标记差 2.384e-7，`foot_dir` 1.490e-8，head/tail 1.773e-7，roll 7.313e-4，仅左侧两臂骨轴向分量 7.176e-4 超 5e-4）与 `nren-12_preview.glb` `--smart-depth on`（84 自动标记最大差 2.980e-6，`foot_dir` 4.768e-7，head/tail 1.788e-7，roll 7.249e-4，仅右侧两臂骨轴向分量 7.237e-4 超 5e-4）；两者父级一致 14 / 不同 54，精度边界均为原版 `arm_ref.r` `align_bone_x_axis` 在 `dot≈1` 处的 f32 `acos` 放大。产物：`assets/arp/role1_export_real_sample_{rust,blender,compare}.json`、`role1_export_real_sample_report.md`、`assets/arp/nren12_smartdepth_real_sample_{rust,blender,compare}.json`、`nren12_smartdepth_real_sample_report.md`。结论与 nren 默认一致：除该 2 根骨轴向分量外全部在容差内；严格判定仍未通过。未验证：`--breast on`、无手部侧车的 `role-1.glb`、`neck_loc`/`chin_loc` 标定、遮挡边界与实窗。
+
+## ARP 身体移植 1.8 · 真实样本原版对照（nren-12）· 2026-12-27
+
+`--arp-rig` 增加 `--dump <json>`（新增 `pose_detect/arp_rig_dump.rs`，`detect_rig_detailed` 保留输入与网格；`arp_rig_cli.rs` 解析路径），新增开发脚本 `tools/arp_real_sample_compare.py`：读同一 dump 在后台 Blender 5.2.3 LTS + ARP 3.78.46 上构建 `body_mesh`（45863 顶点/74293 三角形）与 67 个手动标记（含 MediaPipe 手指标记），跑 `_auto_detect`（期间跳过原版 LEGACY 手指粒子探测，手指标记保持为两侧共同输入）→ `_match_ref` → `_set_skeleton` → `_align_arm/leg/spine/head_limbs`，写出原版数据、对比 JSON 与 Markdown 报告。结果（`nren-12_preview.glb`，默认参数）：84 个自动标记同名，最大分量差 2.891e-6；`foot_dir` 最大差 4.768e-7；68 根变形骨同名，head/tail 最大差 1.937e-7，roll 最大差 8.310e-4（<1e-3），仅 `arm_stretch.r`/`c_arm_twist_offset.r` 轴向分量 7.812e-4 超 5e-4 轴容差，诊断为原版 `arm_ref.r` 的 `align_bone_x_axis` 在 `dot=0.999999936` 处 `acos` 的 f32 条件数放大（非拓扑/位置差异），父级 54 根差异为解剖链重挂预期。产物在 `assets/arp/nren12_real_sample_{rust,blender,compare}.json` 与 `nren12_real_sample_report.md`。`cargo test --locked -p studio --bin studio arp_rig` 5 通过 0 失败。未验证：其他真实样本、其他参数组合、`neck_loc`/`chin_loc` 标定、遮挡/射线未命中边界及实窗。
+
+## ARP 身体移植 1.7 · 应用检测接线 · 2026-12-27
+
+新增二进制 crate `pose_detect` 的 `arp_rig.rs`（`ArpRigSettings`/`ArpRigOptions`/`ArpRigOutcome`、`detect_rig`/`build_from_input`、`auto_detect_hint`/`pipeline_hint`、`format_report`）、`arp_rig_media.rs`（Pose 33 点深度回投影与低可见度记录、双手 21 点优先手部侧车/缺失侧按需特写检测、FaceIt 下巴锚点）、`arp_rig_cli.rs`（`--arp-rig` 及 `--smart-depth`/`--spine-count`/`--spine-shape`/`--shoulders-align`/`--neck-count`/`--twist-count`/`--root-vertical`/`--breast`/`--fingers`/`--fingers-to-detect`/`--hands`/`--model`）与 `arp_rig_tests.rs`，`src/cli.rs` 接入 `--arp-rig`。管线为取景 → MediaPipe → `PoseInput` → `pose_to_markers` → `auto_detect` → `build_rig` → `DeformRig::from_edit`，只读运行，A/T 姿势直接拟合。`cargo test --locked -p studio --bin studio arp_rig` 5 通过 0 失败（设置默认、合成帧回投影、错误提示、`auto_detect_fixture` 全链逐标记 ≤5e-4 与 29 骨、CLI 参数）。真实样本 `nren-12_preview.glb` 默认与 `--smart-depth on` 运行 `--arp-rig` 均退出 0：67 手动标记 / 84 自动标记 / 68 根变形骨，侧车 2 手。未验证：真实样本与原版 Blender 逐骨/逐标记对照及 `neck_loc`/`chin_loc` 标定（1.8）、界面与标注切 ARP（3.6）。
+
 ## 2026-12-27 面部部件绑定回归
 
 `FACEIT_TEST_JOIN_LASH=1` 配合 `grouped_eye_roundtrip` 验证同图元的非连接睫毛。`face_options_reopen` 使用隔离工程验证人工指定。待补直接连接眼睑的边界与原版 Smart Bind 对照、合并牙齿和附属眼件专项、实窗拾取和主题验收。隔离 nren 工程身体检查与上一版三份报告哈希一致，姿态探针仍为 26/28。
@@ -26,11 +74,11 @@
 
 `capture::Session::shoot` 统一经 `CoarseRegions::hand_region` 用正式身体标签裁剪单手并在腕缝保留两圈前臂袖口；取景腕点与掌心改用标签，`detect_hand_placement` 只在自动识别失败且调用方未提供定位时复核。特写编辑器改用 `capture::Worker` 常驻线程复用同一渲染器和模型快照，打开不再跑全身定位；抽屉手指组「手动框选」作为自动失败兜底。
 
-验证：`cargo test -p model-core --lib hand_region` 通过；`cargo test --bin gpui_viewport_check closeup_keeps_only_labelled_hand -- --ignored --nocapture`（`MODEL_BONES_HAND_MODEL` 指向 Untitled-game.glb）左右手 `far=0`，截图见 `prototype/gpui_viewport_check/artifacts/hand-closeup-check/hand-left.png` 与 `hand-right.png`，首帧 859 ms、复用次帧 163 ms（另含调试构建模型加载约 45 s）；`two_stage_hands` 两模型通过。待实窗手测与发布构建首开总耗时复核。
+验证：`cargo test -p model-core --lib hand_region` 通过；`cargo test --bin studio closeup_keeps_only_labelled_hand -- --ignored --nocapture`（`MODEL_BONES_HAND_MODEL` 指向 Untitled-game.glb）左右手 `far=0`，截图见 `projects/studio/artifacts/hand-closeup-check/hand-left.png` 与 `hand-right.png`，首帧 859 ms、复用次帧 163 ms（另含调试构建模型加载约 45 s）；`two_stage_hands` 两模型通过。待实窗手测与发布构建首开总耗时复核。
 
 ## 四套表情和眼部全网格对照 · 2026-12-27
 
-复用隔离快照 `workspace/tests/faceit-p0/samples-t2y0zxiq`，工作目录指向其 `scratch`。先运行忽略测试 `export_real_eyes`，再从 `prototype/gpui_viewport_check/tools/faceit_reference.py` 用 `--full-set ARKIT/A2F/TONGUE/PHONEMES` 分别在全新后台 Blender 采样。用同目录 `full_mesh_check.py` 调用 `classic_full_mesh_tracks`，对照名称、顺序、顶点数、中性和动作峰值。结果见 [STATUS.md](STATUS.md)。
+复用隔离快照 `workspace/tests/faceit-p0/samples-t2y0zxiq`，工作目录指向其 `scratch`。先运行忽略测试 `export_real_eyes`，再从 `projects/studio/tools/faceit_reference.py` 用 `--full-set ARKIT/A2F/TONGUE/PHONEMES` 分别在全新后台 Blender 采样。用同目录 `full_mesh_check.py` 调用 `classic_full_mesh_tracks`，对照名称、顺序、顶点数、中性和动作峰值。结果见 [STATUS.md](STATUS.md)。
 
 按原版 `animate_operators.py` 的程序化闭嘴覆盖预设，按 `bind_operators.py` 默认 AUTO 独立求睫毛热权重。重合点最近邻选择依赖眼睑静止矩阵的舍入，按 Blender 三阶行列式和四元数运算顺序重建。原版样本只在测试中读取。
 
@@ -94,7 +142,7 @@
 
 范围：用户确认「联动 + 舌头自运动（完整）」，即 P1 参考侧补齐牙舌 + P2 牙舌随颌联动接入运行时 + P3 11 个舌表情独立槽。完整方案、FaceIt 语义证据、代码改动清单、阻塞点与验收标准见 [蓝图：牙舌联动与舌头自运动方案](蓝图/牙舌联动与舌头自运动方案.md)。
 
-已落地（编译通过，未验收）：`crates/model-core/src/loader/mouth.rs` 新增口腔部件几何提取；`src/cli.rs` 加 `--export-mouth-parts` 导出 `workspace/models/<key>/morphs/mouth-parts.json`（role-1：上牙 3367 / 下牙 3481 / 无舌；nren：上牙 4479 / 下牙 4951 / 舌 1186）；`crates/model-core/src/face/jaw_preview.rs` 加口腔刚体跟随段、`append` 改多区间、口腔数据走独立文件 `<ws>/tests/jaw-preview/<key>.mouth.json`；`crates/model-core/src/face/jaw_range.rs` 加幅度档 factors；`crates/viewport-render/src/backend/sculpt.rs` 接线 mouth parts。构建用 `cargo +1.100.0 build --locked --manifest-path prototype/gpui_viewport_check/Cargo.toml`，exit 0。
+已落地（编译通过，未验收）：`crates/model-core/src/loader/mouth.rs` 新增口腔部件几何提取；`src/cli.rs` 加 `--export-mouth-parts` 导出 `workspace/models/<key>/morphs/mouth-parts.json`（role-1：上牙 3367 / 下牙 3481 / 无舌；nren：上牙 4479 / 下牙 4951 / 舌 1186）；`crates/model-core/src/face/jaw_preview.rs` 加口腔刚体跟随段、`append` 改多区间、口腔数据走独立文件 `<ws>/tests/jaw-preview/<key>.mouth.json`；`crates/model-core/src/face/jaw_range.rs` 加幅度档 factors；`crates/viewport-render/src/backend/sculpt.rs` 接线 mouth parts。构建用 `cargo +1.100.0 build --locked --manifest-path projects/studio/Cargo.toml`，exit 0。
 
 未完成：mouth.json 尚未放到已部署目录 `workspace/tests/jaw-preview/`；运行时未验证牙舌真的动；P1 参考侧（把牙舌几何送进 FaceIt、建 `faceit_upper_teeth`/`faceit_lower_teeth`/`faceit_tongue` 顶点组、采样 `DEF-teeth.B` 与 `DEF-tongue*` 矩阵、11 个舌表情求值）未开工；P3 槽位扩容 64→128 未做。
 
@@ -104,7 +152,7 @@
 
 ## role-1 八点约束对照（2026-12-23）
 
-`python prototype/gpui_viewport_check/tools/lip_eight.py compare`。结果 `workspace/tests/jaw-ui/direct/lip-manual-rvtelwgp/eight-dfxbr8u4`。四档各三段对比修正前后法线方向与中央开口。140% GPU 中性帧对照上一版，见 `eight-vs-current.png`。未写正式预览。
+`python projects/studio/tools/lip_eight.py compare`。结果 `workspace/tests/jaw-ui/direct/lip-manual-rvtelwgp/eight-dfxbr8u4`。四档各三段对比修正前后法线方向与中央开口。140% GPU 中性帧对照上一版，见 `eight-vs-current.png`。未写正式预览。
 
 ## role-1 张嘴定稿复核（2026-12-23）
 
@@ -124,7 +172,7 @@
 
 ## P1 下唇侧点（2026-12-23）
 
-运行 `python -B prototype/gpui_viewport_check/tools/lip_guides.py workspace/tests/jaw-ui/direct/lip-guide-0ehri7m9`。取静止嘴宽 ±33% 处底色红绿差下降带，记录三角形与重心坐标。中央 74% 排除中心和侧点邻域，同贴图平均垂直误差按嘴宽计，三点折线、三点二次、五点折线、三点自然样条、五点自然样条依次为 role-1 5.09/1.36/1.76/2.04/0.69%，nren 1.73/7.01/1.26/6.00/2.27%。贴图代理需人工确认，张口只追踪原有姿态。
+运行 `python -B projects/studio/tools/lip_guides.py workspace/tests/jaw-ui/direct/lip-guide-0ehri7m9`。取静止嘴宽 ±33% 处底色红绿差下降带，记录三角形与重心坐标。中央 74% 排除中心和侧点邻域，同贴图平均垂直误差按嘴宽计，三点折线、三点二次、五点折线、三点自然样条、五点自然样条依次为 role-1 5.09/1.36/1.76/2.04/0.69%，nren 1.73/7.01/1.26/6.00/2.27%。贴图代理需人工确认，张口只追踪原有姿态。
 
 ## P1 下唇左右权重与等开口对照（2026-12-23）
 
@@ -138,15 +186,15 @@ FACEIT_LIP_MATCH=1 用张口量平方驱动 C 通道，三段分别匹配 140% �
 
 ## P1 下唇弧度对照（2026-12-23）
 
-在自动幅度环境追加 FACEIT_LIP_OUT 指向 `workspace/tests/jaw-ui/direct/lip-z74c3c1q`。`prototype/gpui_viewport_check/tools/faceit_reference.py` 调用 `lip_trial.py`，排除会改变 DEF-jaw 的非唇部通道。`lip_review.py` 传输出目录和 f0d0 f0d30 f45d0 both45。嘴角间中央 64% 用 65 条竖截面最大空隙估计内缘。role-1 当前 140% 对 120% + both45，弧深 7.00→8.92，开口 54.46→53.75（单位均为静止嘴宽百分比）。继续核对中央与两侧过渡曲率和唇厚，不能用弧深替代圆润度。
+在自动幅度环境追加 FACEIT_LIP_OUT 指向 `workspace/tests/jaw-ui/direct/lip-z74c3c1q`。`projects/studio/tools/faceit_reference.py` 调用 `lip_trial.py`，排除会改变 DEF-jaw 的非唇部通道。`lip_review.py` 传输出目录和 f0d0 f0d30 f45d0 both45。嘴角间中央 64% 用 65 条竖截面最大空隙估计内缘。role-1 当前 140% 对 120% + both45，弧深 7.00→8.92，开口 54.46→53.75（单位均为静止嘴宽百分比）。继续核对中央与两侧过渡曲率和唇厚，不能用弧深替代圆润度。
 
 ## P1 最大张口切换（2026-12-23）
 
-`prototype/gpui_viewport_check/tools/jaw_range.py workspace/tests/jaw-ui/direct/jaw-range-7r_pfmci --pack-only` 生成签名扩展包。GPU 自动滑块测试叠加 MODEL_BONES_JAW_RANGE，逐档对比 120 张参考图。jaw_preview_range_reload 用临时副本测试保存、恢复、旧偏好和损坏包。桌面检查固定 50% 时切档、手动支点、重启后偏好及回到 100%。
+`projects/studio/tools/jaw_range.py workspace/tests/jaw-ui/direct/jaw-range-7r_pfmci --pack-only` 生成签名扩展包。GPU 自动滑块测试叠加 MODEL_BONES_JAW_RANGE，逐档对比 120 张参考图。jaw_preview_range_reload 用临时副本测试保存、恢复、旧偏好和损坏包。桌面检查固定 50% 时切档、手动支点、重启后偏好及回到 100%。
 
 ## P1 最大张口四档对照（2026-12-23）
 
-在自动幅度实验中指定 FACEIT_RANGE_OUT 为 `workspace/tests/jaw-ui/direct` 下的独立目录，再将该目录传给 `prototype/gpui_viewport_check/tools/jaw_range.py`。本轮目录 `jaw-range-7r_pfmci`。对照 100/120/140/160%，role-1 下唇相对后缩占嘴宽 18.94/24.05/29.69/35.91%，nren 36.00/45.98/57.27/70.34%。以 0 号为原点按嘴宽归一，取三角形中心 |X|<0.55、Y 在 0.1 至 1.35、Z 在 -0.7 至 0.25，忽略叉积长度低于 1e-7 的面。相对静止法线偏转超过 90° 的面数分别 42/63/88/107 与 7/31/51/64。需进一步核实颏下表面折叠，法线变化不直接等同自交。
+在自动幅度实验中指定 FACEIT_RANGE_OUT 为 `workspace/tests/jaw-ui/direct` 下的独立目录，再将该目录传给 `projects/studio/tools/jaw_range.py`。本轮目录 `jaw-range-7r_pfmci`。对照 100/120/140/160%，role-1 下唇相对后缩占嘴宽 18.94/24.05/29.69/35.91%，nren 36.00/45.98/57.27/70.34%。以 0 号为原点按嘴宽归一，取三角形中心 |X|<0.55、Y 在 0.1 至 1.35、Z 在 -0.7 至 0.25，忽略叉积长度低于 1e-7 的面。相对静止法线偏转超过 90° 的面数分别 42/63/88/107 与 7/31/51/64。需进一步核实颏下表面折叠，法线变化不直接等同自交。
 
 ## P1 对照两个张嘴入口（2026-12-23）
 
@@ -154,7 +202,7 @@ FACEIT_LIP_MATCH=1 用张口量平方驱动 C 通道，三段分别匹配 140% �
 
 ## P1 自动匹配张口幅度（2026-12-23）
 
-在既有校准及九点参考上启用 FACEIT_AMPLITUDE=1 和 FACEIT_MATCH_GAP=1。`prototype/gpui_viewport_check/tools/jaw_amplitude.py` 在等开口下限制下巴后缩、嘴角四档 P95 与最大拉伸，优先减少下唇相对后缩。用几何初值与 FaceIt 控制骨求值匹配 1/3、2/3、满幅，按主快照签名部署，人工偏好优先。101 档检查开口增量，半开口后缩占嘴宽分别从 9.47% 降至 8.35%、18.00% 降至 15.85%。
+在既有校准及九点参考上启用 FACEIT_AMPLITUDE=1 和 FACEIT_MATCH_GAP=1。`projects/studio/tools/jaw_amplitude.py` 在等开口下限制下巴后缩、嘴角四档 P95 与最大拉伸，优先减少下唇相对后缩。用几何初值与 FaceIt 控制骨求值匹配 1/3、2/3、满幅，按主快照签名部署，人工偏好优先。101 档检查开口增量，半开口后缩占嘴宽分别从 9.47% 降至 8.35%、18.00% 降至 15.85%。
 
 MODEL_BONES_STUDIO_WORKDIR 指向仓库 workspace，运行 model-core 的 jaw_preview 专项并包含 ignored。对比两模型七档逐顶点位移，检查 52、53、54、55、63、64 个正式形态下的回退。GPU 用 MODEL_BONES_FACEIT_SERIES=1 和 MODEL_BONES_AUTO_JAW=1 检查三视角五档，图见 `workspace/tests/jaw-ui/direct/auto-amplitude.png`。另验收鼠标拖动、跨模型切换与保存重启。
 
@@ -186,23 +234,23 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 - `tools/jaw_preview.py` 从隔离测试数据生成 `workspace/tests/jaw-preview/<model>.json`，只保留 Rust Bone Heat + 72 点凸包候选的 jawOpen delta，并写入标注和 faceit-rig 哈希。
 - `model-core/src/face/jaw_preview.rs` 加载快照时校验哈希、静止焊接网格和 raw-to-welded 映射。`viewport-render` 追加隐藏 CSR 形态槽，姿态面板切换时把 `[jaw angle, jaw translation]` 路由为预览形态权重并清零同名旧形态，失败回退原 Jaw。两项单测和 viewport-render 包检查通过。
-- 仓库根构建明确用 cargo +1.100.0 build --locked --manifest-path prototype/gpui_viewport_check/Cargo.toml。MODEL_BONES_JAW_UI_FIXTURE=1 使用 tests/jaw-ui 副本，运行 heat_assets 时加 MODEL_BONES_PAIRED_EYES=1。参考姿态按 --rig-only、prepare、--paired 顺序生成，jaw_preview.py 生成快照后核对工程哈希。用 --input <glb> --morph-pose __studio_heat_jaw_v1 --out <dir> 验证 GPU。仍需 GUI 拖动验收。--check 会写根 artifacts，后续必须先备份。
+- 仓库根构建明确用 cargo +1.100.0 build --locked --manifest-path projects/studio/Cargo.toml。MODEL_BONES_JAW_UI_FIXTURE=1 使用 tests/jaw-ui 副本，运行 heat_assets 时加 MODEL_BONES_PAIRED_EYES=1。参考姿态按 --rig-only、prepare、--paired 顺序生成，jaw_preview.py 生成快照后核对工程哈希。用 --input <glb> --morph-pose __studio_heat_jaw_v1 --out <dir> 验证 GPU。仍需 GUI 拖动验收。--check 会写根 artifacts，后续必须先备份。
 
 ## P1 眼周与凸包对照（2026-12-23）
 
-- 两模型分别用 `faceit_reference.py` 追加 `--rig-only`，执行 `jaw_rig_trial.py prepare`，再用 `faceit_reference.py` 追加 `--paired`，均在独立 Blender 后台。原始 ref.json 保留。脚本位于 prototype/gpui_viewport_check/tools。
+- 两模型分别用 `faceit_reference.py` 追加 `--rig-only`，执行 `jaw_rig_trial.py prepare`，再用 `faceit_reference.py` 追加 `--paired`，均在独立 Blender 后台。原始 ref.json 保留。脚本位于 projects/studio/tools。
 - 按下节测试命令分别设置 MODEL_BONES_HEAT_TRIAL 为 corners 和 reference 运行 heat_assets，然后取消该变量，设置 MODEL_BONES_PAIRED_EYES=1 运行 jaw_tests。执行 `jaw_rig_trial.py compare` 和 `jaw_rig_trial.py paired`，分开报告原始和统一眼周输入的基准。
 - nren 的 35/41/42 号点触发眼周回退。仅还原原始眼角骨端时，原基准口周外误差为 1.958%，全部原版骨段时为 1.017%。两者均未证明原始深度正确。统一输入后优先核对剩余高误差顶点及闭眼姿态。
 
 ## P1 骨热扩散与面部凸包（2026-12-22）
 
-- 在仓库根设置 MODEL_BONES_STUDIO_WORKDIR 为 workspace/tests/mouth5-guide 的绝对路径，运行 `cargo test --config 'profile.test.package.model-core.opt-level=3' --locked --manifest-path prototype/gpui_viewport_check/Cargo.toml -p model-core --lib jaw_tests -- --include-ignored --test-threads=1`，再运行 `python -B prototype/gpui_viewport_check/tools/jaw_cross.py`。
+- 在仓库根设置 MODEL_BONES_STUDIO_WORKDIR 为 workspace/tests/mouth5-guide 的绝对路径，运行 `cargo test --config 'profile.test.package.model-core.opt-level=3' --locked --manifest-path projects/studio/Cargo.toml -p model-core --lib jaw_tests -- --include-ignored --test-threads=1`，再运行 `python -B projects/studio/tools/jaw_cross.py`。
 - `heat_assets` 使用项目拟合骨段、静止帧、焊接映射和隔离标注，不读参考权重。按 Blender v5.2.3 meshlaplacian.cc 构造法线修正距离、可见热源、混合面积和余切矩阵。负边权置零、极小面阈值与预条件共轭梯度为实验差异。保存 heat-raw 和 heat 两组 JSON。后者用 FaceIt 2.3.62 凸包缩放 (2,1.1,1.2)，以 10 轮邻域平均近似边界平滑，未复刻 expand。
 - role-1_export / nren-12_preview 满幅固定原版姿态下，嘴角 P95 从 6.370 / 9.264 降到 3.571 / 3.425，四项为 3.582 / 3.420。无凸包时口周外误差为嘴宽的 437.87% / 8.59%，加凸包后 0.146% / 6.583%。后者眼外角 41、42 的深度距嘴角中点约 2.8、2.9 倍嘴宽，需对照原版骨位和标注，不能直接判错。法线反向仅作筛查。
 
 ## jawOpen 交叉实验（2026-12-22）
 
-运行 `replay_faceit_jaw` 后在仓库根执行 `python -B prototype/gpui_viewport_check/tools/jaw_cross.py`。按焊接网格去重，满幅张嘴，嘴角 0.16 嘴宽内邻边伸长 P95。role-1_export / nren-12_preview 已存 6.15/13.57，仅替换姿态 6.37/9.26，仅替换权重 3.33/4.22，原版 3.30/3.32。Rust 接原版输入的隔离候选仅替换 jawOpen，误差在稀疏阈值内。独立 12 轮邻边位移平滑降至 2.47/3.09，口周均差仍为嘴宽的 15.05%/17.71%，不可凭伸长降低定案。下一步重点检查姿态尺度、局部支点与嘴角体积，独立验证 mouthClose 组合和牙舌。
+运行 `replay_faceit_jaw` 后在仓库根执行 `python -B projects/studio/tools/jaw_cross.py`。按焊接网格去重，满幅张嘴，嘴角 0.16 嘴宽内邻边伸长 P95。role-1_export / nren-12_preview 已存 6.15/13.57，仅替换姿态 6.37/9.26，仅替换权重 3.33/4.22，原版 3.30/3.32。Rust 接原版输入的隔离候选仅替换 jawOpen，误差在稀疏阈值内。独立 12 轮邻边位移平滑降至 2.47/3.09，口周均差仍为嘴宽的 15.05%/17.71%，不可凭伸长降低定案。下一步重点检查姿态尺度、局部支点与嘴角体积，独立验证 mouthClose 组合和牙舌。
 
 ## FaceIt 原版对照（2026-12-22）
 
@@ -214,7 +262,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ## 头部 P1 · 下颌与口裂诊断（2026-12-22）
 
-按[分区域选型规范](规范/分区域蒙皮权重算法规范-V1.0.md)固定骨架与网格。在仓库根先创建隔离目录 `workspace/tests/jaw-p1`，设置 `MODEL_BONES_STUDIO_WORKDIR` 为其绝对路径，`MODEL_BONES_JAW_TRACE=1`，运行 `cargo test --locked --manifest-path prototype/gpui_viewport_check/Cargo.toml -p model-core --lib jaw_asset_baseline -- --ignored --nocapture`。使用 `load_glb_profiled` 重算，不代表用户当前工程手刷权重。
+按[分区域选型规范](规范/分区域蒙皮权重算法规范-V1.0.md)固定骨架与网格。在仓库根先创建隔离目录 `workspace/tests/jaw-p1`，设置 `MODEL_BONES_STUDIO_WORKDIR` 为其绝对路径，`MODEL_BONES_JAW_TRACE=1`，运行 `cargo test --locked --manifest-path projects/studio/Cargo.toml -p model-core --lib jaw_asset_baseline -- --ignored --nocapture`。使用 `load_glb_profiled` 重算，不代表用户当前工程手刷权重。
 
 | GLB | 初始 → 首次限制后 → 面部及眉部后 → 末次限制后 → 最终的下颌权重 > 1e-6 顶点数 | 唇缝切片数 / 交换数 | 规则区跨端点标签跳变边 |
 |---|---|---|---|
@@ -253,7 +301,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ### 2026-12-21 分区笔刷性能验证
 
-在独立工作目录运行 `cargo +1.100.0 test --bin gpui_viewport_check brush_trace -- --ignored --nocapture`。nren-12_preview 第二个部件，镜像开启、无围栏，40 组每组 4 次采样和一次绘制，调试版平均 113.22 → 1.41 ms，不含窗口合成和收笔。标签摘要 341358093867120496 保持一致。另测双臂围栏与手部保护，常规测试 221 项通过。
+在独立工作目录运行 `cargo +1.100.0 test --bin studio brush_trace -- --ignored --nocapture`。nren-12_preview 第二个部件，镜像开启、无围栏，40 组每组 4 次采样和一次绘制，调试版平均 113.22 → 1.41 ms，不含窗口合成和收笔。标签摘要 341358093867120496 保持一致。另测双臂围栏与手部保护，常规测试 221 项通过。
 
 ### 2026-12-21 单围栏验证
 
@@ -274,7 +322,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ### 2026-12-21 方案 C 首轮实施
 
-- 新增 `prototype/gpui_viewport_check/crates/model-core/src/loader/regions/coarse.rs`，接入主体网格、BodyPix 票、拓扑邻接和同侧手部连通遮罩。`LoadedCharacter` 保存粗分区，最终 `BodyRegionMap` 复用粗证据。
+- 新增 `projects/studio/crates/model-core/src/loader/regions/coarse.rs`，接入主体网格、BodyPix 票、拓扑邻接和同侧手部连通遮罩。`LoadedCharacter` 保存粗分区，最终 `BodyRegionMap` 复用粗证据。
 - `src/hand/capture.rs` 使用粗分区辅助腕掌定位和离屏遮罩，保留原有手性、21 点、落网格和指链校验。`src/pose_detect` 对粗分区冲突降低候选置信度。新版已看到 role-1_export 左右各 21 点，nren-12_preview 的左右 21 点为旧版基线，新版长测未完成。
 - 规范升级为 V1.1，明确粗分区辅助标注、标注确定骨架、骨架校准精分区、精分区约束权重。完整长测因 MediaPipe 外部日志连接超时停止，待后续专项性能验证。
 
@@ -303,14 +351,14 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ### 2026-12-21 脚本落位固定目录
 
-- 规则：新建脚本只落 `tools/`（仓库级）或 `prototype/*/tools/`（项目级），`assets/`、`artifacts/`、项目根目录与源码目录不放脚本，产物仍写各自产物目录。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，取舍见 [ADR-008](决策记录/ADR-008-脚本落位与固定目录.md)。
-- 归位：`prototype/turn_manager/setup_firered.py` 移到 `prototype/turn_manager/tools/setup_firered.py`，模型根改为相对脚本上两级解析；`prototype/ui-design/controller-example-assets/build-parts.ps1` 移到 `prototype/ui-design/tools/build-parts.ps1`，产物仍写回 controller-example-assets。两处文档引用同步改写。
+- 规则：新建脚本只落 `tools/`（仓库级）或 `projects/*/tools/`（项目级），`assets/`、`artifacts/`、项目根目录与源码目录不放脚本，产物仍写各自产物目录。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，取舍见 [ADR-008](决策记录/ADR-008-脚本落位与固定目录.md)。
+- 归位：`projects/turn_manager/setup_firered.py` 移到 `projects/turn_manager/tools/setup_firered.py`，模型根改为相对脚本上两级解析；`projects/ui-design/controller-example-assets/build-parts.ps1` 移到 `projects/ui-design/tools/build-parts.ps1`，产物仍写回 controller-example-assets。两处文档引用同步改写。
 - 校验：`tools/ai-index/src/layout.rs` 新增脚本落位检查并挂进 `ai-index check`，扩展名 ps1、py、sh、bat、cmd、js、cjs、mjs 越界即报「脚本落位违规」并返回非零，例外只有设计稿的 demo.js。
 - 验证：`cargo test --locked --manifest-path tools/ai-index/Cargo.toml` 中新增 script_placement_is_enforced 通过，另有项目路由用例因并发中的视口改动未同步映射而失败，与本次改动无关。`tools\bin\ai-index.exe check --all` 只剩视口索引过期的既有失败；在视口产物目录放一个临时 py 后 check 立即报落位违规，验证后已删除。
 
 ### 2026-12-21 工具脚本不入库
 
-- 规则：脚本只留本地，不随库上传。`.gitignore` 排除 `tools/` 下除索引工具源码外的全部内容与 `prototype/*/tools/` 整个目录，`tools/ai-index/` 的 Rust 源码继续入库。已在库的 15 个脚本用 git rm --cached 从索引移除，工作区文件全部保留。
+- 规则：脚本只留本地，不随库上传。`.gitignore` 排除 `tools/` 下除索引工具源码外的全部内容与 `projects/*/tools/` 整个目录，`tools/ai-index/` 的 Rust 源码继续入库。已在库的 15 个脚本用 git rm --cached 从索引移除，工作区文件全部保留。
 - 校验：`tools/ai-index/src/layout.rs` 增加 git 索引检查，脚本仍在索引里即报「脚本仍在 git 索引」并返回非零。普通 git add 会被忽略规则挡下，强行使其入库时 check 点名报错。
 - 文档：根 AGENTS.md、`.ai/INDEX.md` 的构建命令改用 cargo（build-ai-index.ps1 只留本地），设计稿路由去掉本地脚本行并移到项目 AGENTS.md，规范与 ADR-008 记录不入库口径。
 - 验证：`cargo test --locked --manifest-path tools/ai-index/Cargo.toml` 新增 tracked_scripts_are_reported 与 repo_scripts_stay_untracked 通过；`tools\bin\ai-index.exe check --all` 无脚本相关失败，只剩视口索引过期的既有失败。
@@ -318,7 +366,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 ### 2026-12-20 标注骨架分区与前臂隔离
 
 - 先根据已有标注生成骨段并划分主体顶点。可选的同名 .body-regions.json 存每顶点 24 通道票，签名或票数不符退回几何。局部求解后统一约束上肢，保留肩、肘、腕过渡，缓存规则升至 5。原始绑定不改权重。
-- 在 prototype/gpui_viewport_check 运行 `cargo test --locked -p model-core --test region_motion -- --ignored --nocapture`。三角色分别测试纯标注几何、自适应加票、模板加票，左右前臂各转 90°。role-1_export 原模板路径胯部 1138 点中左右分别有 64、69 点受影响，三种路径修正后均为零。前臂同时检查实际位移。
+- 在 projects/studio 运行 `cargo test --locked -p model-core --test region_motion -- --ignored --nocapture`。三角色分别测试纯标注几何、自适应加票、模板加票，左右前臂各转 90°。role-1_export 原模板路径胯部 1138 点中左右分别有 64、69 点受影响，三种路径修正后均为零。前臂同时检查实际位移。
 - 可选离线推理入口为 tools/bodypix/infer.cjs，参数依次为本地 BodyPix 权重目录及一个或多个已标注的 GLB。需配置 tools/bodypix/package.json 的依赖。无需在视口运行期启动 Node。
 - 编辑模式权重笔刷（2026-12-21 确认）。打开面板并选中变形骨后，先按 Ctrl 再按左键才能涂抹或擦除。普通左键选骨或旋转，Shift 平移，收起面板后 Ctrl + 左键查询顶点。无效目标显示灰色虚线，悬停灰圈，准备时高亮，起笔后加粗，擦除用警告色。
 - 起笔锁定目标、笔型、半径、力度和衰减。松开 Ctrl 或左键、出视口、失焦、换骨或关闭面板时结算，重新按 Ctrl 不续刷。右键等回传完整后取消整笔。清除当前骨须二次确认，单独算一步。
@@ -329,11 +377,11 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 - 本地 NPZ 经 `tools/convert_smplx.py` 转换为 `assets/smplx/neutral.smplx.json`，原件与派生模板均由 Git 忽略。宿主 auto 优先兼容原绑定，其次模板，最后自适应。smplx 强制模板，显式路径优先。原始绑定和自适应不读取模板。
 - 首轮纯模板出现对侧腿漂移和腕部拉伸。迁移后对含手、指、腿影响的区域使用目标几何约束，脊柱混合保留 25% 模板权重。下巴补强限制在下颌边界内，缓存规则升至 4。
-- 在 `prototype/gpui_viewport_check` 运行 `cargo test --locked -p model-core --test binding_modes -- --ignored --nocapture` 和 `cargo test --locked -p gpui_viewport_check binding_cli -- --include-ignored`。三个模型都执行全套 CPU 权重与动作探针，测试只断言迁移生效、隔离、拉伸、下颌和躯干等项。nren-12_preview 全通过。两个 role-1 缺眉骨，role-1 缺手部伴随文件，role-1_export 右拇指对掌仍有 21/215 个采样点穿入。
+- 在 `projects/studio` 运行 `cargo test --locked -p model-core --test binding_modes -- --ignored --nocapture` 和 `cargo test --locked -p studio binding_cli -- --include-ignored`。三个模型都执行全套 CPU 权重与动作探针，测试只断言迁移生效、隔离、拉伸、下颌和躯干等项。nren-12_preview 全通过。两个 role-1 缺眉骨，role-1 缺手部伴随文件，role-1_export 右拇指对掌仍有 21/215 个采样点穿入。
 
 ### 2026-12-20 蒙皮来源、低位手指和独立 GLB 回读
 
-- 在 `prototype/gpui_viewport_check` 下使用 `--input <GLB> --binding auto|original|smplx|adaptive`。自动选择先尝试兼容的 SHA 原蒙皮，再尝试显式提供的模板，最后按角色标注自适应求解。强制模式失败直接报错。原始模式要求 SHA 关节名、层级、刚性静止矩阵、逆绑定和每顶点最多四个影响兼容。显示骨尾长度由草稿估计。
+- 在 `projects/studio` 下使用 `--input <GLB> --binding auto|original|smplx|adaptive`。自动选择先尝试兼容的 SHA 原蒙皮，再尝试显式提供的模板，最后按角色标注自适应求解。强制模式失败直接报错。原始模式要求 SHA 关节名、层级、刚性静止矩阵、逆绑定和每顶点最多四个影响兼容。显示骨尾长度由草稿估计。
 - 用带 NumPy 的 Python 运行 `python tools/convert_smplx.py SMPLX_NEUTRAL.npz neutral.smplx.json`，启动时加 `--smplx-template neutral.smplx.json`。模板采用分段拟合与最近三角形插值。未提供官方模板，本次仅使用合成数据。应用启动选择和库接口 `loader::load_glb_with_binding` 分离，外部绑定绕过自适应缓存。自适应缓存规则版本升至 2。
 - 在同目录运行 `cargo test --locked -p model-core --test hand_motion --test binding_modes -- --include-ignored`。role-1 和 role-1_export 共 20 个指尖采样通过抬手测试。导出版原 12 mm 选区左 1,554、右 1,657 个顶点均无骨盆及大腿权重。role-1_export 和 nren-12_preview 导出到无伴随文件路径，再按骨名逐顶点比对权重。
 - 加 `--check-binding` 运行 CPU 蒙皮和动作检查。role-1_export 两项下颌失败与 Git HEAD 基线一致。基线双手缺末节样本，修复后可测，拇指对掌时左右分别有 15/222、23/215 个远端顶点穿入掌面。保留失败退出码。
@@ -342,26 +390,26 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 - 四指按掌法线求厚度，拇指采用自身出指方向。外侧点增加三条射线和同指下一关节约束。拖动只复测受影响区域，按点合并，重新检查跨链结构。确认保护只抑制建议和不确定提示，不屏蔽明确错误；移动后失效，Esc 恢复。
 - 历史同时记录坐标、确认、识别来源、面部草稿、手部待补与部件改派。保存失败检查恢复文件、备份、修形和渲染重载，原错误与恢复错误同时报告。
-- 在 `prototype/gpui_viewport_check` 运行 `cargo test --locked --workspace -- annotation correction modes:: history:: detection_draft sidecar_roundtrip regen::` 和 `cargo test --locked --workspace -- --ignored correction_real_meshes annotation_gpu_and_save real_finger_roots --nocapture`。两款角色四指指根均可求出候选，role-1_export 右拇指过厚仍保留核对。GPU 副本验证手指和面部确认重开，回滚使用隔离故障测试；实机交互仍待验。
+- 在 `projects/studio` 运行 `cargo test --locked --workspace -- annotation correction modes:: history:: detection_draft sidecar_roundtrip regen::` 和 `cargo test --locked --workspace -- --ignored correction_real_meshes annotation_gpu_and_save real_finger_roots --nocapture`。两款角色四指指根均可求出候选，role-1_export 右拇指过厚仍保留核对。GPU 副本验证手指和面部确认重开，回滚使用隔离故障测试；实机交互仍待验。
 
 ### 2026-12-20 标注连续编辑
 
 - 保存成功以重载的坐标建立基线，取消恢复基线；两者清理本轮历史、选择、警告、部件与手部临时状态，保留标注模式、页面和分组显示。失败保留草稿。换模型、切换模式与关闭窗口仍走原有退出检查。
-- `cargo test --locked -p gpui_viewport_check -- app::annotations::session` 覆盖保存后再修改、取消恢复、分组过滤保留和退出隐藏；桌面按钮实机待验。
+- `cargo test --locked -p studio -- app::annotations::session` 覆盖保存后再修改、取消恢复、分组过滤保留和退出隐藏；桌面按钮实机待验。
 
 ### 2026-12-20 标注几何校正
 
 - 标注模式收起后，准星下方打开校正。检测只读，批量更改一次进入撤销历史，保存复用原重算事务。手动点默认保护；不可靠截面和口眼歧义留给人工复核。几何距离按主体身高归一化，避免大尺度模型躯干射线过短。
-- 在 `prototype/gpui_viewport_check` 下运行 `cargo test --locked --workspace -- correction annotation`；真实样本运行 `cargo test --locked -p gpui_viewport_check -- --ignored correction_real_meshes annotation_gpu_and_save --nocapture`。实测两款角色骨盆与三段脊柱复查在容差内、面部有校正、人工点未覆盖，另用隔离副本测试 GPU 保存重开。实机还需检查双图标、高 DPI 命中、拖动和撤销。
+- 在 `projects/studio` 下运行 `cargo test --locked --workspace -- correction annotation`；真实样本运行 `cargo test --locked -p studio -- --ignored correction_real_meshes annotation_gpu_and_save --nocapture`。实测两款角色骨盆与三段脊柱复查在容差内、面部有校正、人工点未覆盖，另用隔离副本测试 GPU 保存重开。实机还需检查双图标、高 DPI 命中、拖动和撤销。
 
 
 ### 2026-12-19 · GLB 系统文件选择
 
-两个入口复用 open_model_picker，独立进程隔离旧版选框崩溃风险，选中后沿用 open_model_path。视口项目执行 `cargo test --locked -p gpui_viewport_check model_`：6 通过，1 项标注样本测试忽略。已检查 Windows 选框实例和过滤器；待在界面实测跨盘打开真实 GLB、取消保留当前模型。
+两个入口复用 open_model_picker，独立进程隔离旧版选框崩溃风险，选中后沿用 open_model_path。视口项目执行 `cargo test --locked -p studio model_`：6 通过，1 项标注样本测试忽略。已检查 Windows 选框实例和过滤器；待在界面实测跨盘打开真实 GLB、取消保留当前模型。
 
 ### 2026-12-19 · [GLB 加载 S2](蓝图/GLB渐进加载与缓存方案.md) 首帧实验
 
-在 prototype/gpui_viewport_check 下，RTX 3050 Laptop，开发构建。启动测量设置 MBS_LOAD_PROFILE=1、MBS_FIRST_FRAME_ONLY=1、STUDIO_WINDOW_SIZE=1200x760，用 cargo run --locked -- --input 加模型路径。只测渲染线程开始准备模型到首次 surface present 返回，不含进程前置启动、屏幕扫描、报告写盘及自动识别；每次新进程，非清系统缓存。
+在 projects/studio 下，RTX 3050 Laptop，开发构建。启动测量设置 MBS_LOAD_PROFILE=1、MBS_FIRST_FRAME_ONLY=1、STUDIO_WINDOW_SIZE=1200x760，用 cargo run --locked -- --input 加模型路径。只测渲染线程开始准备模型到首次 surface present 返回，不含进程前置启动、屏幕扫描、报告写盘及自动识别；每次新进程，非清系统缓存。
 
 | assets/characters/ 下模型 | 三轮桌面首帧 ms | 中位 ms | 同设备切换交互首帧 ms |
 |---|---|---:|---:|
@@ -376,7 +424,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ### 2026-12-19 · [GLB 加载 S0/S1](蓝图/GLB渐进加载与缓存方案.md) 实验
 
-在 prototype/gpui_viewport_check 下设置 $env:MBS_LOAD_PROFILE='1'，运行 `cargo run --locked -p viewport-render --example load_profile -- ../../assets/characters/role-1.glb ../../assets/characters/role-1_export.glb ../../assets/characters/nren-12_preview.glb`，发布对照加 --release。库实机测试设置 $env:MODEL_BONES_STUDIO_ROOT=(Resolve-Path ../..).Path，执行 `cargo test --locked -p viewport-render --lib native_vs_upscaled -- --ignored --nocapture`。
+在 projects/studio 下设置 $env:MBS_LOAD_PROFILE='1'，运行 `cargo run --locked -p viewport-render --example load_profile -- ../../assets/characters/role-1.glb ../../assets/characters/role-1_export.glb ../../assets/characters/nren-12_preview.glb`，发布对照加 --release。库实机测试设置 $env:MODEL_BONES_STUDIO_ROOT=(Resolve-Path ../..).Path，执行 `cargo test --locked -p viewport-render --lib native_vs_upscaled -- --ignored --nocapture`。
 
 - RTX 3050 Laptop，固定相机 256² 标准模式，首个模型创建设备，后两次在同一设备换模。各组仅一次，含 GPU 回读，不含进程启动、GUI 和自动识别；编译和测试负载有波动，数字不作冷热缓存或正式验收结论。
 - 按命令顺序，原 dev 总耗时 34893 / 39701 / 57747 ms；解码缩放 20617 / 17587 / 27637 ms，预览补偿 11265 / 18941 / 24102 ms。去冗余后 dev 3472 / 14640 / 37378 ms；再把两个库调至 opt-level 2 后 1744 / 6877 / 25010 ms。独立 release 1834 / 14521 / 28292 ms（有并行构建负载）。不能从单次数据推断 release 比 dev 慢。
@@ -387,18 +435,18 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 - 检查器与标注面板共用固定文字层级，详见[样式规范 §6](规范/UI-样式规范-gpui-kit-1.0.md)。收起按钮距视口上沿 152 逻辑像素，短窗口限位。切换模式保留未保存草稿，取消与保存使用原面板底栏；回归检查包括收起按钮位置和模式循环。
 
-- 对象级绑定：由 GLB 源节点聚合面板列表，改派、解除和保存展开至各网格分段。同名独立对象以节点编号区分。实模专项 `cargo test --locked -p gpui_viewport_check nren_body_panel_is_one_object -- --ignored --nocapture`：nren-12_preview 主体列表 1 行，节点 0，分段 0、1，45,863 顶点、74,293 三角面。工作区回归 122 通过；同名对象保存重读和多分段改派均有测试。
+- 对象级绑定：由 GLB 源节点聚合面板列表，改派、解除和保存展开至各网格分段。同名独立对象以节点编号区分。实模专项 `cargo test --locked -p studio nren_body_panel_is_one_object -- --ignored --nocapture`：nren-12_preview 主体列表 1 行，节点 0，分段 0、1，45,863 顶点、74,293 三角面。工作区回归 122 通过；同名对象保存重读和多分段改派均有测试。
 
-- 对齐[标注面板设计稿](prototype/ui-design/模型标注分组-设计稿.html)，以模式选择和 Tab 取代独立顶栏按钮。GPUI 与 Windows 原生子窗口共用模式切换。回归用例 `mode_menu_and_tab_cycle_agree`；`role_teeth_are_bound_without_manual_confirmation` 使用项目角色复核上牙和下牙的真实刚性权重。
+- 对齐[标注面板设计稿](projects/ui-design/模型标注分组-设计稿.html)，以模式选择和 Tab 取代独立顶栏按钮。GPUI 与 Windows 原生子窗口共用模式切换。回归用例 `mode_menu_and_tab_cycle_agree`；`role_teeth_are_bound_without_manual_confirmation` 使用项目角色复核上牙和下牙的真实刚性权重。
 
 - [已确认的需求与验收步骤](蓝图/模型标注优化需求设计.md)。视口识别与 CLI 共用身体、面部候选构造。手部复用同轮 Pose 锚点，按模型高度和腕到指端距离定框，同帧深度映射回 SHA。指骨数量变化时重建叠加层源缓冲。
-- 在 `prototype/gpui_viewport_check` 运行 `cargo test --locked --workspace`；真实资产另跑 `cargo test --locked -p gpui_viewport_check annotation_tests:: -- --ignored --test-threads=1 --nocapture` 及 `cargo test --locked -p gpui_viewport_check hand::capture -- --include-ignored --nocapture`，使用隔离副本做写盘测试。
+- 在 `projects/studio` 运行 `cargo test --locked --workspace`；真实资产另跑 `cargo test --locked -p studio annotation_tests:: -- --ignored --test-threads=1 --nocapture` 及 `cargo test --locked -p studio hand::capture -- --include-ignored --nocapture`，使用隔离副本做写盘测试。
 - 首次绑定：nren-12_preview 左右各 21 点，30 根指骨全部有权重，CPU 握拳移动 1357 / 1168 个顶点。role-1_export 左手 15 根指骨有权重，移动 1740 个顶点；右手候选未通过左右/深度复核（第 18 号点），保留人工纠偏路径。未实测窗口缩放、鼠标框选、手工改派全过程及串指程度。
 
 ## P0：导入真实人物模型并完成规范评估、骨架标准（已完成 → 见 [STATUS.md](STATUS.md)）
 
-- [x] **检查 Rust + GPUI Kit + WGPU 视口技术链路** — 已满足：两阶段原型（测试立方体、真实人物网格）均通过 GPU readback → CPU → GPUI 显示，基本集成可行；结论与设备见 [视口原型说明](prototype/gpui_viewport_check/README.md)。
-- [x] **导入真实人物模型并建立安全工作副本** — 已满足：原件复制到 `assets/characters/nren-12_working.blend`（SHA-256 一致），导出 `nren-12_preview.glb`（16 网格）接入视口；资产哈希见 [模型资产清单](assets/characters/nren-12.manifest.json)，截图见 [真实模型视口截图](prototype/gpui_viewport_check/artifacts/nren-12-glb-in-studio.png)。模型来源/授权待补录。
+- [x] **检查 Rust + GPUI Kit + WGPU 视口技术链路** — 已满足：两阶段原型（测试立方体、真实人物网格）均通过 GPU readback → CPU → GPUI 显示，基本集成可行；结论与设备见 [视口原型说明](projects/studio/README.md)。
+- [x] **导入真实人物模型并建立安全工作副本** — 已满足：原件复制到 `assets/characters/nren-12_working.blend`（SHA-256 一致），导出 `nren-12_preview.glb`（16 网格）接入视口；资产哈希见 [模型资产清单](assets/characters/nren-12.manifest.json)，截图见 [真实模型视口截图](projects/studio/artifacts/nren-12-glb-in-studio.png)。模型来源/授权待补录。
 - [x] **基于真实模型确认规范并确定项目内部骨架约定** — 已满足：冻结 SHA Skeleton 1.0（右手 +Z-up、-Y 朝前、角色左 +X、T-Pose、26 骨），详见 [骨架约定](规范/SHA-V1-骨架约定.md)；模型结论为「可进入绑定原型，带拓扑/接缝/尺寸 warning」。检查报告已归档：[Blender 模型规范检查报告](归档/Blender模型规范检查报告.md)。标注流程约定见 [P1 关节候选与人工标注流程](蓝图/P1-关节候选标注流程.md)；具体运行时与物理身高留到 P3 定标阶段。
 
 ## P1：完成主体骨架与蒙皮原型
@@ -430,11 +478,11 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
   - 记录算法自动完成比例及必须人工调整的位置。
   - 完成条件：能判断此模型是否适合自动绑定，以及哪些算法步骤需要改进。
   - 肘部权重局部平滑对照未带来改善，未合入 v0；肘点位置无明显偏差，Y/Z 两种测试旋转轴各有取舍，后续检查局部拓扑并统一动作/骨骼轴约定。
-- [x] **P1 蒙皮检查与绑定复用（2026-12-20）** — [三轮双模型复测](prototype/gpui_viewport_check/artifacts/p1-checks-20261220/samples.json)。同一输入指纹下，两角色的 quality 和 15 个 actions 与 P0 逐轮一致。nren-12_preview 权重检查 21/22、动作 28/28；role-1_export 为 19/22、16/18，缺眉骨与双手末节缺主导样本需单列。检查口径改变，不能按通过数推断变形改善。
+- [x] **P1 蒙皮检查与绑定复用（2026-12-20）** — [三轮双模型复测](projects/studio/artifacts/p1-checks-20261220/samples.json)。同一输入指纹下，两角色的 quality 和 15 个 actions 与 P0 逐轮一致。nren-12_preview 权重检查 21/22、动作 28/28；role-1_export 为 19/22、16/18，缺眉骨与双手末节缺主导样本需单列。检查口径改变，不能按通过数推断变形改善。
   - 编辑或姿态模式的骨骼页切换叠加、权重、主导、拉伸、关闭。拉伸按当前 GPU 形变计算三条对应边的最大倍率，超过 1.5 标红。Ctrl 单击仅查可见主体，按命中面最大重心坐标选角点，读取含眼睑修正的最终权重；点击影响骨名跳转热图。标注和雕刻期间暂停诊断。显卡单缓冲上限不足时禁用逐面视图。
   - 缓存默认位于 %LOCALAPPDATA%/ModelBonesStudio/bindings，MODEL_BONES_BINDING_CACHE_DIR 可重定向，设置 MODEL_BONES_DISABLE_BINDING_CACHE 禁用、MODEL_BONES_BINDING_CACHE_TRACE 观察命中。无自动淘汰；规则变化更新 RULES_VERSION。P0 始终绕过缓存，缓存缺失、损坏、不可写时走正常求解。局部眼睑和独立部件在缓存之后装配。
-  - 在 prototype/gpui_viewport_check 运行 `cargo test --locked -p model-core --test binding_cache -- --ignored --nocapture` 检查两角色冷载、热载、导出逐位相同。GPU 检查使用 `cargo test --locked -p viewport-render -- service::inspection::tests inspect_switch_pose_reload_and_restore --include-ignored --test-threads=1`。桌面鼠标、缩放和布局需另验。
-- [x] **P0 蒙皮对照基线（2026-12-20）** — [实测报告](归档/P0-蒙皮权重与动作基线-20261220.md)。在 prototype/gpui_viewport_check 运行 `cargo test --locked -p model-core --bin p0_baseline` 和 `& ./tools/p0-baseline.ps1 -Runs 5`。每模型预热一次、独立进程交替五轮，使用现有标注，拆分通用求解与规则成本。新算法按同输入、同选区比较双臂上举、深蹲、下颌与指骨影响，保留旧规则原始结果。
+  - 在 projects/studio 运行 `cargo test --locked -p model-core --test binding_cache -- --ignored --nocapture` 检查两角色冷载、热载、导出逐位相同。GPU 检查使用 `cargo test --locked -p viewport-render -- service::inspection::tests inspect_switch_pose_reload_and_restore --include-ignored --test-threads=1`。桌面鼠标、缩放和布局需另验。
+- [x] **P0 蒙皮对照基线（2026-12-20）** — [实测报告](归档/P0-蒙皮权重与动作基线-20261220.md)。在 projects/studio 运行 `cargo test --locked -p model-core --bin p0_baseline` 和 `& ./tools/p0-baseline.ps1 -Runs 5`。每模型预热一次、独立进程交替五轮，使用现有标注，拆分通用求解与规则成本。新算法按同输入、同选区比较双臂上举、深蹲、下颌与指骨影响，保留旧规则原始结果。
 - [ ] **权重求解器换成扩散求解（热扩散 / 体素）** — 2026-12-19 评估后**后置**
   - 现状：`rig/skinning.rs::NearestSegmentSolver` = 点到骨段距离的反平方衰减 + 2 轮邻接平滑 + 腿部 `LegBands` 投影 + top-4 截断。它不知道表面连通性与遮挡，手指、下巴、躯干之间会串权重。
   - 评估数据：基准角色 `nren-12_preview.glb` 主体网格 45863 顶点 / 74293 三角 / 55 根变形骨，整包加载 2.2–2.5 s（含求解），权重检查 21/22，唯一 FAIL 是 `chin follows the jaw`（1850/3064）；导出模型 `role-1_export.glb` 26575 顶点 / 23 变形骨，加载约 0.8 s，检查 9/18。
@@ -483,7 +531,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
   - 完成条件：四根面部骨可生成、面部权重无撕裂、张嘴不拉长鼻梁。已满足（唇缝 + 内壁归属两轮修正后通过，jaw_open 嘴角目视无红线撕裂；真实嘴角仍为临时边界，见 P2 方案 §15）。
   - 遗留（已处理）：`规范/SHA-V1-骨架约定.md` §5.1 冻结骨名表已按 1.1 升版记录（30 根 = 23 deform + 7 control）；代码里 `--check` 报告头仍写「SHA Skeleton 1.0」，未改。
 - [x] **运行时分发方式落地（2026-12-15 完成）**
-  - 布局已定：`gpui_viewport_check.exe` 同级放 `runtime/mediapipe/libmediapipe.dll`、`runtime/models/face_landmarker.task`、`assets/characters/nren-12_preview.glb`、`assets/characters/nren-12_p1_rig_v1_sha_axes.json`。
+  - 布局已定：`studio.exe` 同级放 `runtime/mediapipe/libmediapipe.dll`、`runtime/models/face_landmarker.task`、`assets/characters/nren-12_preview.glb`、`assets/characters/nren-12_p1_rig_v1_sha_axes.json`。
   - `src/runtime.rs` 统一按 exe 相对路径解析资源（源码运行时向上查找工作区；可用 `MODEL_BONES_STUDIO_ROOT` 覆盖），不再使用 `CARGO_MANIFEST_DIR`；报告落盘也从 exe 同级 `artifacts/` 开始查找。
   - `mediapipe` 关闭默认 `download` feature，程序无联网下载分支；`--annotate-face` 在首次 dlopen 前设置 `MEDIAPIPE_LIB` 指向随包 DLL，显式环境变量优先。
   - 实测：独立临时目录仅放 exe + runtime/ + assets/，`--annotate-face` 478 landmarks、8 项面部锚点全部输出；`--check` 全链 33/33 通过，三份 artifacts 哈希与源码目录运行一致。
@@ -573,12 +621,12 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ### 阶段 A：workspace 骨架 + model-core 抽取（2026-12-15 完成）
 
-- [x] 把 `prototype/gpui_viewport_check` 升级为 Cargo workspace root，`model-core` 作为首个成员；根包（GUI 二进制）保留在 crate 根。显式配置 `[profile.dev.package.model-core] opt-level = 0`，覆盖通配的 `opt-level = 3`，避免成员 crate 全量带优化重编译。`viewport-render` / `studio-app` 推迟到阶段 B/C 需要时再建，避免空壳成员。
+- [x] 把 `projects/studio` 升级为 Cargo workspace root，`model-core` 作为首个成员；根包（GUI 二进制）保留在 crate 根。显式配置 `[profile.dev.package.model-core] opt-level = 0`，覆盖通配的 `opt-level = 3`，避免成员 crate 全量带优化重编译。`viewport-render` / `studio-app` 推迟到阶段 B/C 需要时再建，避免空壳成员。
 - [x] `model-core` 收纳无 GPU、无 GUI 的纯数据/算法：`config`、`loader`(+weights)、`rig/*`（landmarks / pose / skeleton / skinning）、`face/{bones,parts,shell}`、`pipeline`、`report`、`runtime`、`hand/bones`。逐个把 `pub(crate)` 提升为 `pub`（loader 42 处 + pipeline 4 处），并确认没有反向引用 gpui 或 wgpu。
 - [x] 破解 `loader → hand_bones → face_shot::FaceFrame` 循环：`FaceFrame`、`HandLandmark`、`HandDetection` 都是纯数据（Vec/Mat4/f32），下沉为 core 的 `face/frame.rs` 与 `hand/landmark.rs`；GPU 宿主侧 `face/shot.rs`、`hand/landmarker.rs` 改为 re-export，保持 `crate::face_shot::FaceFrame` 等路径不变。
 - [x] 主 crate `main.rs` 用 `pub use model_core::{config,loader,pipeline,report,runtime}` + 别名（`pose`/`skeleton`/`skinning`/`face_bones`/`hand_bones` 等）替代原 `mod` 声明，使宿主机内 122 处 `crate::` 引用原样有效；删除已搬走的重复源文件。
 - [x] `hand/bake.rs` / `hand/landmarker.rs`（MediaPipe FFI + 渲染出图）与 `face/{annotate,pose,shot}`（GPU 出图）暂留宿主层，阶段 B 再定归属。
-- [x] 验收：`cargo check --locked` 无警告；`model-core` 单测 3/3 通过（骨名唯一、链到 root、shader 数组与 JOINT_COUNT 一致）；`--check` 全链通过（骨架 8/8、权重 17/17 含眉周、姿态 12/12 + 手指 20/20）。三份 artifacts 哈希与原始代码对照逐字节一致：`p1-1=261A0F07`、`p1-2=D3EB2AB8`、`p1-4=8B7488AF`（此前记忆里的 `15252D60`/`6A7A2A55` 是 P2-6 之前的旧基线，已作废）。`cargo tree -p model-core` 确认无 gpui / wgpu / mediapipe / libloading / pollster——core 可被任意宿主复用。改造前源码备份在 `prototype/gpui_viewport_check_pre_refactor_backup.tar.gz`。
+- [x] 验收：`cargo check --locked` 无警告；`model-core` 单测 3/3 通过（骨名唯一、链到 root、shader 数组与 JOINT_COUNT 一致）；`--check` 全链通过（骨架 8/8、权重 17/17 含眉周、姿态 12/12 + 手指 20/20）。三份 artifacts 哈希与原始代码对照逐字节一致：`p1-1=261A0F07`、`p1-2=D3EB2AB8`、`p1-4=8B7488AF`（此前记忆里的 `15252D60`/`6A7A2A55` 是 P2-6 之前的旧基线，已作废）。`cargo tree -p model-core` 确认无 gpui / wgpu / mediapipe / libloading / pollster——core 可被任意宿主复用。改造前源码备份在 `projects/studio_pre_refactor_backup.tar.gz`。
 
 ### 阶段 B：viewport-render crate（2026-12-15 完成）
 
@@ -636,7 +684,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 3. 标注确认闭环在变形质量处理之后回归：把 draft 骨架升级为确认流程产出，恢复「未确认候选不能生成正式骨架」门槛；候选生成器与数据约定保持不变。
 4. 导出验证阶段再选定实际下游运行时，检查 GLB、尺寸和骨架兼容性。
 
-  - 手部动态变形回归见 [STATUS.md](STATUS.md) D 节「蒙皮权重手部修复」及 `prototype/gpui_viewport_check/artifacts/p1-4-probe-report.txt` 中的 `stretch_l/r`。
+  - 手部动态变形回归见 [STATUS.md](STATUS.md) D 节「蒙皮权重手部修复」及 `projects/studio/artifacts/p1-4-probe-report.txt` 中的 `stretch_l/r`。
 
 ## 当前风险/限制
 
@@ -649,7 +697,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 - MediaPipe 手部检测对视角敏感：只认 pitch ≥ 0 一侧（严格阈值 18/18），pitch < 0 一侧 0/8。**注意这一侧实测是手背**（掌心朝 −Z），此前文档叫「掌侧」；烘焙出的 21 点落在背侧皮肤上，加载时用指骨截面校正，截面不可靠时保留原链。标注流程必须显式取该视角并把所用视角记入报告。
 - 对掌穿插仍需人工复核。2026-12-18 二次修复后，掌面深度审计标记左手 9/234、右手 0/210 个拇指顶点，左侧最大深度 0.0067（SHA 单位）。该统计是局部深度估算。
 - 面部表情的**接口可用**与**生成能力**均已 pass：眨眼靠头壳内的上睑权重带驱动（绕眼球球心横轴 52° 全闭），张嘴按唇缝分区（缝两端内两源距离竞争的内壁归属 + 端点外径向软过渡）露出口腔，jaw_open 嘴角目视无红线撕裂；残留限制是真实嘴角仍以检出缝两端作临时边界（左右不对称），后续人工标注真实嘴角。表情细节已由 51 个非空形态键覆盖；`tongueOut` 仍为空键。
-- libmediapipe 运行时库约 27.4MB 已放入 `prototype/gpui_viewport_check/runtime/mediapipe/`，随包分发只需复制 `runtime/` 与 `assets/`；crate 的 `download` feature 已关闭，缺 DLL 会直接报错。
+- libmediapipe 运行时库约 27.4MB 已放入 `projects/studio/runtime/mediapipe/`，随包分发只需复制 `runtime/` 与 `assets/`；crate 的 `download` feature 已关闭，缺 DLL 会直接报错。
 - `规范/SHA-V1-骨架约定.md` §5.1 已升到 60 根（SHA 1.2，含每手 15 指骨），代码侧 `config::JOINT_COUNT = 60`、`--check` 报告头与层级断言同步写 1.2，`annotations.rs` 的 `SKELETON_STANDARD` 也升为 `SHA-Skeleton-1.2`。新基线：`p1-1` = `261A0F07`、`p1-2` = `D3EB2AB8`、`p1-4` = `8B7488AF`（P2-6 骨名表 deform/control 标记与眉周权重带变更后的基线；此前记忆中的 `15252D60` / `6A7A2A55` 及更早的 `2801E60A` / `584E118D` / `2DD4630B` 均已作废）。
 - 当前源场景为 Z-up；Studio 内部约定已固定为右手 +Z-up。下游如采用不同轴向，在 P3 导出适配时转换。
 

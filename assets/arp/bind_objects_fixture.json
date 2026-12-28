@@ -1,0 +1,7109 @@
+{
+ "source": "auto_rig_pro_master 3.78.46 add_armature_modifiers / bind_finalize / bind_parent / bind tail sequence",
+ "blender": "5.2.3 LTS",
+ "auto_rig_sha256": "f64525fcb04e4b5fbf008b3e696151d05a4cd836c0bf2040c2762db38838a232",
+ "cases": [
+  {
+   "id": "mods_empty",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": true
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": true,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "mods_mirror_stack",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": false,
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "m1",
+       "type": "MIRROR"
+      },
+      {
+       "name": "bev",
+       "type": "BEVEL"
+      },
+      {
+       "name": "m2",
+       "type": "MIRROR"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m2",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "m2",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "mods_rig_add",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": true,
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "m1",
+       "type": "MIRROR"
+      },
+      {
+       "name": "bev",
+       "type": "BEVEL"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "rig_add": "rig_add",
+    "bind_rig": true,
+    "bind_rig_add": true
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": true,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig_add",
+         "type": "ARMATURE",
+         "object": "rig_add",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": true,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": true,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "mods_existing_rig_null",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": true,
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "object": null,
+       "preserve": false,
+       "editmode": false,
+       "on_cage": false
+      },
+      {
+       "name": "bev",
+       "type": "BEVEL"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": null,
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "mods_existing_rig_other",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": true,
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "object": "other_rig",
+       "preserve": false,
+       "editmode": false,
+       "on_cage": false
+      },
+      {
+       "name": "bev",
+       "type": "BEVEL"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "other_rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "other_rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         2.0,
+         0.0,
+         0.0,
+         3.0
+        ],
+        [
+         0.0,
+         2.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         2.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "other_rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "other_rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         2.0,
+         0.0,
+         0.0,
+         3.0
+        ],
+        [
+         0.0,
+         2.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         2.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "mods_existing_rig_add",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": true,
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "object": null,
+       "preserve": false,
+       "editmode": false,
+       "on_cage": false
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "rig_add": "rig_add",
+    "bind_rig": true,
+    "bind_rig_add": true
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig_add",
+         "type": "ARMATURE",
+         "object": null,
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": true,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "rig_add",
+         "type": "ARMATURE",
+         "object": null,
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": true,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": true,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "mods_remove_current",
+   "call": "add_armature_modifiers",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "preserve": true,
+    "remove_current": true,
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "a1",
+       "type": "ARMATURE",
+       "object": "rig"
+      },
+      {
+       "name": "a2",
+       "type": "ARMATURE",
+       "object": null
+      },
+      {
+       "name": "bev",
+       "type": "BEVEL"
+      },
+      {
+       "name": "m1",
+       "type": "MIRROR"
+      },
+      {
+       "name": "a3",
+       "type": "ARMATURE",
+       "object": "rig"
+      },
+      {
+       "name": "m2",
+       "type": "MIRROR"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "a1",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "a2",
+         "type": "ARMATURE",
+         "object": null,
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "a3",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m2",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "m2",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": true,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": []
+    }
+   }
+  },
+  {
+   "id": "parent_enabled",
+   "call": "bind_parent",
+   "error": "",
+   "settings": {
+    "parent_bound_objects": true,
+    "engine": "HEAT_MAP",
+    "active": "body",
+    "selected": [
+     "body",
+     "anchor"
+    ]
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false,
+    "obj_to_skin_save": [
+     "body",
+     "prop"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "anchor",
+       "type": "EMPTY",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.872586727142334,
+         -0.5501917600631714,
+         0.43670132756233215,
+         -2.0
+        ],
+        [
+         0.5792590379714966,
+         1.9128501415252686,
+         -0.07391402870416641,
+         1.0
+        ],
+        [
+         -0.3973386585712433,
+         0.19568681716918945,
+         1.9503405094146729,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": "anchor",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.8023951053619385,
+         -0.3699667453765869,
+         0.4682806432247162,
+         -1.5045921802520752
+        ],
+        [
+         0.4717649519443512,
+         0.873789370059967,
+         -0.11802498996257782,
+         1.5489563941955566
+        ],
+        [
+         -0.36551332473754883,
+         0.3156210780143738,
+         0.8756616115570068,
+         0.614969789981842
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         -0.0,
+         0.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         1.0,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         -0.0,
+         1.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "rig",
+     "objects": [
+      {
+       "name": "anchor",
+       "type": "EMPTY",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.872586727142334,
+         -0.5501917600631714,
+         0.43670132756233215,
+         -2.0
+        ],
+        [
+         0.5792590379714966,
+         1.9128501415252686,
+         -0.07391402870416641,
+         1.0
+        ],
+        [
+         -0.3973386585712433,
+         0.19568681716918945,
+         1.9503405094146729,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": "rig",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156244277954102,
+         -0.009119520895183086,
+         3.999999761581421
+        ],
+        [
+         0.45255523920059204,
+         0.5203917622566223,
+         -0.32472559809684753,
+         -0.9999997019767761
+        ],
+        [
+         0.3952496349811554,
+         0.41782110929489136,
+         0.38009220361709595,
+         0.4999999701976776
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         0.633709192276001,
+         -0.19602923095226288,
+         -0.06655561178922653,
+         -0.041983917355537415
+        ],
+        [
+         0.3857218325138092,
+         1.163040041923523,
+         0.24709603190422058,
+         -3.453089952468872
+        ],
+        [
+         0.017381276935338974,
+         -0.10935540497303009,
+         0.487585186958313,
+         -1.2614260911941528
+        ],
+        [
+         -0.0,
+         -0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": "rig",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.8023949861526489,
+         -0.36996668577194214,
+         0.4682805836200714,
+         -1.5045920610427856
+        ],
+        [
+         0.4717649519443512,
+         0.873789370059967,
+         -0.11802501231431961,
+         1.5489566326141357
+        ],
+        [
+         -0.36551332473754883,
+         0.315621018409729,
+         0.8756615519523621,
+         0.6149697303771973
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         0.633709192276001,
+         -0.19602923095226288,
+         -0.06655561178922653,
+         -0.041983917355537415
+        ],
+        [
+         0.3857218325138092,
+         1.163040041923523,
+         0.24709603190422058,
+         -3.453089952468872
+        ],
+        [
+         0.017381276935338974,
+         -0.10935540497303009,
+         0.487585186958313,
+         -1.2614260911941528
+        ],
+        [
+         -0.0,
+         -0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   }
+  },
+  {
+   "id": "parent_disabled_heat",
+   "call": "bind_parent",
+   "error": "",
+   "settings": {
+    "parent_bound_objects": false,
+    "engine": "HEAT_MAP",
+    "active": "body",
+    "selected": [
+     "body",
+     "anchor"
+    ]
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false,
+    "obj_to_skin_save": [
+     "body",
+     "prop"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "anchor",
+       "type": "EMPTY",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.872586727142334,
+         -0.5501917600631714,
+         0.43670132756233215,
+         -2.0
+        ],
+        [
+         0.5792590379714966,
+         1.9128501415252686,
+         -0.07391402870416641,
+         1.0
+        ],
+        [
+         -0.3973386585712433,
+         0.19568681716918945,
+         1.9503405094146729,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": "anchor",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.8023951053619385,
+         -0.3699667453765869,
+         0.4682806432247162,
+         -1.5045921802520752
+        ],
+        [
+         0.4717649519443512,
+         0.873789370059967,
+         -0.11802498996257782,
+         1.5489563941955566
+        ],
+        [
+         -0.36551332473754883,
+         0.3156210780143738,
+         0.8756616115570068,
+         0.614969789981842
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         -0.0,
+         0.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         1.0,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         -0.0,
+         1.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "anchor",
+       "type": "EMPTY",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.872586727142334,
+         -0.5501917600631714,
+         0.43670132756233215,
+         -2.0
+        ],
+        [
+         0.5792590379714966,
+         1.9128501415252686,
+         -0.07391402870416641,
+         1.0
+        ],
+        [
+         -0.3973386585712433,
+         0.19568681716918945,
+         1.9503405094146729,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": "anchor",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.8023951053619385,
+         -0.3699667453765869,
+         0.4682806432247162,
+         -1.5045921802520752
+        ],
+        [
+         0.4717649519443512,
+         0.873789370059967,
+         -0.11802498996257782,
+         1.5489563941955566
+        ],
+        [
+         -0.36551332473754883,
+         0.3156210780143738,
+         0.8756616115570068,
+         0.614969789981842
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         -0.0,
+         0.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         1.0,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         -0.0,
+         1.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   }
+  },
+  {
+   "id": "parent_disabled_vhds",
+   "call": "bind_parent",
+   "error": "",
+   "settings": {
+    "parent_bound_objects": false,
+    "engine": "VHDS",
+    "active": "body",
+    "selected": [
+     "body",
+     "anchor"
+    ]
+   },
+   "state": {
+    "rig": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false,
+    "obj_to_skin_save": [
+     "body",
+     "prop"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "anchor",
+       "type": "EMPTY",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.872586727142334,
+         -0.5501917600631714,
+         0.43670132756233215,
+         -2.0
+        ],
+        [
+         0.5792590379714966,
+         1.9128501415252686,
+         -0.07391402870416641,
+         1.0
+        ],
+        [
+         -0.3973386585712433,
+         0.19568681716918945,
+         1.9503405094146729,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": "anchor",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.8023951053619385,
+         -0.3699667453765869,
+         0.4682806432247162,
+         -1.5045921802520752
+        ],
+        [
+         0.4717649519443512,
+         0.873789370059967,
+         -0.11802498996257782,
+         1.5489563941955566
+        ],
+        [
+         -0.36551332473754883,
+         0.3156210780143738,
+         0.8756616115570068,
+         0.614969789981842
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         -0.0,
+         0.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         1.0,
+         -0.0,
+         0.0
+        ],
+        [
+         0.0,
+         -0.0,
+         1.0,
+         -0.0
+        ],
+        [
+         -0.0,
+         0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "anchor",
+       "type": "EMPTY",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.872586727142334,
+         -0.5501917600631714,
+         0.43670132756233215,
+         -2.0
+        ],
+        [
+         0.5792590379714966,
+         1.9128501415252686,
+         -0.07391402870416641,
+         1.0
+        ],
+        [
+         -0.3973386585712433,
+         0.19568681716918945,
+         1.9503405094146729,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912591218948364,
+         -1.1156245470046997,
+         -0.00911952368915081,
+         4.0
+        ],
+        [
+         0.45255523920059204,
+         0.5203917622566223,
+         -0.32472559809684753,
+         -1.0
+        ],
+        [
+         0.3952496647834778,
+         0.41782113909721375,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.8023950457572937,
+         -0.3699667155742645,
+         0.4682806134223938,
+         -1.5045921802520752
+        ],
+        [
+         0.4717649519443512,
+         0.873789370059967,
+         -0.11802500486373901,
+         1.5489563941955566
+        ],
+        [
+         -0.3655133545398712,
+         0.3156210482120514,
+         0.8756616115570068,
+         0.614969789981842
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   }
+  },
+  {
+   "id": "finalize_rig_add",
+   "call": "bind_finalize",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "selected": [
+     "body",
+     "rig",
+     "rig_add"
+    ],
+    "initial_mods": {
+     "body": [
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "object": "rig"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "rig_add": "rig_add",
+    "obj_to_skin_save": [
+     "body"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "rig",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": true,
+       "hide_get": true,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body"
+     ]
+    }
+   }
+  },
+  {
+   "id": "finalize_proxy",
+   "call": "bind_finalize",
+   "error": "",
+   "settings": {
+    "active": "body",
+    "selected": [
+     "body",
+     "rig_local",
+     "rig"
+    ],
+    "initial_mods": {
+     "body": [
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "object": "rig_local"
+      },
+      {
+       "name": "null_arm",
+       "type": "ARMATURE",
+       "object": null
+      },
+      {
+       "name": "other",
+       "type": "ARMATURE",
+       "object": "other_rig"
+      },
+      {
+       "name": "bev",
+       "type": "BEVEL"
+      }
+     ],
+     "unlisted": [
+      {
+       "name": "arm",
+       "type": "ARMATURE",
+       "object": "rig_local"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig_local",
+    "rig_original": "rig",
+    "obj_to_skin_save": [
+     "body"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig_local",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "null_arm",
+         "type": "ARMATURE",
+         "object": null,
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "other",
+         "type": "ARMATURE",
+         "object": "other_rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "other_rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "REST",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig_local",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.5
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "REST",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "unlisted",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         -2.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         2.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "arm",
+         "type": "ARMATURE",
+         "object": "rig_local",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig_local",
+     "rig_add": null,
+     "rig_original": "rig",
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "rig",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "null_arm",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "other",
+         "type": "ARMATURE",
+         "object": "other_rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "bev",
+         "type": "BEVEL",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "other_rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "unlisted",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         -2.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         2.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "arm",
+         "type": "ARMATURE",
+         "object": null,
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": "rig",
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body"
+     ]
+    }
+   }
+  },
+  {
+   "id": "sequence_default",
+   "call": "sequence",
+   "error": "",
+   "settings": {
+    "engine": "HEAT_MAP",
+    "preserve": true,
+    "parent_bound_objects": true,
+    "active": "body",
+    "selected": [
+     "body",
+     "prop"
+    ],
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      },
+      {
+       "name": "m1",
+       "type": "MIRROR"
+      },
+      {
+       "name": "old_arm",
+       "type": "ARMATURE",
+       "object": "other_rig"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig",
+    "rig_add": "rig_add",
+    "bind_rig": true,
+    "bind_rig_add": true,
+    "obj_to_skin_save": [
+     "body",
+     "prop"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "old_arm",
+         "type": "ARMATURE",
+         "object": "other_rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "other_rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         -1.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         2.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "REST",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.20000000298023224
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": true,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "rig",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": "rig",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156244277954102,
+         -0.009119520895183086,
+         3.999999761581421
+        ],
+        [
+         0.45255523920059204,
+         0.5203917622566223,
+         -0.32472559809684753,
+         -0.9999997019767761
+        ],
+        [
+         0.3952496349811554,
+         0.41782110929489136,
+         0.38009220361709595,
+         0.4999999701976776
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         0.633709192276001,
+         -0.19602923095226288,
+         -0.06655561178922653,
+         -0.041983917355537415
+        ],
+        [
+         0.3857218325138092,
+         1.163040041923523,
+         0.24709603190422058,
+         -3.453089952468872
+        ],
+        [
+         0.017381276935338974,
+         -0.10935540497303009,
+         0.487585186958313,
+         -1.2614260911941528
+        ],
+        [
+         -0.0,
+         -0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": [
+        {
+         "name": "m1",
+         "type": "MIRROR",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig_add",
+         "type": "ARMATURE",
+         "object": "rig_add",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": true,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        },
+        {
+         "name": "old_arm",
+         "type": "ARMATURE",
+         "object": "other_rig",
+         "preserve": false,
+         "editmode": false,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "other_rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "prop",
+       "type": "MESH",
+       "parent": "rig",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.9999999403953552,
+         -1.5366822481155396e-08,
+         -7.450580596923828e-09,
+         -0.9999998807907104
+        ],
+        [
+         1.4435499906539917e-08,
+         1.0,
+         -1.4901161193847656e-08,
+         0.5000002384185791
+        ],
+        [
+         0.0,
+         0.0,
+         0.9999999403953552,
+         1.9999998807907104
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         0.633709192276001,
+         -0.19602923095226288,
+         -0.06655561178922653,
+         -0.041983917355537415
+        ],
+        [
+         0.3857218325138092,
+         1.163040041923523,
+         0.24709603190422058,
+         -3.453089952468872
+        ],
+        [
+         0.017381276935338974,
+         -0.10935540497303009,
+         0.487585186958313,
+         -1.2614260911941528
+        ],
+        [
+         -0.0,
+         -0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      },
+      {
+       "name": "rig_add",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.20000000298023224
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": true,
+       "hide_get": true,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": "rig_add",
+     "rig_original": null,
+     "bind_rig": true,
+     "bind_rig_add": true,
+     "obj_to_skin_save": [
+      "body",
+      "prop"
+     ]
+    }
+   }
+  },
+  {
+   "id": "sequence_proxy",
+   "call": "sequence",
+   "error": "",
+   "settings": {
+    "engine": "HEAT_MAP",
+    "preserve": true,
+    "parent_bound_objects": true,
+    "active": "body",
+    "selected": [
+     "body"
+    ],
+    "initial_mods": {
+     "body": [
+      {
+       "name": "sub",
+       "type": "SUBSURF"
+      }
+     ]
+    }
+   },
+   "state": {
+    "rig": "rig_local",
+    "rig_original": "rig",
+    "bind_rig": true,
+    "bind_rig_add": false,
+    "obj_to_skin_save": [
+     "body"
+    ]
+   },
+   "before": {
+    "scene": {
+     "active": "body",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156245470046997,
+         -0.009119486436247826,
+         4.0
+        ],
+        [
+         0.4525552988052368,
+         0.520391583442688,
+         -0.3247256278991699,
+         -1.0
+        ],
+        [
+         0.39524969458580017,
+         0.41782107949256897,
+         0.38009223341941833,
+         0.5
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": [
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "REST",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      },
+      {
+       "name": "rig_local",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.5
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "REST",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": false,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig_local",
+     "rig_add": null,
+     "rig_original": "rig",
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body"
+     ]
+    }
+   },
+   "after": {
+    "scene": {
+     "active": "rig",
+     "objects": [
+      {
+       "name": "body",
+       "type": "MESH",
+       "parent": "rig",
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         0.35912588238716125,
+         -1.1156244277954102,
+         -0.009119520895183086,
+         3.999999761581421
+        ],
+        [
+         0.45255523920059204,
+         0.5203917622566223,
+         -0.32472559809684753,
+         -0.9999997019767761
+        ],
+        [
+         0.3952496349811554,
+         0.41782110929489136,
+         0.38009220361709595,
+         0.4999999701976776
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         0.633709192276001,
+         -0.19602923095226288,
+         -0.06655561178922653,
+         -0.041983917355537415
+        ],
+        [
+         0.3857218325138092,
+         1.163040041923523,
+         0.24709603190422058,
+         -3.453089952468872
+        ],
+        [
+         0.017381276935338974,
+         -0.10935540497303009,
+         0.487585186958313,
+         -1.2614260911941528
+        ],
+        [
+         -0.0,
+         -0.0,
+         -0.0,
+         1.0
+        ]
+       ],
+       "pose_position": null,
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": [
+        {
+         "name": "rig",
+         "type": "ARMATURE",
+         "object": "rig",
+         "preserve": true,
+         "editmode": true,
+         "on_cage": true,
+         "show_viewport": true
+        },
+        {
+         "name": "sub",
+         "type": "SUBSURF",
+         "object": null,
+         "preserve": false,
+         "editmode": true,
+         "on_cage": false,
+         "show_viewport": true
+        }
+       ]
+      },
+      {
+       "name": "rig",
+       "type": "ARMATURE",
+       "parent": null,
+       "parent_type": "OBJECT",
+       "matrix_world": [
+        [
+         1.4258456230163574,
+         0.24686197936534882,
+         0.0695251002907753,
+         1.0
+        ],
+        [
+         -0.4410657584667206,
+         0.7443456649780273,
+         -0.4374215602874756,
+         2.0
+        ],
+        [
+         -0.14975012838840485,
+         0.15814147889614105,
+         1.9503405094146729,
+         3.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "parent_inverse": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "pose_position": "POSE",
+       "hide_viewport": false,
+       "hide_get": false,
+       "selected": true,
+       "modifiers": []
+      }
+     ]
+    },
+    "state": {
+     "rig": "rig",
+     "rig_add": null,
+     "rig_original": "rig",
+     "bind_rig": true,
+     "bind_rig_add": false,
+     "obj_to_skin_save": [
+      "body"
+     ]
+    }
+   }
+  }
+ ]
+}

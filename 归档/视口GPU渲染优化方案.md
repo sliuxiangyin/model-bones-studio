@@ -4,7 +4,7 @@
 
 - 日期：2026-12-16
 - 状态：**P0 + P1 + P2 + P3 已实施**（2026-12-16）；GUI 实机手感/帧时间仍待人工确认
-- 适用范围：`prototype/gpui_viewport_check`（workspace 成员 `crates/viewport-render`、`crates/model-core`）
+- 适用范围：`projects/studio`（workspace 成员 `crates/viewport-render`、`crates/model-core`）
 
 ## 0. 结论先行
 
@@ -151,7 +151,7 @@ GPU render → swapchain: 0.43 ms | WGPU adapter: NVIDIA GeForce RTX 3050 Laptop
 每阶段固定回归：
 
 ```bash
-cd prototype/gpui_viewport_check
+cd projects/studio
 CARGO_TARGET_DIR=target-verify cargo check --locked
 CARGO_TARGET_DIR=target-verify cargo test --locked
 CARGO_TARGET_DIR=target-verify cargo run --locked -- --check

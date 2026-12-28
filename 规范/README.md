@@ -12,7 +12,7 @@
 | [八点动态嘴型约束定稿-V1.0.md](八点动态嘴型约束定稿-V1.0.md) | FaceIt 张嘴外部皮肤的 8 点动态轮廓约束、冻结参数与回退 | V1.0，`role-1_export` 定稿 |
 | [SHA-V1-骨架约定.md](SHA-V1-骨架约定.md) | 内部骨架、坐标与骨名契约 | SHA Skeleton 1.2（1.0 + P2 面部骨 + 每手 15 指骨）；Studio 内部口径，不是 Unity/Unreal/Godot 的导出规范 |
 | [UI-样式规范-gpui-kit-1.0.md](UI-样式规范-gpui-kit-1.0.md) | 界面样式、组件与主题用法（规范 1.1，含检查器字号与颜色表） | gpui-kit 1.0.0；界面改动以此为准，不回退到散落的手写 `rgb()` |
-| [脚本落位规范-V1.0.md](脚本落位规范-V1.0.md) | 脚本创建目录、命名与校验口径 | V1.0，只允许 `tools/` 与 `prototype/*/tools/`；`ai-index check` 拦截越界脚本 |
+| [脚本落位规范-V1.0.md](脚本落位规范-V1.0.md) | 脚本创建目录、命名与校验口径 | V1.0，只允许 `tools/` 与 `projects/*/tools/`；`ai-index check` 拦截越界脚本 |
 
 ## 规则
 

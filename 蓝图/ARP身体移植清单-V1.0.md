@@ -90,9 +90,9 @@
 
 - `assets/arp/body_datas.json`：身体数据表 109 项（头部仅 body head）。
 - `assets/arp/human_template.json`：human 模板快照。
-- `prototype/gpui_viewport_check/tools/arp_reference.py`：后台 Blender 提取脚本（`-- template|datas`）；模板 JSON 含 `initial_dimensions`。
-- `prototype/gpui_viewport_check/tools/arp_match_ref_fixture.py`：后台 Blender 运行原版 `_match_ref`（BODY、无镜像、LEGACY 手指）生成 `assets/arp/match_ref_fixture.json`。
-- `prototype/gpui_viewport_check/crates/model-core/src/arp/`：`datas`/`template` 只读数据；`math`（Blender roll 数学逐行移植）、`ref_rig`（EditBone 赋值语义）、`body_markers`（`*_auto` 标记集合）、`match_ref`+`match_ref_hand`（`_match_ref` BODY 分支，左右各自拟合、LEGACY 手指、`fac=1` 初始缩放）、`match_ref_fixture`（对齐原版夹具的逐骨对照测试）。
+- `projects/studio/tools/arp_reference.py`：后台 Blender 提取脚本（`-- template|datas`）；模板 JSON 含 `initial_dimensions`。
+- `projects/studio/tools/arp_match_ref_fixture.py`：后台 Blender 运行原版 `_match_ref`（BODY、无镜像、LEGACY 手指）生成 `assets/arp/match_ref_fixture.json`。
+- `projects/studio/crates/model-core/src/arp/`：`datas`/`template` 只读数据；`math`（Blender roll 数学逐行移植）、`ref_rig`（EditBone 赋值语义）、`body_markers`（`*_auto` 标记集合）、`match_ref`+`match_ref_hand`（`_match_ref` BODY 分支，左右各自拟合、LEGACY 手指、`fac=1` 初始缩放）、`match_ref_fixture`（对齐原版夹具的逐骨对照测试）。
 
 **阶段 1 已验证 / 待办**
 - 已验证：`match_ref` 后 339 骨的 head/tail/roll/X 轴/Z 轴与后台 Blender 原版夹具一致（容差 5e-4）；初始缩放 = `body.dimensions[2] / 1.8392913`（human.blend 打开的模板包围盒 Z，含自定义形状与约束）。

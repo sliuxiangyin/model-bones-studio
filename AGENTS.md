@@ -7,8 +7,8 @@
 ~~~powershell
 cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml
 tools\bin\ai-index.exe list
-tools\bin\ai-index.exe --project turn_manager outline src/manager.rs
-tools\bin\ai-index.exe --project gpui_viewport_check symbol sculpt_pointer
+tools\bin\ai-index.exe --project studio outline src/app/controls.rs
+tools\bin\ai-index.exe --project studio symbol sculpt_pointer
 ~~~
 
 按需替换子命令为 module、outline、symbol、show。源码路径相对所选项目。修改后运行该项目的 update 和 check。全仓维护或首次初始化才使用以下两条命令，check 只校验不修复，同时核对文档里的链接、路径和 cargo 命令。
@@ -18,10 +18,10 @@ tools\bin\ai-index.exe update --all
 tools\bin\ai-index.exe check --all
 ~~~
 
-二进制在 tools\bin\ai-index.exe，不入库；本机可用 build-ai-index.ps1 脚本生成，该脚本只留本地、不随库上传，团队与新克隆用 cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml；改动 tools\ai-index\src 后重新构建。在 prototype 的直接子项目内用 ..\..\tools\bin\ai-index.exe 即可省略 --project。其他 shell 及参数说明见 [共享工具](.ai/INDEX.md)。
+二进制在 tools\bin\ai-index.exe，不入库；本机可用 build-ai-index.ps1 脚本生成，该脚本只留本地、不随库上传，团队与新克隆用 cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml；改动 tools\ai-index\src 后重新构建。在 projects 的直接子项目内用 ..\..\tools\bin\ai-index.exe 即可省略 --project。其他 shell 及参数说明见 [共享工具](.ai/INDEX.md)。
 
 文档分层：根目录只留状态与执行入口，功能状态只认 [STATUS.md](STATUS.md)，执行过程看 [TODO-实施计划.md](TODO-实施计划.md)；冻结契约在 [规范/](规范/README.md)，未完成方案在 [蓝图/](蓝图/README.md)，历史过程在 [归档/](归档/README.md)，决策理由在 [决策记录/](决策记录/README.md)，整体索引见 [README.md](README.md)。新文档按此分层落位，不要往根目录加散文档。
 
-脚本落位：新建脚本只放 `tools/`（仓库级）或 `prototype/*/tools/`（项目级）；`assets/`、`artifacts/`、项目根目录和源码目录不放脚本，产物仍写各自的产物目录。脚本只留本地、不随库上传，只有 `tools/ai-index/` 的索引工具源码入库。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，`ai-index check` 会拦截越界脚本。
+脚本落位：新建脚本只放 `tools/`（仓库级）或 `projects/*/tools/`（项目级）；`assets/`、`artifacts/`、项目根目录和源码目录不放脚本，产物仍写各自的产物目录。脚本只留本地、不随库上传，只有 `tools/ai-index/` 的索引工具源码入库。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，`ai-index check` 会拦截越界脚本。
 
 交接按目标项目 .ai/HANDOFF.md 操作。新窗口可以直接说“继续 turn_manager 的 vad-delay，先核对项目和工作区”。不在项目间自动复制上下文。

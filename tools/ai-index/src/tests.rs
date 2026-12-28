@@ -75,7 +75,7 @@ fn query_refresh_and_ambiguity() -> Result<()> {
 }
 #[test]
 fn project_routes() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prototype/gpui_viewport_check");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../projects/studio");
     let dir = scratch();
     let (idx, _, _) = refresh(&dir.path().join("test.json"), &sources(&root)?, false)?;
     validate(&root, &idx)?;
@@ -99,7 +99,7 @@ fn scoped_selection_and_bulk_failures() -> Result<()> {
         "| `a` | rust |\n| `b` | rust |\n| `web` | docs |",
     )?;
     for id in ["a", "b", "web"] {
-        let root = repo.join("prototype").join(id);
+        let root = repo.join("projects").join(id);
         fs::create_dir_all(root.join(".ai/modules"))?;
         fs::write(root.join("AGENTS.md"), "")?;
         fs::write(root.join(".ai/HANDOFF.md"), "")?;
@@ -128,18 +128,18 @@ fn scoped_selection_and_bulk_failures() -> Result<()> {
             &args.iter().map(|v| v.to_string()).collect::<Vec<_>>(),
         )
     };
-    let a = repo.join("prototype/a/src");
+    let a = repo.join("projects/a/src");
     assert!(call(&repo, &["symbol", "main"]).is_err());
     assert!(call(&repo, &["--project", "../a", "update"]).is_err());
     assert!(call(&a, &["--project", "b", "check", "--all"]).is_err());
     call(&a, &["symbol", "a"])?;
     assert!(call(&a, &["symbol", "b"]).is_err());
-    assert!(!repo.join("prototype/b/.ai/generated").exists());
+    assert!(!repo.join("projects/b/.ai/generated").exists());
     call(&a, &["--project", "b", "symbol", "b"])?;
     call(&repo, &["update", "--all"])?;
-    assert!(!repo.join("prototype/web/.ai/generated").exists());
+    assert!(!repo.join("projects/web/.ai/generated").exists());
     assert!(call(&repo, &["check", "--all"]).is_err());
-    fs::write(repo.join("prototype/web/design.html"), "")?;
+    fs::write(repo.join("projects/web/design.html"), "")?;
     call(&repo, &["check", "--all"])?;
     Ok(())
 }
@@ -159,7 +159,7 @@ fn repo_marker_requires_projects_file() -> Result<()> {
 fn doc_links_paths_and_commands() -> Result<()> {
     let dir = scratch();
     let repo = dir.path().canonicalize()?;
-    let root = repo.join("prototype/demo");
+    let root = repo.join("projects/demo");
     fs::create_dir_all(root.join(".ai"))?;
     fs::create_dir_all(root.join("src"))?;
     fs::create_dir_all(root.join("tests"))?;
@@ -208,22 +208,22 @@ fn script_placement_is_enforced() -> Result<()> {
     let dir = scratch();
     let repo = dir.path().canonicalize()?;
     fs::create_dir_all(repo.join("tools"))?;
-    fs::create_dir_all(repo.join("prototype/a/tools"))?;
-    fs::create_dir_all(repo.join("prototype/a/artifacts"))?;
-    fs::create_dir_all(repo.join("prototype/ui-design/controller-example-assets"))?;
+    fs::create_dir_all(repo.join("projects/a/tools"))?;
+    fs::create_dir_all(repo.join("projects/a/artifacts"))?;
+    fs::create_dir_all(repo.join("projects/ui-design/controller-example-assets"))?;
     fs::write(repo.join("tools/ok.ps1"), "")?;
-    fs::write(repo.join("prototype/a/tools/ok.py"), "")?;
+    fs::write(repo.join("projects/a/tools/ok.py"), "")?;
     fs::write(
-        repo.join("prototype/ui-design/controller-example-assets/demo.js"),
+        repo.join("projects/ui-design/controller-example-assets/demo.js"),
         "",
     )?;
     assert!(layout::repo_issues(&repo).is_empty());
-    fs::write(repo.join("prototype/a/artifacts/stray.py"), "")?;
-    fs::write(repo.join("prototype/a/loose.ps1"), "")?;
+    fs::write(repo.join("projects/a/artifacts/stray.py"), "")?;
+    fs::write(repo.join("projects/a/loose.ps1"), "")?;
     let issues = layout::repo_issues(&repo);
     assert_eq!(issues.len(), 2, "{issues:?}");
-    assert!(issues[0].contains("prototype/a/artifacts/stray.py"));
-    assert!(issues[1].contains("prototype/a/loose.ps1"));
+    assert!(issues[0].contains("projects/a/artifacts/stray.py"));
+    assert!(issues[1].contains("projects/a/loose.ps1"));
     Ok(())
 }
 

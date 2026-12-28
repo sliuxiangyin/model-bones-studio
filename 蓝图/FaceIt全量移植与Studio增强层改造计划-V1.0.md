@@ -69,7 +69,7 @@ P0 将下列 12 组展开到每个操作、属性、预设、动态注册项、�
 
 ## 4. 代码职责
 
-以下路径相对 `prototype/gpui_viewport_check/`。
+以下路径相对 `projects/studio/`。
 
 - `crates/model-core/src/face/` 负责标注、骨架、求值、蒙皮、表情及烘焙。先核查 `rig_fit.rs`、`pose_bake.rs`、`jaw_native.rs`、`jaw_package.rs`、`lip_eight.rs` 及 `crates/model-core/src/loader/jaw_heat.rs`。区分等效实现、模板近似、结果回放和自研校正，复用已验证的公共算子。
 - `crates/viewport-render` 只消费正式求值结果，保持网格与贴图层映射稳定。缓存以网格、标注、骨架、权重、动作及算法版本为依据，按实际依赖失效。

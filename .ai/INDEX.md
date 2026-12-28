@@ -25,6 +25,6 @@ cargo test --locked --manifest-path tools/ai-index/Cargo.toml
 
 扫描每个 Rust 项目的 src、tests、crates/*/{src,tests} 和 debugger/{src,tests} 下的 rs 与 wgsl。索引查定义，不推断调用关系或展开宏。查询源码时会刷新本项目 .ai/generated/index-v1.json。严格只读时使用地图和局部搜索。解析失败时不会用旧索引冒充最新结果。docs 项目只核对登记文件是否存在，无符号缓存。
 
-脚本落位由 check 一并校验：扫描全仓 ps1、py、sh、bat、cmd、js、cjs、mjs 文件，只允许出现在 `tools/` 或 `prototype/*/tools/`，越界报「脚本落位违规」；脚本只留本地、不随库上传，出现在 git 索引里报「脚本仍在 git 索引」。两种情况都返回非零退出码。口径见 [脚本落位规范](../规范/脚本落位规范-V1.0.md)。
+脚本落位由 check 一并校验：扫描全仓 ps1、py、sh、bat、cmd、js、cjs、mjs 文件，只允许出现在 `tools/` 或 `projects/*/tools/`，越界报「脚本落位违规」；脚本只留本地、不随库上传，出现在 git 索引里报「脚本仍在 git 索引」。两种情况都返回非零退出码。口径见 [脚本落位规范](../规范/脚本落位规范-V1.0.md)。
 
 新增 Rust 项目在 PROJECTS.md 注册，创建项目 AGENTS.md、.ai/HANDOFF.md、.ai/ROUTER.md 和模块表。照已有格式保留“首查”行与路由中的同名符号，每个源码路径只登记一次。新增扫描目录时同步修改工具与测试。业务验证由子项目单独执行。

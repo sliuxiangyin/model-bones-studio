@@ -27,7 +27,7 @@ fn registry(repo: &Path) -> Result<Vec<Project>> {
         };
         projects.push(Project {
             id: id.into(),
-            root: repo.join("prototype").join(id),
+            root: repo.join("projects").join(id),
             rust,
         });
     }

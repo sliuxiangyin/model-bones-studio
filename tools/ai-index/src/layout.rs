@@ -10,6 +10,7 @@ const SKIP_DIRS: &[&str] = &[
     ".workbuddy",
     ".box-agent",
     ".box-agent-scratch",
+    ".worktrees",
     "target",
     "target-verify",
     "node_modules",
@@ -20,7 +21,10 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 /// 例外文件：设计稿配套源码，不是工具脚本
-const EXEMPT: &[&str] = &["prototype/ui-design/controller-example-assets/demo.js"];
+const EXEMPT: &[&str] = &[
+    "projects/ui-design/controller-example-assets/demo.js",
+    "projects/ui-design/faceit-ui.js",
+];
 
 /// 是否为脚本文件
 fn is_script(path: &Path) -> bool {
@@ -29,7 +33,7 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|e| SCRIPT_EXTS.contains(&e))
 }
 
-/// 允许落位的脚本目录：仓库级 tools/ 与项目级 prototype/<项目>/tools/
+/// 允许落位的脚本目录：仓库级 tools/ 与项目级 projects/<项目>/tools/
 fn allowed(rel: &str) -> bool {
     if EXEMPT.contains(&rel) {
         return true;
@@ -38,7 +42,7 @@ fn allowed(rel: &str) -> bool {
     if parts.first() == Some(&"tools") {
         return true;
     }
-    parts.len() > 3 && parts[0] == "prototype" && parts[2] == "tools"
+    parts.len() > 3 && parts[0] == "projects" && parts[2] == "tools"
 }
 
 /// git 已跟踪的文件集合；不在 git 仓库或 git 不可用时返回空
@@ -100,7 +104,7 @@ pub(super) fn repo_issues(repo: &Path) -> Vec<String> {
     let mut issues = Vec::new();
     for rel in &scripts {
         if !allowed(rel) {
-            issues.push(format!("脚本落位违规：{rel} 只允许 tools/ 或 prototype/<项目>/tools/"));
+            issues.push(format!("脚本落位违规：{rel} 只允许 tools/ 或 projects/<项目>/tools/"));
         }
     }
     for rel in &scripts {

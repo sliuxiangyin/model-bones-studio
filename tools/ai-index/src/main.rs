@@ -154,12 +154,13 @@ fn validate(root: &Path, idx: &Index) -> Result<()> {
         let mut fields = entry.split('`').skip(1).step_by(2);
         let file = fields.next().context("missing entry path")?;
         let name = fields.next().context("missing entry symbol")?;
-        let route = router
-            .lines()
-            .find(|l| l.contains(&format!("(modules/{id}.md)")))
-            .context("missing route")?;
+        // 同一模块可能在 ROUTER 正文与路由表各出现一次，取同时写出入口符号的那一行。
+        let link = format!("(modules/{id}.md)");
+        let route_ok = router.lines().any(|l| {
+            l.contains(&link) && l.contains(&format!("`{name}`"))
+        });
         ensure!(
-            route.contains(&format!("`{name}`"))
+            route_ok
                 && doc.contains(&format!("| `{file}` |"))
                 && idx.get(file).is_some_and(|e| e.symbols.iter().any(|s| s
                     .name
