@@ -79,7 +79,7 @@ fn hanging_hand_and_thigh_stay_separate() {
     }
 }
 
-const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../assets/characters");
+const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../workspace/characters");
 
 #[test]
 #[ignore = "requires local role-1 GLBs and landmarks"]

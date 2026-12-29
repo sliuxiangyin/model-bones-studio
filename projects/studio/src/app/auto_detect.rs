@@ -103,9 +103,10 @@ fn run(
 ) -> Result<String> {
     match job {
         Job::Body => {
-            let (_, points, weak, _) = auto::preview(model, |s| progress(tx, s))?;
-            preview(tx, Preview::Body(points, weak));
-            Ok("身体识别完成 · 请核对并保存".into())
+            let (_, points, weak, _, arp) = auto::preview(model, |s| progress(tx, s))?;
+            let bones = arp.deform_bones;
+            preview(tx, Preview::Body(points, weak, arp));
+            Ok(format!("身体识别完成 · ARP 变形骨 {bones} 根 · 请核对并保存"))
         }
         Job::Face => {
             progress(tx, "面部 · 头部取景与地标识别");
@@ -118,11 +119,11 @@ fn run(
             let mut failures = Vec::new();
             if body {
                 match auto::preview(model, |s| progress(tx, s)) {
-                    Ok((_, points, weak, hands)) => {
+                    Ok((_, points, weak, hands, arp)) => {
                         anchors = Some(hands);
-                        preview(tx, Preview::Body(points, weak));
+                        preview(tx, Preview::Body(points, weak, arp));
                     }
-                    Err(e) => failures.push((0, format!("身体识别失败：{e}"))),
+                    Err(e) => failures.push((0, format!("身体识别失败（ARP）：{e}"))),
                 }
             }
             // Only parallelize read-only previews. Apply face before hands even if hands finish first.
@@ -179,9 +180,9 @@ fn run(
                 notes.push(match auto::run_with_hands(model, |s| progress(tx, s)) {
                     Ok((d, hands)) => {
                         anchors = Some(hands);
-                        format!("身体 {} 点", d.updated)
+                        format!("身体 {} 点 · ARP 变形骨 {} 根", d.updated, d.arp_bones)
                     }
-                    Err(e) => format!("身体待处理：{e}"),
+                    Err(e) => format!("身体待处理（ARP）：{e}"),
                 });
             }
             if face {
@@ -215,7 +216,7 @@ fn run(
 type SenderCommand = mpsc::Sender<crate::render::RenderCommand>;
 
 impl StudioPrototype {
-    /// 当前模型路径：视口里打开的就是它，没打开过就是随包默认模型。
+    /// 未选择模型时保持空工作区。
     pub(crate) fn current_model(&self) -> Option<std::path::PathBuf> {
         match self.model_path.clone() {
             Some(path) => Some(path),
@@ -495,7 +496,8 @@ impl StudioPrototype {
                     );
                     return true;
                 }
-                self.status = format!("模型含 {skins} 组蒙皮 · 当前使用{}", rig.binding_label);
+                let _ = rig;
+                self.status = format!("模型含 {skins} 组蒙皮 · 当前蒙皮 ARP Skeleton");
                 self.model_note = self.status.clone();
                 cx.notify();
                 return true;

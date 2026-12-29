@@ -14,7 +14,7 @@ struct CameraUniform {
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 
 struct JointsUniform {
-    matrices: array<mat4x4<f32>, 60>,
+    matrices: array<mat4x4<f32>, 128>,
 };
 @group(1) @binding(0) var<uniform> joints: JointsUniform;
 

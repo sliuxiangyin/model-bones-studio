@@ -640,7 +640,7 @@ mod tests {
     #[test]
     #[ignore = "requires nren-12_preview.glb"]
     fn nren_body_panel_is_one_object() -> anyhow::Result<()> {
-        let model = crate::runtime::resource("assets/characters/nren-12_preview.glb")?;
+        let model = crate::runtime::resource("workspace/characters/nren-12_preview.glb")?;
         let loaded = crate::loader::load_glb(&model)?;
         let nodes: Vec<_> = loaded.parts.iter().map(|p| p.source_node).collect();
         let entries = object_entries(&loaded.classifications, &nodes, &Default::default());

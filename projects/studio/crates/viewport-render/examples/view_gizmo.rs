@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use model_core::{config::JOINT_COUNT, pose::PoseState};
+use model_core::{config::RUNTIME_JOINT_CAPACITY, pose::PoseState};
 use viewport_render::{CameraState, ViewGizmoState, backend::GpuRenderer};
 
 fn main() -> anyhow::Result<()> {
@@ -35,7 +35,7 @@ fn main() -> anyhow::Result<()> {
         pan_x: 0.0,
         pan_y: 0.0,
     };
-    let pose = PoseState::rest(JOINT_COUNT);
+    let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let state = ViewGizmoState {
         visible: true,
         hover: Some(0),

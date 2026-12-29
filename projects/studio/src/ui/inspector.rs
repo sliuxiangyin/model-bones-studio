@@ -13,7 +13,6 @@ use gpui_kit::*;
 
 use crate::{
     app::{BoneRow, InspectorTab, SCENE_FLASH_DURATION, StudioPrototype, TreeSlot},
-    config::BoneName,
     ui::{
         palette,
         widgets::{inspector_card, inspector_note, legend_row},
@@ -271,12 +270,8 @@ fn model_actions(this: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEl
     let busy = this.bake_rx.is_some();
     let mut body = vec![];
     let annotation_active = this.annotation_session_open();
-    if let Some(rig) = this.shared_rig.get() {
-        body.push(inspector_note(
-            cx,
-            format!("当前蒙皮 · {}", rig.binding_label),
-            false,
-        ));
+    if this.shared_rig.get().is_some() {
+        body.push(inspector_note(cx, "当前蒙皮 · ARP Skeleton", false));
     }
     body.push(
         div()
@@ -336,7 +331,7 @@ pub(crate) fn inspector_panel(
         "关节点候选",
         Some(("草稿".into(), theme.warning)),
         vec![
-            inspector_note(cx, "26 个低置信度 T-Pose 候选点", false),
+            inspector_note(cx, "ARP 身体标记（自动识别后核对）", false),
             legend_row(cx, amber, "琥珀 · 中心 / 面部"),
             legend_row(cx, blue, "蓝 · 角色左侧 (+X)"),
             legend_row(cx, pink, "粉 · 角色右侧 (-X)"),
@@ -347,11 +342,11 @@ pub(crate) fn inspector_panel(
     // Report cards: rig / skin / pose summaries keep full text, semantic colored.
     let rig = inspector_card(
         cx,
-        "骨架 · SHA 1.2",
-        Some(("草稿".into(), palette::warning())),
+        "骨架 · ARP",
+        Some(("ARP 3.78.46".into(), theme.warning)),
         rig_panel_lines,
     );
-    let skin = inspector_card(cx, "蒙皮 · P1-2", None, skin_panel_lines);
+    let skin = inspector_card(cx, "蒙皮 · ARP", None, skin_panel_lines);
     // Pose card: a summary status line (green dot) followed by the live state
     // lines in muted text, matching the design's `.status-line` stack. The
     // old summary's first line repeated the card heading, so it is skipped.
@@ -375,8 +370,7 @@ pub(crate) fn inspector_panel(
                     .min_w_0()
                     .text_color(palette::fg())
                     .child(format!(
-                        "骨架 {} 骨 · 探针 {} · 表情 5",
-                        BoneName::ALL.len(),
+                        "姿态探针 {} · 表情 5",
                         crate::pose::probes().len()
                     )),
             )

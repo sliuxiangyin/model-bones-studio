@@ -13,7 +13,7 @@ fn face_save_preserves_generated_assets() -> anyhow::Result<()> {
     let dir = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?).canonicalize()?;
     assert!(dir.file_name().unwrap().to_string_lossy().starts_with("editor-jaw-"));
     for name in ["role-1_export", "nren-12_preview"] {
-        let model = runtime::resource(&format!("assets/characters/{name}.glb"))?;
+        let model = runtime::resource(&format!("workspace/characters/{name}.glb"))?;
         let out = crate::regen::face_artifact(&model, "morphs")?;
         assert!(out.canonicalize()?.starts_with(&dir));
         let jaw = out.with_file_name("jaw-native.json");
@@ -23,7 +23,7 @@ fn face_save_preserves_generated_assets() -> anyhow::Result<()> {
             let camera = CameraState {
                 orthographic: false, yaw: 0., pitch: 0.12, zoom: 1.12, pan_x: 0., pan_y: 0.,
             };
-            let pose = crate::pose::PoseState::rest(crate::config::JOINT_COUNT);
+            let pose = crate::pose::PoseState::rest(crate::config::RUNTIME_JOINT_CAPACITY);
             Ok(gpu.render_interactive(camera, &pose, None, None, None, None)?.color)
         };
         gpu.sync_sculpt();
@@ -63,8 +63,8 @@ fn lip_sides_save_roundtrip() -> anyhow::Result<()> {
     let dir = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?).canonicalize()?;
     assert!(dir.file_name().unwrap().to_string_lossy().starts_with("editor-"));
     for name in ["role-1_export", "nren-12_preview"] {
-        let model = dir.ancestors().find(|p| p.join("assets/characters").is_dir()).unwrap()
-            .join("assets/characters").join(format!("{name}.glb"));
+        let model = dir.ancestors().find(|p| p.join("workspace/characters").is_dir()).unwrap()
+            .join("workspace/characters").join(format!("{name}.glb"));
         let path = lip_sides::path(&model)?;
         assert!(path.parent().unwrap().canonicalize()?.starts_with(&dir) && !path.exists());
         let project = path.parent().unwrap().parent().unwrap();
@@ -106,7 +106,7 @@ fn lip_sides_save_roundtrip() -> anyhow::Result<()> {
 #[test]
 #[ignore = "needs sample GLB, FaceIt assets and a GPU"]
 fn annotation_gpu_and_save() -> anyhow::Result<()> {
-    let source = runtime::model_path()?;
+    let source = runtime::test_model_path()?;
     let dir = std::env::current_dir()?.join("target").join(format!(
         "annotation-test-{}",
         std::time::SystemTime::now()
@@ -148,7 +148,7 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
         pan_x: 0.,
         pan_y: 0.,
     };
-    let pose = crate::pose::PoseState::rest(crate::config::JOINT_COUNT);
+    let pose = crate::pose::PoseState::rest(crate::config::RUNTIME_JOINT_CAPACITY);
     let frame = |gpu: &mut GpuRenderer, label: &str| -> anyhow::Result<Vec<u8>> {
         let mut pixels = gpu
             .render_interactive(camera, &pose, None, None, None, None)?
@@ -287,7 +287,7 @@ fn annotation_gpu_and_save() -> anyhow::Result<()> {
 #[ignore = "needs bundled GLB, GPU and MediaPipe"]
 fn first_hand_binding() -> anyhow::Result<()> {
     use crate::config::BoneName;
-    let source = runtime::model_path()?;
+    let source = runtime::test_model_path()?;
     let dir = std::env::current_dir()?.join("target").join(format!(
         "hand-first-{}",
         std::time::SystemTime::now()
@@ -404,7 +404,7 @@ fn first_hand_binding() -> anyhow::Result<()> {
 #[ignore = "requires role-1_export.glb and its body annotations"]
 fn role_teeth_are_bound_without_manual_confirmation() -> anyhow::Result<()> {
     use model_core::face::parts::PartKind;
-    let model = runtime::resource("assets/characters/role-1_export.glb")?;
+    let model = runtime::resource("workspace/characters/role-1_export.glb")?;
     let loaded = loader::load_glb(&model)?;
     for (kind, bone) in [
         (PartKind::TeethUpper, "head"),

@@ -24,6 +24,10 @@ pub(super) fn dispatch(args: &[String]) -> bool {
         arp_command(args);
         return true;
     }
+    if args.iter().any(|arg| arg == "--arp-e2e") {
+        arp_e2e_command(args);
+        return true;
+    }
     if args.iter().any(|arg| arg == "--detect-pose") {
         detect_command();
         return true;
@@ -133,6 +137,18 @@ fn arp_command(args: &[String]) {
     }
     if let Err(error) = pose_detect::arp_rig_cli::run(args) {
         eprintln!("arp-rig failed: {error:#}");
+        std::process::exit(1);
+    }
+}
+
+// 阶段 3.7：干净离线环境端到端验收（单渲染器：检测 → 标记 → 骨架 → 蒙皮 → 预览 → 导出）。
+fn arp_e2e_command(args: &[String]) {
+    if let Err(error) = runtime::configure_mediapipe() {
+        eprintln!("arp-e2e failed: {error:#}");
+        std::process::exit(1);
+    }
+    if let Err(error) = pose_detect::arp_e2e::run(args) {
+        eprintln!("arp-e2e failed: {error:#}");
         std::process::exit(1);
     }
 }

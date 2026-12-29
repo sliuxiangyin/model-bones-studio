@@ -606,7 +606,9 @@ impl GpuRenderer {
     /// re-uploads only the buffers that depend on the skeleton/weights; GPU
     /// devices, pipelines, surface and morph data stay untouched.
     pub fn reload_body(&mut self, model_path: &std::path::Path) -> anyhow::Result<String> {
-        let loaded = crate::loader::rebuild_body_binding(model_path)?;
+        let mut loaded = crate::loader::rebuild_body_binding(model_path)?;
+        model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
+            .map_err(|error| anyhow::anyhow!("ARP 身体骨架重算失败：{error:#}"))?;
         // New hand chains can add fifteen bones per side.
         anyhow::ensure!(
             loaded.vertices.len() * std::mem::size_of::<Vertex>() as usize
@@ -617,12 +619,9 @@ impl GpuRenderer {
             loaded.indices == self.all_indices,
             "重算后的索引与当前网格不一致"
         );
-        let sources = resources::bone_overlay_sources(
-            &loaded.skeleton,
-            3.0 * self.width as f32 / WIDTH as f32,
-        );
+        let sources = resources::bone_octa_sources(&loaded.skeleton);
         anyhow::ensure!(
-            sources.len() <= MAX_OVERLAY_INSTANCES as usize,
+            sources.len() <= RUNTIME_JOINT_CAPACITY,
             "骨架叠加层超过容量"
         );
         if let Some(sculpt) = &self.sculpt {
@@ -631,7 +630,7 @@ impl GpuRenderer {
                 .map_err(|_| anyhow::anyhow!("雕刻编辑状态不可用"))?
                 .refresh_binding(&loaded.vertices);
         }
-        self.replace_overlay_sources(&sources);
+        self.replace_bone_octa_sources(&sources);
         // Topology is unchanged, so both the triangle pass and morph group can
         // keep their bindings. Body classification and final influences can change.
         self.body_slots = crate::service::inspection::body_slots(&loaded.parts, &loaded.vertices);
@@ -657,6 +656,7 @@ impl GpuRenderer {
         self.body_mesh = loaded.body_mesh;
         self.weights = loaded.weights;
         self.landmarks = loaded.landmarks;
+        self.hands = loaded.hands;
         self.parts = loaded.parts;
         self.classifications = loaded.classifications;
         self.part_signature = loaded.part_signature;

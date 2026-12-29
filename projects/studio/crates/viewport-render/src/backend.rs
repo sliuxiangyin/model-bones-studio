@@ -13,14 +13,12 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 use crate::camera::{CameraState, ShadingMode, compute_view, compute_view_projection_aspect};
-use crate::config::{BoneName, HEIGHT, JOINT_COUNT, WIDTH};
+use crate::config::{HEIGHT, RUNTIME_JOINT_CAPACITY, WIDTH};
 use crate::gizmo::ViewGizmoState;
 use crate::landmarks::LandmarkCandidate;
 #[cfg(test)]
 use crate::loader::load_glb;
 use crate::loader::{Component, LoadedCharacter, MeshPart, NO_TEXTURE_LAYER, Vertex};
-#[cfg(test)]
-use crate::pose::compute_joint_matrices;
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
 use crate::skeleton::DraftSkeleton;
 use crate::skinning::{BodyMesh, SkinWeights};
@@ -79,7 +77,7 @@ struct OverlayParams {
     viewport: [f32; 4],
 }
 
-/// One instanced quad for a bone segment (shape 0) or landmark dot (shape 1).
+/// One instanced 2D overlay quad: line (shape 0), dot (shape 1) or ring (shape 2).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(crate) struct OverlayInstance {
@@ -92,20 +90,21 @@ pub(crate) struct OverlayInstance {
     meta: [f32; 4],
 }
 
-/// Static source row for the GPU projection pass: SHA-space endpoints and
-/// pre-baked colours. Uploaded once at construction; the pose/camera arrive
-/// through the existing uniform buffers every frame.
+/// Static source row for one octahedral bone: head/tail apices and the four
+/// ring corners in SHA rest space, plus pre-baked colours. Uploaded once per
+/// skeleton; the pose/camera arrive through their existing uniforms every
+/// frame, so the vertex shader expands the 8 faces directly.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct OverlaySource {
-    p0: [f32; 4],
-    p1: [f32; 4],
+pub(crate) struct BoneOctaSource {
+    head: [f32; 4],
+    tail: [f32; 4],
+    ring: [[f32; 4]; 4],
     color: [f32; 4],
     dim: [f32; 4],
     selected_color: [f32; 4],
     selected_dim: [f32; 4],
-    /// x = joint index, y = kind (0 line / 1 bone dot / 2 landmark dot),
-    /// z = reference radius in pixels, w = 1 when selection applies.
+    /// x = joint index, y = rest length, z/w = spare.
     meta: [f32; 4],
 }
 
@@ -119,19 +118,18 @@ struct ControllerOverlayKey {
     overlay: PoseOverlayState,
 }
 
+/// Shared per-frame parameters for the octahedral bone overlay.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct OverlayComputeParams {
+struct BoneOverlayParams {
     /// selected bone index; u32::MAX means no selection.
     selected: u32,
-    count: u32,
-    pad: [u32; 2],
-    /// xy = target size, z = radius scale (width / WIDTH).
-    viewport: [f32; 4],
+    /// Bone-visibility bitmask: hide_lo covers bones 0..31, hide_hi 32..59.
+    /// A set bit skips that bone's octahedron entirely.
+    hide_lo: u32,
+    hide_hi: u32,
+    pad: u32,
 }
-
-/// Upper bound for one frame: 30 bones + 30 head dots + landmark candidates.
-const MAX_OVERLAY_INSTANCES: u64 = 192;
 
 /// How many framebuffer pixels one pick request may sample. Hover and click
 /// each need one; the extra slots keep the path general without growing the
@@ -168,7 +166,7 @@ struct CameraUniform {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct JointsUniform {
-    matrices: [[[f32; 4]; 4]; JOINT_COUNT],
+    matrices: [[[f32; 4]; 4]; RUNTIME_JOINT_CAPACITY],
 }
 
 /// Per-shape morph weights, uploaded only when they change.
@@ -230,6 +228,7 @@ pub struct GpuRenderer {
     /// Head-shell mesh in scene space for face-landmark surface snapping.
     pub(crate) face_snap: Option<std::sync::Arc<crate::service::FaceSnapMesh>>,
     pub(crate) landmarks: Vec<LandmarkCandidate>,
+    pub(crate) hands: Option<model_core::hand_bones::HandJointSet>,
     pub(crate) skeleton: Arc<DraftSkeleton>,
     pub(crate) body_mesh: Arc<BodyMesh>,
     pub(crate) region_bits: Vec<u32>,
@@ -297,11 +296,14 @@ pub struct GpuRenderer {
     overlay_params_buffer: wgpu::Buffer,
     overlay_params_group: wgpu::BindGroup,
     overlay_depth_group: wgpu::BindGroup,
-    overlay_buffer: wgpu::Buffer,
+    /// Octahedral skeleton overlay: one instance per bone, expanded in the
+    /// vertex shader into 8 flat-shaded triangles.
+    bone_octa_pipeline: wgpu::RenderPipeline,
+    bone_octa_buffer: wgpu::Buffer,
+    bone_octa_count: u32,
     /// Screen-space view gizmo (six axes × line+dot). Written on camera change
-    /// and drawn in the same overlay pass, after the skeleton instances. It is
-    /// separate from `overlay_buffer` so it never collides with the compute
-    /// projection or its regression readback.
+    /// and drawn in the 2D overlay pass. It lives in its own buffer so brush
+    /// rings and partition lines never overwrite it.
     gizmo_buffer: wgpu::Buffer,
     /// Pose-mode controller overlay (Blender-style rings / boxes / arcs). CPU
     /// assembled from the shared controller layout and drawn in the overlay
@@ -322,21 +324,10 @@ pub struct GpuRenderer {
     pub(crate) face_locators: std::sync::Arc<model_core::face::rig_fit::LocatorInputs>,
     annotation_overlay: AnnotationOverlayState,
     cached_annotation: Option<annotations::AnnotationOverlayKey>,
-    /// P2: static source table + compute pass that projects endpoints into
-    /// `overlay_buffer`. The vertex shader reads the GPU-written instances
-    /// directly; no CPU-side projection or per-frame instance upload remains.
-    /// Kept alive for the source bind group; projection now reads it on GPU.
-    _overlay_source_buffer: wgpu::Buffer,
-    /// Layout of the overlay-source group, kept for the same reason as
-    /// `texture_layout`.
-    overlay_source_layout: wgpu::BindGroupLayout,
-    overlay_compute_pipeline: wgpu::ComputePipeline,
-    overlay_compute_group: wgpu::BindGroup,
-    overlay_compute_params_buffer: wgpu::Buffer,
-    overlay_compute_params_group: wgpu::BindGroup,
-    /// Fixed number of baked source entries: two per bone plus one per
-    /// landmark. Invalid projections collapse to degenerate quads on the GPU.
-    overlay_instance_count: u32,
+    /// Per-frame octahedral overlay parameters: selected bone index and the
+    /// hidden-bone bitmask. Written only when selection or visibility changes.
+    bone_overlay_params_buffer: wgpu::Buffer,
+    bone_overlay_params_group: wgpu::BindGroup,
     /// P1 frame caches: nothing is recomputed or re-uploaded unless the pose,
     /// camera or selection actually changed since the previous frame.
     cached_pose: Option<PoseState>,
@@ -527,53 +518,18 @@ pub use surface::{GpuContext, SurfaceHost};
 mod tests {
     use super::*;
 
-    /// Read back the GPU-written overlay instances for regression checks.
-    fn read_overlay_instances(renderer: &GpuRenderer) -> Vec<OverlayInstance> {
-        let size = std::mem::size_of::<OverlayInstance>() as u64 * MAX_OVERLAY_INSTANCES;
-        let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("test-overlay-instances-readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = renderer
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("test-overlay-readback-encoder"),
-            });
-        encoder.copy_buffer_to_buffer(&renderer.overlay_buffer, 0, &staging, 0, size);
-        renderer.queue.submit([encoder.finish()]);
-        let slice = staging.slice(..);
-        let (tx, rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        renderer
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("poll must succeed");
-        rx.recv()
-            .expect("overlay callback must arrive")
-            .expect("overlay mapping must succeed");
-        let mapped = slice
-            .get_mapped_range()
-            .expect("overlay range must be mapped");
-        let instances = bytemuck::cast_slice::<u8, OverlayInstance>(&mapped[..]).to_vec();
-        drop(mapped);
-        staging.unmap();
-        instances
-    }
-
-    /// P2/P3 regression gate: GPU projection must land exactly where the old
-    /// CPU projection put it, selection colour must still reach the instance,
-    /// and the interactive colour/depth attachments must really be 4x while
-    /// the integer id mask stays single-sample.
+    /// P3/octahedral regression gate: the interactive colour/depth attachments
+    /// must really be 4x while the integer id mask stays single-sample, the
+    /// octahedral source table must keep one row per bone with Blender ring
+    /// proportions, and a selected-bone frame must still render.
     #[test]
     #[ignore = "needs a GPU adapter"]
-    fn gpu_overlay_projection_matches_cpu_and_msaa_is_active() {
-        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+    fn gpu_bone_octa_overlay_and_msaa_is_active() {
+        let model_path = crate::runtime::test_model_path().expect("model asset must resolve");
         let mut renderer =
             pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
+        // Turn off the mesh selection tint so frame diffs isolate the octahedra.
+        renderer.set_skin_view(4);
         let camera = CameraState {
             orthographic: false,
             yaw: 0.0,
@@ -582,10 +538,11 @@ mod tests {
             pan_x: 0.0,
             pan_y: 0.0,
         };
-        let pose = PoseState::rest(JOINT_COUNT);
-        renderer
+        let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
+        let plain_frame = renderer
             .render_interactive(camera, &pose, None, None, None, None)
             .expect("interactive frame must render");
+        assert!(!plain_frame.color.is_empty(), "headless frame must read back");
 
         assert_eq!(
             renderer.scene_msaa.sample_count(),
@@ -612,60 +569,65 @@ mod tests {
             .skeleton
             .bones
             .iter()
-            .position(|bone| bone.name == BoneName::Chest.as_str())
-            .expect("the draft skeleton must contain the chest bone");
-        let instances = read_overlay_instances(&renderer);
-        let line = instances[chest * 2];
-        assert_eq!(
-            line.meta[2], 0.0,
-            "the first baked entry per bone is the segment"
-        );
-
-        let view_projection = compute_view_projection_aspect(
-            camera,
-            renderer.center,
-            renderer.radius,
-            renderer.width as f32 / renderer.height as f32,
-        );
-        let joints = compute_joint_matrices(&renderer.rig_bind, &pose);
-        let joint = joints[chest];
+            .position(|bone| bone.name == "spine_03.x")
+            .expect("the runtime skeleton must contain the ARP chest bone");
+        let sources = resources::bone_octa_sources(&renderer.skeleton);
+        assert_eq!(sources.len(), renderer.skeleton.bones.len());
+        assert_eq!(renderer.bone_octa_count as usize, sources.len());
+        let source = &sources[chest];
+        assert_eq!(source.meta[0] as usize, chest);
         let bone = &renderer.skeleton.bones[chest];
-        let head = joint.transform_point3(bone.head);
-        let tail = joint.transform_point3(bone.tail);
-        let expected_head =
-            crate::camera::project_to_ndc(Vec3::new(head.x, head.z, -head.y), view_projection)
-                .expect("chest head must be on screen");
-        let expected_tail =
-            crate::camera::project_to_ndc(Vec3::new(tail.x, tail.z, -tail.y), view_projection)
-                .expect("chest tail must be on screen");
-        for (actual, expected, label) in [
-            (line.p0, expected_head, "head"),
-            (line.p1, expected_tail, "tail"),
-        ] {
+        let head = Vec3::from_array([source.head[0], source.head[1], source.head[2]]);
+        let tail = Vec3::from_array([source.tail[0], source.tail[1], source.tail[2]]);
+        assert!(head.distance(bone.head) < 1e-5, "head must stay in rest pose");
+        assert!(tail.distance(bone.tail) < 1e-5, "tail must stay in rest pose");
+        let axis = bone.tail - bone.head;
+        let length = axis.length();
+        let dir = axis / length;
+        let ring_center = bone.head + dir * (length * 0.1);
+        let ring_radius = length * 0.1;
+        for corner in source.ring {
+            let point = Vec3::from_array([corner[0], corner[1], corner[2]]);
+            let offset = point - ring_center;
             assert!(
-                (actual[0] - expected.0).abs() < 1e-4,
-                "{label} x must match CPU projection"
+                offset.dot(dir).abs() < 1e-4,
+                "octahedron ring must sit on the plane 10% from the head"
             );
             assert!(
-                (actual[1] - expected.1).abs() < 1e-4,
-                "{label} y must match CPU projection"
-            );
-            assert!(
-                (line.meta[0] - expected.2).abs() < 1e-4,
-                "depth must match CPU projection"
+                (offset.length() - ring_radius * std::f32::consts::SQRT_2).abs() < 1e-4,
+                "octahedron ring corners must sit at 10% of the bone length"
             );
         }
 
-        // Selecting the bone must recolour its GPU-written instances even
-        // when nothing about the pose/camera changed.
-        let plain = instances[chest * 2].color;
-        renderer
+        // Selecting the bone must repaint its octahedron through the GPU pass.
+        let selected_frame = renderer
             .render_interactive(camera, &pose, Some(chest), None, None, None)
             .expect("selection frame must render");
-        let selected = read_overlay_instances(&renderer)[chest * 2].color;
-        assert_ne!(
-            plain, selected,
-            "selection must reach the projected instance"
+        let changed = |frame: &[u8]| {
+            frame
+                .chunks_exact(4)
+                .zip(plain_frame.color.chunks_exact(4))
+                .filter(|(a, b)| a != b)
+                .count()
+        };
+        let selected_changed = changed(&selected_frame.color);
+        assert!(
+            selected_changed > 100,
+            "selected chest octahedron must repaint its pixels (got {selected_changed})"
+        );
+
+        // Hiding the bone must drop its octahedron from the frame.
+        let hidden: HashSet<String> = [renderer.skeleton.bones[chest].name.clone()]
+            .into_iter()
+            .collect();
+        renderer.set_hidden_bones(&hidden);
+        let hidden_frame = renderer
+            .render_interactive(camera, &pose, None, None, None, None)
+            .expect("hidden-bone frame must render");
+        let hidden_changed = changed(&hidden_frame.color);
+        assert!(
+            hidden_changed > 100,
+            "hiding the chest octahedron must change the frame (got {hidden_changed}, selected {selected_changed})"
         );
     }
 
@@ -684,7 +646,7 @@ mod tests {
     fn point_pick_matches_full_mask_readback() {
         let model_path = std::env::var_os("VIEWPORT_PICK_FIXTURE")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| crate::runtime::model_path().expect("model asset must resolve"));
+            .unwrap_or_else(|| crate::runtime::test_model_path().expect("model asset must resolve"));
         let mut renderer =
             pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
         let camera = CameraState {
@@ -695,7 +657,7 @@ mod tests {
             pan_x: 0.0,
             pan_y: 0.0,
         };
-        let pose = PoseState::rest(JOINT_COUNT);
+        let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
         // Centre of the character, a background corner, and both edges.
         let points = [(640_u32, 640_u32), (4, 4), (1279, 1279), (640, 200)];
         let frame = renderer
@@ -774,7 +736,7 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn cached_frame_matches_fresh_frame_and_tracks_changes() {
-        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let model_path = crate::runtime::test_model_path().expect("model asset must resolve");
         let mut renderer =
             pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
         let camera = CameraState {
@@ -785,7 +747,7 @@ mod tests {
             pan_x: 0.0,
             pan_y: 0.0,
         };
-        let pose = PoseState::rest(JOINT_COUNT);
+        let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
 
         let first = renderer
             .render_interactive(camera, &pose, None, None, None, None)
@@ -808,8 +770,8 @@ mod tests {
             .skeleton
             .bones
             .iter()
-            .position(|bone| bone.name == BoneName::Chest.as_str())
-            .expect("the draft skeleton must contain the chest bone");
+            .position(|bone| bone.name == "spine_03.x")
+            .expect("the runtime skeleton must contain the ARP chest bone");
         let selected = renderer
             .render_interactive(camera, &pose, Some(chest), None, None, None)
             .expect("selection frame must render");
@@ -854,7 +816,7 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn reload_model_rebuilds_the_model_on_the_same_device() {
-        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let model_path = crate::runtime::test_model_path().expect("model asset must resolve");
         let mut renderer =
             pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
         let camera = CameraState {
@@ -865,7 +827,7 @@ mod tests {
             pan_x: 0.0,
             pan_y: 0.0,
         };
-        let pose = PoseState::rest(JOINT_COUNT);
+        let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
         let first = renderer
             .render_interactive(camera, &pose, None, None, None, None)
             .expect("frame must render");
@@ -896,7 +858,7 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU adapter"]
     fn reload_model_rejects_a_file_without_a_binary_chunk() {
-        let model_path = crate::runtime::model_path().expect("model asset must resolve");
+        let model_path = crate::runtime::test_model_path().expect("model asset must resolve");
         let mut renderer =
             pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
         let bones = renderer.skeleton.bones.len();

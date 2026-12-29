@@ -18,7 +18,7 @@ use anyhow::{Context as _, Result, bail};
 use glam::Vec3;
 use serde::Serialize;
 
-use crate::config::JOINT_COUNT;
+use crate::config::RUNTIME_JOINT_CAPACITY;
 use crate::loader::{MeshPart, load_glb};
 use crate::pose::PoseState;
 use crate::render::backend::GpuRenderer;
@@ -320,7 +320,7 @@ pub fn render_face_frame_with(
         pan_x: 0.0,
         pan_y: 0.0,
     };
-    let rest = PoseState::rest(JOINT_COUNT);
+    let rest = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let pose = pose.unwrap_or(&rest);
     let frame = renderer.render_raw(camera, pose, Some((center, radius)))?;
 
@@ -416,7 +416,7 @@ pub fn run_with_morph(
         pan_x: 0.0,
         pan_y: 0.0,
     };
-    let rest = PoseState::rest(JOINT_COUNT);
+    let rest = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let frame = renderer.render_raw(camera, &rest, Some((center, radius)))?;
 
     write_parent_dir(&options.out_png)?;
@@ -451,7 +451,7 @@ fn jaw_series(renderer: &mut GpuRenderer, path: &Path, options: &FaceShotOptions
             renderer.clear_morph_weights();
             let name = if index==0 { SLOT.to_string() } else { format!("__pivot{index}") };
             if !renderer.set_morph_weight(&name,1.) { bail!("missing {name}"); }
-            let frame = renderer.render_raw(camera, &PoseState::rest(JOINT_COUNT), Some((center, radius)))?;
+            let frame = renderer.render_raw(camera, &PoseState::rest(RUNTIME_JOINT_CAPACITY), Some((center, radius)))?;
             image::RgbaImage::from_raw(options.width,options.height,frame.color)
                 .context("invalid pivot image")?.save(options.out_png.with_file_name(format!("pivot-{index}.png")))?;
         }
@@ -466,7 +466,7 @@ fn jaw_series(renderer: &mut GpuRenderer, path: &Path, options: &FaceShotOptions
                 let slider = std::env::var_os("MODEL_BONES_JAW_SLIDER").is_some();
                 if !renderer.set_auto_jaw_snapshot(amount, slider) { bail!("automatic jaw samples unavailable"); }
             } else if !renderer.set_morph_weight(SLOT, amount) { bail!("missing FaceIt preview"); }
-            let frame = renderer.render_raw(camera, &PoseState::rest(JOINT_COUNT), Some((center, radius)))?;
+            let frame = renderer.render_raw(camera, &PoseState::rest(RUNTIME_JOINT_CAPACITY), Some((center, radius)))?;
             image::RgbaImage::from_raw(options.width, options.height, frame.color)
                 .context("invalid jaw frame size")?
                 .save(options.out_png.with_file_name(format!("skin-{angle}-{step}.png")))?;

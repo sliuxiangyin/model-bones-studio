@@ -1,6 +1,6 @@
 //! Measure actual interactive geometry draws (offscreen, including GPU readback).
 use model_core::{
-    config::{HEIGHT, JOINT_COUNT, WIDTH},
+    config::{HEIGHT, RUNTIME_JOINT_CAPACITY, WIDTH},
     pose::PoseState,
 };
 use std::{
@@ -20,7 +20,7 @@ fn main() -> anyhow::Result<()> {
         pan_x: 0.,
         pan_y: 0.,
     };
-    let pose = PoseState::rest(JOINT_COUNT);
+    let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let mut renderer: Option<GpuRenderer> = None;
     let cancel = std::env::var_os("MBS_SWAP_STRESS").is_some();
     for (index, path) in files.iter().enumerate() {

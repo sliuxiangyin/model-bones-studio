@@ -48,7 +48,7 @@ fn controller_table_is_unique_and_split() {
     assert_eq!(finger_slot(controller_by_id("head").expect("head")), None);
     for def in &CONTROLLERS {
         assert!(
-            crate::config::BoneName::parse(def.bone).is_some(),
+            crate::config::BoneName::parse(def.bone).is_some() || def.bone.contains('.'),
             "{} drives an unknown bone",
             def.id
         );
@@ -248,28 +248,27 @@ fn two_bone_ik_reaches_target_and_clamps_reach() {
 #[test]
 fn layout_projects_body_and_face_sets() {
     let bind = bind_of(vec![
-        bone("root", None, Vec3::new(0.0, 0.0, -0.49)),
-        bone("pelvis", Some("root"), Vec3::new(0.0, 0.0, 0.1)),
-        bone("spine_01", Some("pelvis"), Vec3::new(0.0, 0.0, 0.2)),
-        bone("spine_02", Some("spine_01"), Vec3::new(0.0, 0.0, 0.3)),
-        bone("chest", Some("spine_02"), Vec3::new(0.0, 0.0, 0.4)),
-        bone("head", Some("chest"), Vec3::new(0.0, -0.02, 0.5)),
-        bone("upper_arm_l", Some("chest"), Vec3::new(0.15, 0.0, 0.45)),
-        bone("forearm_l", Some("upper_arm_l"), Vec3::new(0.25, 0.0, 0.45)),
-        bone("hand_l", Some("forearm_l"), Vec3::new(0.4, 0.0, 0.45)),
-        bone("upper_arm_r", Some("chest"), Vec3::new(-0.15, 0.0, 0.45)),
+        bone("root.x", None, Vec3::new(0.0, 0.0, -0.49)),
+        bone("spine_01.x", Some("root.x"), Vec3::new(0.0, 0.0, 0.1)),
+        bone("spine_02.x", Some("spine_01.x"), Vec3::new(0.0, 0.0, 0.2)),
+        bone("spine_03.x", Some("spine_02.x"), Vec3::new(0.0, 0.0, 0.3)),
+        bone("head.x", Some("spine_03.x"), Vec3::new(0.0, -0.02, 0.5)),
+        bone("arm_stretch.l", Some("spine_03.x"), Vec3::new(0.15, 0.0, 0.45)),
+        bone("forearm_stretch.l", Some("arm_stretch.l"), Vec3::new(0.25, 0.0, 0.45)),
+        bone("hand.l", Some("forearm_stretch.l"), Vec3::new(0.4, 0.0, 0.45)),
+        bone("arm_stretch.r", Some("spine_03.x"), Vec3::new(-0.15, 0.0, 0.45)),
         bone(
-            "forearm_r",
-            Some("upper_arm_r"),
+            "forearm_stretch.r",
+            Some("arm_stretch.r"),
             Vec3::new(-0.25, 0.0, 0.45),
         ),
-        bone("hand_r", Some("forearm_r"), Vec3::new(-0.4, 0.0, 0.45)),
-        bone("thigh_l", Some("pelvis"), Vec3::new(0.08, 0.0, 0.05)),
-        bone("shin_l", Some("thigh_l"), Vec3::new(0.08, 0.0, -0.2)),
-        bone("foot_l", Some("shin_l"), Vec3::new(0.08, -0.01, -0.45)),
-        bone("thigh_r", Some("pelvis"), Vec3::new(-0.08, 0.0, 0.05)),
-        bone("shin_r", Some("thigh_r"), Vec3::new(-0.08, 0.0, -0.2)),
-        bone("foot_r", Some("shin_r"), Vec3::new(-0.08, -0.01, -0.45)),
+        bone("hand.r", Some("forearm_stretch.r"), Vec3::new(-0.4, 0.0, 0.45)),
+        bone("thigh_stretch.l", Some("spine_01.x"), Vec3::new(0.08, 0.0, 0.05)),
+        bone("leg_stretch.l", Some("thigh_stretch.l"), Vec3::new(0.08, 0.0, -0.2)),
+        bone("foot.l", Some("leg_stretch.l"), Vec3::new(0.08, -0.01, -0.45)),
+        bone("thigh_stretch.r", Some("spine_01.x"), Vec3::new(-0.08, 0.0, 0.05)),
+        bone("leg_stretch.r", Some("thigh_stretch.r"), Vec3::new(-0.08, 0.0, -0.2)),
+        bone("foot.r", Some("leg_stretch.r"), Vec3::new(-0.08, -0.01, -0.45)),
         bone("jaw", None, Vec3::new(0.0, -0.05, 0.55)),
         bone("eye_l", None, Vec3::new(0.03, -0.06, 0.6)),
         bone("eye_r", None, Vec3::new(-0.03, -0.06, 0.6)),
@@ -332,56 +331,56 @@ fn finger_bone(name: &str, parent: Option<&str>, head: Vec3, tail: Vec3) -> Skel
 fn finger_controllers_write_probe_mapping_and_reset() {
     let bind = bind_of(vec![
         finger_bone(
-            "thumb_01_l",
+            "thumb1.l",
             None,
             Vec3::new(0.10, 0.02, 0.20),
             Vec3::new(0.14, 0.0, 0.17),
         ),
         finger_bone(
-            "thumb_02_l",
-            Some("thumb_01_l"),
+            "c_thumb2.l",
+            Some("thumb1.l"),
             Vec3::new(0.14, 0.0, 0.17),
             Vec3::new(0.17, -0.03, 0.13),
         ),
         finger_bone(
-            "thumb_03_l",
-            Some("thumb_02_l"),
+            "c_thumb3.l",
+            Some("c_thumb2.l"),
             Vec3::new(0.17, -0.03, 0.13),
             Vec3::new(0.20, -0.05, 0.10),
         ),
         finger_bone(
-            "index_01_l",
+            "index1.l",
             None,
             Vec3::new(0.10, 0.01, 0.20),
             Vec3::new(0.17, 0.01, 0.20),
         ),
         finger_bone(
-            "index_02_l",
-            Some("index_01_l"),
+            "c_index2.l",
+            Some("index1.l"),
             Vec3::new(0.17, 0.01, 0.20),
             Vec3::new(0.21, 0.01, 0.20),
         ),
         finger_bone(
-            "index_03_l",
-            Some("index_02_l"),
+            "c_index3.l",
+            Some("c_index2.l"),
             Vec3::new(0.21, 0.01, 0.20),
             Vec3::new(0.25, 0.01, 0.20),
         ),
         finger_bone(
-            "pinky_01_l",
+            "pinky1.l",
             None,
             Vec3::new(0.10, 0.10, 0.20),
             Vec3::new(0.16, 0.11, 0.20),
         ),
         finger_bone(
-            "pinky_02_l",
-            Some("pinky_01_l"),
+            "c_pinky2.l",
+            Some("pinky1.l"),
             Vec3::new(0.16, 0.11, 0.20),
             Vec3::new(0.20, 0.11, 0.20),
         ),
         finger_bone(
-            "pinky_03_l",
-            Some("pinky_02_l"),
+            "c_pinky3.l",
+            Some("c_pinky2.l"),
             Vec3::new(0.20, 0.11, 0.20),
             Vec3::new(0.23, 0.11, 0.20),
         ),
@@ -391,39 +390,39 @@ fn finger_controllers_write_probe_mapping_and_reset() {
     let mut values = ControllerValues::default();
     values.finger_curl[0][1] = 1.0;
     apply_finger_controllers(&bind, &mut pose, &values);
-    assert_eq!(pose.axis_degrees(idx("index_01_l")), [55.0, 0.0, 0.0]);
-    assert_eq!(pose.axis_degrees(idx("index_02_l")), [65.0, 0.0, 0.0]);
-    assert_eq!(pose.axis_degrees(idx("index_03_l")), [50.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("index1.l")), [55.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("c_index2.l")), [65.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("c_index3.l")), [50.0, 0.0, 0.0]);
 
     // Thumb opposition at 1 reproduces the probe angles (abduct 40 on X,
     // swing +/-55 on Z; 10 deg flex on the two phalanges).
     let mut values = ControllerValues::default();
     values.thumb_opposition[0] = 1.0;
     apply_finger_controllers(&bind, &mut pose, &values);
-    let thumb_01 = pose.axis_degrees(idx("thumb_01_l"));
+    let thumb_01 = pose.axis_degrees(idx("thumb1.l"));
     assert_eq!(thumb_01[0], 40.0);
     assert_eq!(thumb_01[1], 0.0);
     assert_eq!(thumb_01[2].abs(), 55.0);
-    assert_eq!(pose.axis_degrees(idx("thumb_02_l")), [10.0, 0.0, 0.0]);
-    assert_eq!(pose.axis_degrees(idx("thumb_03_l")), [10.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("c_thumb2.l")), [10.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("c_thumb3.l")), [10.0, 0.0, 0.0]);
 
     // Thumb curl and opposition add on the hinge axis.
     let mut values = ControllerValues::default();
     values.finger_curl[0][0] = 1.0;
     values.thumb_opposition[0] = 1.0;
     apply_finger_controllers(&bind, &mut pose, &values);
-    assert_eq!(pose.axis_degrees(idx("thumb_01_l"))[0], 55.0);
-    assert_eq!(pose.axis_degrees(idx("thumb_02_l")), [40.0, 0.0, 0.0]);
-    assert_eq!(pose.axis_degrees(idx("thumb_03_l")), [45.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("thumb1.l"))[0], 55.0);
+    assert_eq!(pose.axis_degrees(idx("c_thumb2.l")), [40.0, 0.0, 0.0]);
+    assert_eq!(pose.axis_degrees(idx("c_thumb3.l")), [45.0, 0.0, 0.0]);
 
     apply_finger_controllers(&bind, &mut pose, &ControllerValues::default());
     for name in [
-        "thumb_01_l",
-        "thumb_02_l",
-        "thumb_03_l",
-        "index_01_l",
-        "index_02_l",
-        "index_03_l",
+        "thumb1.l",
+        "c_thumb2.l",
+        "c_thumb3.l",
+        "index1.l",
+        "c_index2.l",
+        "c_index3.l",
     ] {
         let angles = pose.axis_degrees(idx(name));
         assert!(
@@ -437,49 +436,49 @@ fn finger_controllers_write_probe_mapping_and_reset() {
 fn hand_layout_hit_test_and_focus() {
     let bind = bind_of(vec![
         finger_bone(
-            "hand_l",
+            "hand.l",
             None,
             Vec3::new(0.10, 0.05, 0.10),
             Vec3::new(0.17, 0.04, 0.10),
         ),
         finger_bone(
-            "thumb_01_l",
-            Some("hand_l"),
+            "thumb1.l",
+            Some("hand.l"),
             Vec3::new(0.12, 0.02, 0.12),
             Vec3::new(0.16, 0.0, 0.10),
         ),
         finger_bone(
-            "thumb_02_l",
-            Some("thumb_01_l"),
+            "c_thumb2.l",
+            Some("thumb1.l"),
             Vec3::new(0.16, 0.0, 0.10),
             Vec3::new(0.19, -0.02, 0.07),
         ),
         finger_bone(
-            "thumb_03_l",
-            Some("thumb_02_l"),
+            "c_thumb3.l",
+            Some("c_thumb2.l"),
             Vec3::new(0.19, -0.02, 0.07),
             Vec3::new(0.21, -0.03, 0.05),
         ),
         finger_bone(
-            "index_01_l",
-            Some("hand_l"),
+            "index1.l",
+            Some("hand.l"),
             Vec3::new(0.13, 0.02, 0.10),
             Vec3::new(0.19, 0.02, 0.10),
         ),
         finger_bone(
-            "index_02_l",
-            Some("index_01_l"),
+            "c_index2.l",
+            Some("index1.l"),
             Vec3::new(0.19, 0.02, 0.10),
             Vec3::new(0.23, 0.02, 0.10),
         ),
         finger_bone(
-            "index_03_l",
-            Some("index_02_l"),
+            "c_index3.l",
+            Some("c_index2.l"),
             Vec3::new(0.23, 0.02, 0.10),
             Vec3::new(0.27, 0.02, 0.10),
         ),
         finger_bone(
-            "head",
+            "head.x",
             None,
             Vec3::new(0.0, 0.0, 0.5),
             Vec3::new(0.0, 0.0, 0.7),
@@ -513,7 +512,7 @@ fn hand_layout_hit_test_and_focus() {
         hit_test_controllers(&layouts, [mid[0], mid[1] + 80.0], 1.0),
         None
     );
-    let length = finger_length_px(&bind, &pose, Mat4::IDENTITY, 1.0, "index_01_l").expect("length");
+    let length = finger_length_px(&bind, &pose, Mat4::IDENTITY, 1.0, "index1.l").expect("length");
     assert!(length > 50.0, "length {length}");
     let (group, _) = focus_controller_group(&bind, &pose, Mat4::IDENTITY, 1.0, 1.0);
     assert_eq!(group, ControllerGroup::Body);

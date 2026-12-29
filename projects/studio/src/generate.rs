@@ -221,7 +221,7 @@ pub(crate) fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
 fn stale_live_source_does_not_block_the_bake() -> Result<()> {
     // 测试用的 exe 在 target 下，runtime::resource 找不到随包资产：直接按仓库
     // 位置取（与 model-core 的 assets_root 同一个约定）。
-    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters");
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workspace/characters");
     let source = assets.join("nren-12_preview.glb");
     let dir = crate::project::workdir()?.join("lid-guard");
     fs::create_dir_all(&dir)?;
@@ -251,7 +251,7 @@ fn stale_live_source_does_not_block_the_bake() -> Result<()> {
 #[ignore = "requires FaceIt test assets"]
 fn regenerate_live() -> Result<()> {
     use crate::project::files;
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workspace/characters");
     let dir = crate::project::workdir()?.join("lid-regenerate");
     fs::create_dir_all(&dir)?;
     let model = dir.join("fixture.glb");

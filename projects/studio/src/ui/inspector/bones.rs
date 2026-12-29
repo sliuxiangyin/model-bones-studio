@@ -218,8 +218,10 @@ pub(super) fn bone_tab_panel(
         vec![inspector_note(
             cx,
             if searching {
-                "无匹配骨骼"
-            } else {
+                    "无匹配骨骼"
+                } else if this.model_path.is_none() && this.model_open_rx.is_none() {
+                    "打开模型后查看骨架"
+                } else {
                 "骨架数据加载中"
             },
             true,

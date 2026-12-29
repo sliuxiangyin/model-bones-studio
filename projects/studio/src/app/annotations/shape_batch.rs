@@ -441,7 +441,7 @@ fn reopen_saved_shape_batch() -> Result<()> {
         loader::{self, expression_preview::PreviewGeometry},
     };
     let input = std::env::var_os("FACEIT_REOPEN_MODEL").map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters/nren-12_preview.glb")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../workspace/characters/nren-12_preview.glb")
     }).canonicalize()?;
     let path = paths_for(&input)?.file(Group::Morphs, "face-shapes-selected.bin");
     let root =

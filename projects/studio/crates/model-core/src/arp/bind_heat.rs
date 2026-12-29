@@ -2,18 +2,20 @@
 //! `bind_prepare` 变形骨段（auto_rig.py 14231–14251）与 `parent_set(type='ARMATURE_AUTO')`
 //! 骨热权重，复用 FaceIt 已移植的 Blender 骨热实现 `face::jaw_heat::auto_heat_columns`
 //! （`selection_heat::auto_raw_columns`）。多段骨段端点复用 Blender rest 样条
-//! `bbone_spline::rest_segment_points`；`split=true` 的 Split Parts 按连通块独立求解。
+//! `bbone_spline::rest_segment_points`；`split=true` 的 Split Parts 按连通块独立求解，
+//! 再按 Blender `separate(LOOSE)+join` 顺序合成源网格做 `data_transfer(NEAREST)`。
 //! 首期仅身体：面部/眼/舌/牙与下巴细化、optimize highres / preserve volume 等
 //! 对象级步骤不在本模块。
 
 use super::edit_rig::EditRig;
+use super::split_order::loose_parts;
 use super::twist_weights::TwistInputs;
 use super::weight_improve::{improve_weights, BindImproveOptions};
 use super::weight_mesh::{VGroupMesh, WeightMode};
+use super::weight_transfer::{transfer_vgroup_weights, VertMapping};
 use crate::face::jaw_heat;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use glam::Vec3;
-use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BindHeatOptions {
@@ -46,6 +48,9 @@ pub fn prepare_heat_bind(
     rig_scale: f32,
     options: BindHeatOptions,
 ) -> PreparedHeatBind {
+    if let Some(picker) = rig.index_of("Picker") {
+        rig.set_deform(picker, false);
+    }
     let mut improve_hips = options.improve_hips;
     if improve_hips {
         for side in [".l", ".r"] {
@@ -218,53 +223,6 @@ fn validate_heat_mesh(vertices: &[Vec3], triangles: &[[u32; 3]]) -> Result<()> {
     Ok(())
 }
 
-/// Blender `mesh.separate(type='LOOSE')` 连通块：每块的全局顶点（升序）与局部三角形。
-fn loose_parts(
-    vertex_count: usize,
-    triangles: &[[u32; 3]],
-) -> Vec<(Vec<usize>, Vec<[u32; 3]>)> {
-    fn find(parent: &mut [usize], mut x: usize) -> usize {
-        while parent[x] != x {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
-        }
-        x
-    }
-    let mut parent: Vec<usize> = (0..vertex_count).collect();
-    for tri in triangles {
-        for pair in [[tri[0], tri[1]], [tri[0], tri[2]]] {
-            let (a, b) = (find(&mut parent, pair[0] as usize), find(&mut parent, pair[1] as usize));
-            if a != b {
-                parent[b] = a;
-            }
-        }
-    }
-    let mut groups: BTreeMap<usize, (BTreeSet<usize>, Vec<[u32; 3]>)> = BTreeMap::new();
-    for tri in triangles {
-        let root = find(&mut parent, tri[0] as usize);
-        let entry = groups.entry(root).or_default();
-        for &i in tri {
-            entry.0.insert(i as usize);
-        }
-        entry.1.push(*tri);
-    }
-    groups
-        .into_values()
-        .map(|(verts, tris)| {
-            let verts: Vec<usize> = verts.into_iter().collect();
-            let mut local = vec![u32::MAX; vertex_count];
-            for (li, &gi) in verts.iter().enumerate() {
-                local[gi] = li as u32;
-            }
-            let mapped = tris
-                .into_iter()
-                .map(|t| t.map(|i| local[i as usize]))
-                .collect();
-            (verts, mapped)
-        })
-        .collect()
-}
-
 /// `parent_set(type='ARMATURE_AUTO')`：Blender 骨热权重 → 顶点组（顺序 = 变形骨顺序）。
 ///
 /// Blender `armature_skinning.cc` 按 `bbone_segments` 把变形骨重复加入 bone list，
@@ -292,7 +250,10 @@ pub fn heat_weights(
 }
 
 /// `_bind_to_rig` HEAT_MAP 单对象绑定：`split=true` 时模拟 `mesh.separate(type='LOOSE')`
-/// 逐连通块独立骨热，再把权重按原顶点写回（对应原版 join 后 `data_transfer NEAREST`）。
+/// 逐连通块独立骨热，按 Blender 分离+join 的顶点顺序拼成源网格，再执行
+/// `data_transfer(vert_mapping='NEAREST')` 把最近源顶点权重写回原网格，使同位置重复顶点
+/// 合并为同一源顶点权重（原版 data_transfer 用评估后坐标的浮点漂移打破等距平局，
+/// 未复刻，见 3.7 验收记录）。
 pub fn bind_mesh_heat(
     vertices: &[Vec3],
     triangles: &[[u32; 3]],
@@ -304,21 +265,38 @@ pub fn bind_mesh_heat(
     if !split {
         return heat_weights(vertices, triangles, prepared);
     }
-    let mut mesh = VGroupMesh::new(vertices.to_vec());
+    let parts = loose_parts(vertices.len(), triangles);
+    let mut source = VGroupMesh::new(Vec::with_capacity(vertices.len()));
     for (name, _, _) in &prepared.bones {
-        mesh.new_group(name);
+        source.new_group(name);
     }
-    for (global_verts, part_tris) in loose_parts(vertices.len(), triangles) {
-        let part_verts: Vec<Vec3> = global_verts.iter().map(|&i| vertices[i]).collect();
-        let part_mesh = heat_weights(&part_verts, &part_tris, prepared)?;
-        for (li, &gi) in global_verts.iter().enumerate() {
-            for &(group, weight) in &part_mesh.memberships[li] {
+    for (part_index, part) in parts.iter().enumerate() {
+        let part_verts: Vec<Vec3> = part.vertices.iter().map(|&i| vertices[i]).collect();
+        let part_mesh = heat_weights(&part_verts, &part.triangles, prepared).with_context(|| {
+            format!(
+                "Split Parts 第 {part_index} 块（{} 顶点/{} 三角形）骨热失败",
+                part.vertices.len(),
+                part.triangles.len()
+            )
+        })?;
+        let base = source.vertices.len();
+        source.vertices.extend_from_slice(&part_verts);
+        source
+            .memberships
+            .extend(std::iter::repeat_with(Vec::new).take(part_verts.len()));
+        for (local, row) in part_mesh.memberships.iter().enumerate() {
+            for &(group, weight) in row {
                 if weight != 0.0 {
-                    mesh.set_weight(gi, group, weight, WeightMode::Replace);
+                    source.set_weight(base + local, group, weight, WeightMode::Replace);
                 }
             }
         }
     }
+    let mut mesh = VGroupMesh::new(vertices.to_vec());
+    for (name, _, _) in &prepared.bones {
+        mesh.new_group(name);
+    }
+    transfer_vgroup_weights(&source, &[], &mut mesh, VertMapping::Nearest)?;
     Ok(mesh)
 }
 

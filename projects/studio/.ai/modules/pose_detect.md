@@ -17,8 +17,8 @@ MediaPipe 检测失败先查 detect 与 FFI，取景看 shot，索引对应看 m
 | `src/pose_detect/pipeline.rs` | 取景 → 检测 → 粗分区复核候选 → 报告；视口自动识别与 `--detect-pose` 共用 |
 | `src/pose_detect/auto.rs` | 身体自动识别全链：取景 → 检测 → 回投影 → 校验 → 几何居中 → 写回 sidecar |
 | `src/pose_detect/face.rs` | 面部自动识别：Face Landmarker → FaceIt 72 地标 → 回填 jaw/eye 身体候选 → 骨网/权重/形态键 |
-| `src/pose_detect/arp_rig.rs` | ARP 1.7 应用检测接线：`ArpRigSettings`/`ArpRigOptions`/`ArpRigOutcome`，`detect_rig`（取景 → MediaPipe → 回投影 → 标记 → 网格自动检测 → 参考骨 → 变形骨）与 `build_from_input`；错误映射 `auto_detect_hint`/`pipeline_hint` 与 `format_report` |
-| `src/pose_detect/arp_rig_media.rs` | 检测结果转 `PoseInput`：Pose 33 点深度回投影与低可见度记录、双手 21 点（优先手部侧车，缺失侧按需特写检测）、FaceIt 下巴锚点 `chin_bottom`/`chin_center` |
+| `src/pose_detect/arp_rig.rs` | ARP 1.7 应用检测接线：`ArpRigSettings`/`ArpRigOptions`/`ArpRigOutcome`，`detect_rig`（取景 → MediaPipe → 回投影 → 标记 → 网格自动检测 → 参考骨 → 变形骨）、`build_from_input` 与直接收手动标记的 `build_from_manual_markers`；错误映射 `auto_detect_hint`/`pipeline_hint` 与 `format_report` |
+| `src/pose_detect/arp_rig_media.rs` | 检测结果转 `PoseInput`：Pose 33 点深度回投影与低可见度记录、双手 21 点（优先手部侧车，缺失侧按需特写检测）、FaceIt 下巴锚点（标定后 `chin_center` 优先、`chin_bottom` 回退） |
 | `src/pose_detect/arp_rig_cli.rs` | `--arp-rig` 参数解析、校验与无头运行（`--dump <json>` 写对照数据） |
 | `src/pose_detect/arp_rig_dump.rs` | `--arp-rig --dump <json>` 数据导出：Pose/手部/下巴输入、手动/自动标记、网格顶点/三角形、`foot_dir`、变形骨 rest |
 | `src/pose_detect/arp_rig_tests.rs` | ARP 检测接线测试：默认设置、合成帧回投影、`auto_detect_fixture` 全链对照、错误提示、CLI 参数 |

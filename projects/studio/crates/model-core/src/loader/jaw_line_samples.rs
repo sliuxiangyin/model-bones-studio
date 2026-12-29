@@ -16,7 +16,7 @@ fn delta(rt: &MorphRuntime, i: usize, slot: usize) -> Vec3 {
 fn enhanced_jaw_roundtrip() -> anyhow::Result<()> {
     let root = super::isolated_snapshot()?;
     for name in super::snapshot_models(&root) {
-        let model = loader::load_glb(&root.join(format!("assets/characters/{name}.glb")))?;
+        let model = loader::load_glb(&root.join(format!("workspace/characters/{name}.glb")))?;
         let dir = root.join("scratch").join(format!("{name}.jaw90-input"));
         let mut rows = face_annotation_points(&snapshot_document(&std::fs::read(
             dir.join("faceit-landmarks.json"),

@@ -12,7 +12,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Placement, Sizable};
 use gpui_kit::*;
 
 /// 面板上的滑杆条数：力度 / 衰减 / 笔刷大小。
@@ -83,6 +83,7 @@ pub(crate) fn rail_button(
         .icon(Icon::new(IconName::Brush).with_size(px(13.)))
         .accessibility_label("权重涂抹")
         .tooltip("权重涂抹")
+        .tooltip_placement(Placement::Right)
         .on_click(cx.listener(|this, _, _, cx| this.toggle_weight_brush(cx)));
     Some(
         div()
@@ -113,6 +114,7 @@ pub(crate) fn rail_button(
                     .accessibility_label("身体分区")
                     .disabled(busy)
                     .tooltip(if busy { "身体分区 · 请等待加载、识别或保存完成" } else { "身体分区 · 自动识别与手动校正" })
+                    .tooltip_placement(Placement::Right)
                     .on_click(cx.listener(|app, _, _, cx| {
                         if let Some(path) = app.model_path.clone() {
                             app.prepare_partition(path, true, cx);

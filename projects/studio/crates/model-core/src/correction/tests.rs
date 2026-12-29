@@ -258,7 +258,7 @@ fn real_finger_roots() -> anyhow::Result<()> {
     use crate::annotation::{FINGER_CHAINS, body_annotation_points};
     for name in ["role-1_export.glb", "nren-12_preview.glb"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../assets/characters")
+            .join("../../../../workspace/characters")
             .join(name);
         let model = crate::loader::load_glb(&path)?;
         let body = &model.body_mesh;

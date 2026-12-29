@@ -1,6 +1,7 @@
 #include <Eigen/Sparse>
 #include <vector>
 #include <Eigen/LU>
+#include <Eigen/SparseQR>
 #include <Eigen/SVD>
 
 extern "C" int face_svd3(const float *src, float *u, float *s, float *v) noexcept {
@@ -41,12 +42,25 @@ extern "C" int face_heat_solve(int n, int bones, int count, const int *rows,
         Matrix normal = m.transpose() * m;
         Eigen::SparseLU<Matrix> lu;
         lu.compute(normal);
-        if (lu.info() != Eigen::Success) return 1;
+        if (lu.info() == Eigen::Success) {
+            for (int i = 0; i < bones; ++i) {
+                Eigen::Map<Eigen::VectorXd> b(rhs + size_t(i) * n, n);
+                Eigen::VectorXd mtb = m.transpose() * b;
+                b = lu.solve(mtb);
+                if (lu.info() != Eigen::Success || !b.allFinite()) return 2;
+            }
+            return 0;
+        }
+        // Extremely small isolated triangles make M^T M ill-conditioned enough that
+        // SparseLU can reject a pivot depending on vertex order. QR solves the same
+        // least-squares system without squaring the condition number.
+        Eigen::SparseQR<Matrix, Eigen::COLAMDOrdering<int>> qr;
+        qr.compute(m);
+        if (qr.info() != Eigen::Success) return 1;
         for (int i = 0; i < bones; ++i) {
             Eigen::Map<Eigen::VectorXd> b(rhs + size_t(i) * n, n);
-            Eigen::VectorXd mtb = m.transpose() * b;
-            b = lu.solve(mtb);
-            if (lu.info() != Eigen::Success || !b.allFinite()) return 2;
+            b = qr.solve(b);
+            if (qr.info() != Eigen::Success || !b.allFinite()) return 2;
         }
         return 0;
     } catch (...) { return 3; }

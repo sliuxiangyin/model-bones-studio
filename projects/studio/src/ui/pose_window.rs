@@ -10,7 +10,7 @@ use crate::{app::{AppMode, StudioPrototype}, ui::palette};
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme, Icon, Sizable,
+        ActiveTheme, Icon, Placement, Sizable,
         button::{Button, ButtonVariants},
         scroll::ScrollableElement,
     },
@@ -101,6 +101,7 @@ fn rail_button(height: f32, cx: &Context<StudioPrototype>) -> Button {
         .icon(Icon::new(IconName::Bone).with_size(px(13.)))
         .accessibility_label("姿态")
         .tooltip("姿态")
+        .tooltip_placement(Placement::Right)
         .on_click(cx.listener(|this, _, _, cx| {
             this.pose_panel_expanded = true;
             cx.notify();

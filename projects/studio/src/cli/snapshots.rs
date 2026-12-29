@@ -21,7 +21,7 @@ pub(super) fn dispatch(args: &[String]) -> bool {
 // result is good enough".
 fn face_pose_command(args: &[String]) {
     let model_path = selected_model();
-    let mut out_dir = output_path("assets/characters/face_probe_out/face_pose");
+    let mut out_dir = None;
     let mut size = 1024_u32;
     let mut only: Option<String> = None;
     let mut cursor = args.iter().position(|arg| arg == "--face-pose").unwrap() + 1;
@@ -31,7 +31,7 @@ fn face_pose_command(args: &[String]) {
         match flag {
             "--out" => {
                 if let Some(path) = value {
-                    out_dir = PathBuf::from(path);
+                    out_dir = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
@@ -48,6 +48,8 @@ fn face_pose_command(args: &[String]) {
             _ => break,
         }
     }
+    let out_dir = out_dir.unwrap_or_else(|| diagnostic_dir("face_probe_out/face_pose"));
+    check_diagnostic_output(&out_dir);
     let poses = face_pose::face_poses();
     let selected: Vec<face_pose::FacePose> = match &only {
         Some(name) => poses
@@ -78,7 +80,7 @@ fn face_pose_command(args: &[String]) {
 //（尤其是嘴角那一段是折角还是弧）。默认只框嘴部。
 fn annotation_command(args: &[String]) {
     let model_path = selected_model();
-    let mut out = output_path("assets/characters/face_probe_out/annotation_overlay.png");
+    let mut out = None;
     let mut size = 1024_u32;
     let mut whole_head = false;
     let mut margin = 1.35_f32;
@@ -92,7 +94,7 @@ fn annotation_command(args: &[String]) {
         match args[cursor].as_str() {
             "--out" => {
                 if let Some(path) = args.get(cursor + 1) {
-                    out = PathBuf::from(path);
+                    out = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
@@ -125,6 +127,8 @@ fn annotation_command(args: &[String]) {
             _ => break,
         }
     }
+    let out = out.unwrap_or_else(|| diagnostic_dir("face_probe_out").join("annotation_overlay.png"));
+    check_diagnostic_output(&out);
     let options = face_annotation_overlay::AnnotationOverlayOptions {
         out_png: out,
         width: size,
@@ -144,7 +148,7 @@ fn annotation_command(args: &[String]) {
 // 零权重基线，用来和单形图做差，确认「没激活的形确实不动」。
 fn morph_pose_command(args: &[String]) {
     let model_path = selected_model();
-    let mut out_dir = output_path("assets/characters/face_probe_out/morph");
+    let mut out_dir = None;
     let mut size = 768_u32;
     let mut weight = 1.0_f32;
     let mut yaw = 0.0_f32;
@@ -158,7 +162,7 @@ fn morph_pose_command(args: &[String]) {
         match flag {
             "--out" => {
                 if let Some(path) = value {
-                    out_dir = PathBuf::from(path);
+                    out_dir = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
@@ -198,6 +202,8 @@ fn morph_pose_command(args: &[String]) {
         }
     }
 
+    let out_dir = out_dir.unwrap_or_else(|| diagnostic_dir("face_probe_out/morph"));
+    check_diagnostic_output(&out_dir);
     let mut options = FaceShotOptions {
         out_png: out_dir.join("rest.png"),
         width: size,

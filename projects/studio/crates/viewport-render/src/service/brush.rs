@@ -210,7 +210,7 @@ mod tests {
                 pan_x: 0.,
                 pan_y: 0.,
             },
-            pose: PoseState::rest(crate::config::JOINT_COUNT),
+            pose: PoseState::rest(crate::config::RUNTIME_JOINT_CAPACITY),
             aspect: 1.0,
         }
     }

@@ -22,7 +22,7 @@
 | `crates/viewport-render/src/backend/progressive.rs` | 几何首帧占位、后台贴图与形态键、取消及回收 |
 | `crates/viewport-render/src/service/geometry.rs` | 单读取线程、合并连续请求、隔离回执 |
 | `crates/viewport-render/src/backend/illumination.rs` | 材质预览按需光照任务、精确分位数、RGBA 上传 |
-| `crates/viewport-render/src/backend/resources.rs` | 贴图数组、形态键表与骨架叠加行的共享构建 |
+| `crates/viewport-render/src/backend/resources.rs` | 贴图数组、形态键表与八面体骨骼来源行（头/尾顶点、环角、配色）的共享构建 |
 | `crates/viewport-render/src/backend/material.rs` | 按图元关联法线、粗糙度、金属度，上传森林环境光和 AgX 表。材质预览在 character.wgsl 计算环境反射和多样本透明覆盖，post.wgsl 计算接触遮蔽。交互材质预览用 MSAA 中间色的 alpha 标识半透明覆盖，fxaa_color 仅在这些像素做局部降噪与三档遮蔽，最终输出恢复不透明 |
 | `crates/viewport-render/src/backend/reload.rs` | 同一 GPU 设备上换模型的资源重建、更新定位与预览几何 |
 | `crates/viewport-render/src/backend/expression_mesh.rs` | `capture` 共享焊接结果，`sync_expression_mesh` 独立预览绑定组与单项或组合权重，组合按中性基准累加差值，`expression_gpu_restore` 离屏回读镜像、跟踪与中性恢复 |
@@ -38,10 +38,10 @@
 | `crates/viewport-render/src/service/publication.rs` | 绑定与标注状态发布 |
 | `crates/viewport-render/src/camera.rs` | 轴向正交 / 自由透视相机矩阵和屏幕投影 |
 | `crates/viewport-render/src/gizmo.rs` | 方向轴布局、缩放、命中几何与 `ViewGizmoState` 共享状态 |
-| `crates/viewport-render/src/overlay.rs` | 骨骼和地标的叠加颜色与锚点 |
+| `crates/viewport-render/src/overlay.rs` | 骨骼和地标的叠加颜色与锚点（八面体骨骼沿用侧别/选中/遮挡配色） |
 | `crates/viewport-render/src/character.wgsl` | 实际人物顶点蒙皮、形态键与像素着色，按 init 引用定位 |
 | `crates/viewport-render/src/post.wgsl` | 后处理与 FXAA 抗锯齿 |
-| `crates/viewport-render/src/overlay_compute.wgsl` | GPU 叠加投影计算 |
+| `crates/viewport-render/src/bone_octa.wgsl` | 八面体骨骼叠加：逐骨实例化 8 个三角面，关节矩阵变形、平面明暗、深度变暗与选中/隐藏过滤 |
 | `crates/viewport-render/src/pick.wgsl` | 组件 ID 掩码采样与拾取 |
 | `crates/viewport-render/src/mip.wgsl` | 贴图降采样 |
 | `crates/viewport-render/src/viewport.wgsl` | 旋转预览着色器，当前 init 未直接引用 |
@@ -50,4 +50,4 @@
 | `crates/viewport-render/src/backend/gizmo_overlay.rs` | FXAA 后 wgpu 坐标轴浮层：透明背景、SDF 管线/实例缓冲/wgpu_text 标签，`set_view_gizmo` 与 `ViewGizmoState` |
 | `crates/viewport-render/src/backend/gizmo_overlay_shapes.rs` | 坐标轴几何与配色：圆盘/轴线/端点实例、HSL lighten、标签布局与配色辅助 |
 | `crates/viewport-render/src/gizmo_overlay.wgsl` | 坐标轴圆盘、圆头线段和圆点的 SDF 着色器 |
-示例（不进入源码索引）：`crates/viewport-render/examples/text_overlay.rs` 文字浮层验证出图，默认写 `artifacts/text-overlay-check.png`；`crates/viewport-render/examples/view_gizmo.rs` 坐标轴浮层验证出图，默认写 `artifacts/gizmo-overlay-check.png`。
+示例（不进入源码索引）：`crates/viewport-render/examples/text_overlay.rs` 文字浮层验证出图，默认写 `artifacts/text-overlay-check.png`；`crates/viewport-render/examples/view_gizmo.rs` 坐标轴浮层验证出图，默认写 `artifacts/gizmo-overlay-check.png`；`crates/viewport-render/examples/bone_octa.rs` 八面体骨骼叠加验证出图，默认写 `artifacts/bone-octa-check.png`。

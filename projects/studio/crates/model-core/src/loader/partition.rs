@@ -549,7 +549,7 @@ mod tests {
         fs::create_dir(&work)?;
         crate::project::set_workdir_override(Some(work.clone()));
         for name in ["nren-12_preview", "role-1_export"] {
-            let path = root.join("assets/characters").join(format!("{name}.glb"));
+            let path = root.join("workspace/characters").join(format!("{name}.glb"));
             ensure!(location(&path)?.starts_with(&work), "测试目录未隔离");
             let automatic = super::super::load_glb(&path)?;
             assert!(!automatic.display_regions.labels.is_empty());

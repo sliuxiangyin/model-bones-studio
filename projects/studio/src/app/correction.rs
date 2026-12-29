@@ -398,7 +398,7 @@ mod tests {
     #[ignore = "requires local character meshes and landmark sidecars"]
     fn correction_real_meshes() -> anyhow::Result<()> {
         for name in ["nren-12_preview.glb", "role-1_export.glb"] {
-            let path = std::path::Path::new("../../assets/characters").join(name);
+            let path = std::path::Path::new("../../workspace/characters").join(name);
             let model = loader::load_glb(&path)?;
             let body = &model.body_mesh;
             let skin = (&body.positions[..], body.triangles.as_flattened());

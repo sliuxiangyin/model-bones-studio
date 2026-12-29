@@ -19,38 +19,58 @@ fn rgba4(color: [u8; 4]) -> [f32; 4] {
     ]
 }
 
-/// Bake the static skeleton overlay rows: one segment plus one dot per bone.
+/// Bake the static octahedral bone rows: head/tail apices and the four ring
+/// corners per bone in SHA rest space.
 ///
-/// The rows are the immutable half of the GPU overlay: SHA-space endpoints,
-/// colours and radius. Pose and camera arrive through their own uniforms,
-/// so a new model only needs a new table here.
-pub(super) fn bone_overlay_sources(
-    skeleton: &DraftSkeleton,
-    line_radius: f32,
-) -> Vec<OverlaySource> {
-    let mut out = Vec::with_capacity(skeleton.bones.len() * 2);
+/// Ring proportions follow Blender's octahedral bones: the widest point sits
+/// 10% of the bone length from the head, with a radius of 10% of the length.
+/// The ring uses the bone's local X/Z axes so its roll stays stable in pose,
+/// and the joint matrix deform-skins all six points on the GPU. Colours and
+/// the joint index are immutable; pose/camera/selection arrive through their
+/// own uniforms, so a new model only rebuilds this table.
+pub(super) fn bone_octa_sources(skeleton: &DraftSkeleton) -> Vec<BoneOctaSource> {
+    const RING_POSITION: f32 = 0.1;
+    const RING_RADIUS: f32 = 0.1;
+    let mut out = Vec::with_capacity(skeleton.bones.len());
     for (index, bone) in skeleton.bones.iter().enumerate() {
         let (color, dim) = crate::overlay::bone_overlay_colors(bone, false);
         let (selected_color, selected_dim) = crate::overlay::bone_overlay_colors(bone, true);
-        let head = [bone.head.x, bone.head.y, bone.head.z, 0.0];
-        let tail = [bone.tail.x, bone.tail.y, bone.tail.z, 0.0];
-        out.push(OverlaySource {
-            p0: head,
-            p1: tail,
+        let axis = bone.tail - bone.head;
+        let length = axis.length();
+        let local_y = bone.axes.col(1);
+        let y = if length > 1e-6 { axis / length } else { local_y };
+        let mut x = bone.axes.col(0);
+        x -= y * x.dot(y);
+        if x.length_squared() < 1e-8 {
+            x = y.cross(Vec3::Z);
+            if x.length_squared() < 1e-8 {
+                x = y.cross(Vec3::X);
+            }
+        }
+        let x = x.normalize_or_zero();
+        let z = x.cross(y);
+        let center = bone.head + y * (length * RING_POSITION);
+        let radius = length * RING_RADIUS;
+        let ring = [
+            center + x * radius + z * radius,
+            center - x * radius + z * radius,
+            center - x * radius - z * radius,
+            center + x * radius - z * radius,
+        ];
+        out.push(BoneOctaSource {
+            head: [bone.head.x, bone.head.y, bone.head.z, 0.0],
+            tail: [bone.tail.x, bone.tail.y, bone.tail.z, 0.0],
+            ring: [
+                [ring[0].x, ring[0].y, ring[0].z, 0.0],
+                [ring[1].x, ring[1].y, ring[1].z, 0.0],
+                [ring[2].x, ring[2].y, ring[2].z, 0.0],
+                [ring[3].x, ring[3].y, ring[3].z, 0.0],
+            ],
             color: rgba4(color),
             dim: rgba4(dim),
             selected_color: rgba4(selected_color),
             selected_dim: rgba4(selected_dim),
-            meta: [index as f32, 0.0, line_radius, 1.0],
-        });
-        out.push(OverlaySource {
-            p0: head,
-            p1: head,
-            color: rgba4(color),
-            dim: rgba4(dim),
-            selected_color: rgba4(selected_color),
-            selected_dim: rgba4(selected_dim),
-            meta: [index as f32, 1.0, line_radius * 1.4, 1.0],
+            meta: [index as f32, length, 0.0, 0.0],
         });
     }
     out
@@ -402,8 +422,8 @@ pub(super) fn upload_layers(
 #[test]
 #[ignore = "requires role-1.glb and a 4K-capable adapter"]
 fn native_vs_upscaled() -> Result<()> {
-    use model_core::config::JOINT_COUNT;
-    let path = crate::runtime::resource("assets/characters/role-1.glb")?;
+    use model_core::config::RUNTIME_JOINT_CAPACITY;
+    let path = crate::runtime::resource("workspace/characters/role-1.glb")?;
     let mut gpu = pollster::block_on(GpuRenderer::new_with_size(&path, 256, 256))?;
     let camera = CameraState {
         orthographic: false,
@@ -413,7 +433,7 @@ fn native_vs_upscaled() -> Result<()> {
         pan_x: 0.,
         pan_y: 0.,
     };
-    let pose = PoseState::rest(JOINT_COUNT);
+    let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let native = gpu.render_raw(camera, &pose, None)?;
     let (loaded, file, ids) = crate::loader::load_glb_with_images(&path)?;
     let mut original = crate::loader::load_textures(&file.document, file.blob.as_ref().unwrap())?;

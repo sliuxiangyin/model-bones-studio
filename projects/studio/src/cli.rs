@@ -6,7 +6,7 @@ use crate::{
     app::StudioPrototype,
     face, face_annotate, face_annotation_overlay, face_bones, face_pose, face_shot,
     faceit_landmarks, hand_bake, pose_detect,
-    hand_landmarker, loader, pipeline, pose, runtime,
+    hand_landmarker, loader, pose, runtime,
     face_shot::FaceShotOptions,
     ui::palette,
 };
@@ -25,14 +25,24 @@ fn resource_path(relative: &str) -> PathBuf {
     }
 }
 
-fn output_path(relative: &str) -> PathBuf {
-    match runtime::output_dir(relative) {
-        Ok(path) => path,
-        Err(error) => {
-            eprintln!("output directory setup failed: {error:#}");
-            std::process::exit(1);
-        }
+fn check_diagnostic_output(path: &std::path::Path) {
+    if let Err(error) = runtime::validate_output_path(path) {
+        eprintln!("{error:#}");
+        std::process::exit(1);
     }
+}
+
+fn diagnostic_dir(relative: &str) -> PathBuf {
+    let root = crate::project::workdir().unwrap_or_else(|error| {
+        eprintln!("无法定位工作目录：{error:#}");
+        std::process::exit(1);
+    });
+    let dir = root.join("tests").join(relative);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|error| {
+        eprintln!("无法创建诊断目录 {}：{error}", dir.display());
+        std::process::exit(1);
+    });
+    dir
 }
 
 /// Parse `x,y,z` in scene space for `--center`.
@@ -110,48 +120,38 @@ pub(crate) fn run() {
         return;
     }
 
-    // Headless P1-1 + P1-2 acceptance run: build the draft skeleton and the
-    // simplified weights from the GLB, run all structure/region checks, and
-    // exit with a status code. This is the repeatable regression entry point.
+    // Run ARP checks on the explicitly selected GLB.
     if std::env::args().any(|arg| arg == "--check") {
         let model_path = selected_model();
-        let reference_path = resource_path("assets/characters/nren-12_p1_rig_v1_sha_axes.json");
-        match pipeline::run_headless_checks(&model_path, &reference_path) {
-            Ok((rig_passed, skin_passed, probe_passed, pending_passed)) => {
-                if !rig_passed {
-                    eprintln!("draft rig structure checks FAILED");
-                }
-                if !skin_passed {
-                    eprintln!("skin weight checks FAILED");
-                }
-                if !probe_passed {
-                    eprintln!("pose probe checks FAILED");
-                }
-                if !pending_passed {
+        match model_core::arp::runtime::run_runtime_check(&model_path) {
+            Ok(outcome) => {
+                println!("{}", outcome.report);
+                model_core::arp::runtime::emit_runtime_check(
+                    &outcome,
+                    "arp-body-runtime-report.txt",
+                );
+                if !outcome.pending_passed {
                     eprintln!(
                         "unconfirmed parts FAILED: confirm the category, or register the part \
                          in face::parts::ACCEPTED_PENDING_PARTS if it is a known deferred gap"
                     );
                 }
-                if !rig_passed || !skin_passed || !probe_passed || !pending_passed {
+                if !outcome.weights_passed {
+                    eprintln!("ARP runtime weight slot checks FAILED");
+                }
+                if !outcome.head_pose_passed {
+                    eprintln!("head.x follow checks FAILED");
+                }
+                if !outcome.passed {
                     std::process::exit(1);
                 }
             }
             Err(error) => {
-                eprintln!("pipeline check failed: {error}");
+                eprintln!("ARP runtime check failed: {error:#}");
                 std::process::exit(1);
             }
         }
         return;
-    }
-
-    // Keep headless checks on their reference model and respect explicit --input.
-    if input_index.is_none() {
-        let path = resource_path("assets/characters/role-1_export.glb");
-        if let Err(error) = runtime::select_model(&path) {
-            eprintln!("无法打开默认模型 {}：{error:#}", path.display());
-            std::process::exit(1);
-        }
     }
 
     // Resolve the native library before GPUI starts its worker threads.

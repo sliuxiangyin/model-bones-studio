@@ -50,7 +50,8 @@ pub(super) fn configure(args: &mut Vec<String>) -> Result<bool> {
     if !args.iter().any(|s| s == "--check-binding") {
         return Ok(false);
     }
-    let model = loader::load_glb(&crate::runtime::model_path()?)?;
+    let path = crate::runtime::model_path()?;
+    let mut model = loader::load_glb(&path)?;
     if let Some(map) = &model.regions {
         println!(
             "Regions: {} · BodyPix votes {}/{}",
@@ -63,15 +64,18 @@ pub(super) fn configure(args: &mut Vec<String>) -> Result<bool> {
             map.labels.len()
         );
     }
-    let bind = crate::pose::RigBind::build(&model.skeleton);
-    let (_, report, ok) =
-        crate::pipeline::evaluate_skinning(&model.weights, &model.body_mesh, &model.skeleton);
-    let (_, poses, text) = crate::pose::run_probes(&bind, &model.body_mesh, &model.weights);
-    println!("{report}\n{text}");
-    for check in poses.checks.iter().filter(|check| !check.passed) {
-        eprintln!("[FAIL] {} — {}", check.label, check.detail);
+    let outcome = model_core::arp::runtime::run_runtime_check_loaded(&path, &mut model)?;
+    println!("{}", outcome.report);
+    if !outcome.weights_passed {
+        eprintln!("[FAIL] ARP 运行时权重槽检查未通过");
     }
-    ensure!(ok && poses.passed(), "蒙皮或动作检查未通过");
+    if !outcome.head_pose_passed {
+        eprintln!("[FAIL] head.x 头部件跟随检查未通过");
+    }
+    if !outcome.pending_passed {
+        eprintln!("[FAIL] 待确认部件未通过");
+    }
+    ensure!(outcome.passed, "ARP 运行时蒙皮或头部件跟随检查未通过");
     Ok(true)
 }
 
@@ -84,7 +88,7 @@ mod tests {
     #[test]
     #[ignore = "requires local neutral template and GLB"]
     fn auto_discovers_real_template() -> Result<()> {
-        let path = crate::runtime::resource("assets/characters/role-1_export.glb")?;
+        let path = crate::runtime::resource("workspace/characters/role-1_export.glb")?;
         let mode = parse(&mut Vec::new(), local_template())?;
         let model = loader::load_glb_with_binding(&path, &mode)?;
         assert_eq!(model.weights.solver, "smplx-transfer");

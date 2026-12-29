@@ -32,7 +32,7 @@ fn expression_gpu_restore() -> Result<()> {
         annotation::{face_annotation_points, lip_sides},
         face::{faceit::load_document, jaw_package::preview_deform_bones},
     };
-    let path = crate::runtime::model_path()?;
+    let path = crate::runtime::test_model_path()?;
     if let Some(root) = std::env::var_os("FACEIT_SNAPSHOT") {
         use std::{fs, path::PathBuf};
         let root = PathBuf::from(root).canonicalize()?;
@@ -79,7 +79,7 @@ fn expression_gpu_restore() -> Result<()> {
         pan_x: offset.x / (dist * 0.8284271),
         pan_y: offset.y / (dist * 0.8284271),
     };
-    let pose = PoseState::rest(JOINT_COUNT);
+    let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let draw = |r: &mut GpuRenderer| {
         r.render_interactive(camera, &pose, None, None, None, None)
             .map(|f| f.color)

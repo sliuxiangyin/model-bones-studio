@@ -56,7 +56,7 @@ impl GpuRenderer {
             "render target width must be a multiple of 64 pixels for texture readback"
         );
         let mut load_tick = crate::backend::LoadTick::start();
-        let (loaded, file, images) = match draft {
+        let (mut loaded, file, images) = match draft {
             Some(record) => model_core::loader::load_partition_candidate(model_path, record)?,
             None => crate::loader::load_glb_with_images(model_path)?,
         };
@@ -65,8 +65,12 @@ impl GpuRenderer {
         // needs the full character.
         load_tick.mark("mesh+rig");
         if let Some(slot) = capture {
+            // 取景/手部检测快照保留加载后的旧 SHA 骨架（面部捕捉只按旧骨名查询）。
             *slot = Some(loaded.clone());
         }
+        // 3.6：视口运行时骨架切 ARP 变形骨 + 非身体部件旧骨闭包。
+        model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
+            .context("ARP 运行时骨架挂接失败")?;
         let snapshot = defer.then(|| loaded.clone());
         let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
         let (face_snap, preview_geometry) = expression_mesh::capture(&loaded);
@@ -95,7 +99,7 @@ impl GpuRenderer {
             lid_bands: _,
             head_shell: _,
             mouth_sheet: _,
-            hands: _,
+            hands,
             hand_note: _,
             hand_rebuilt: _,
             regions: _,
@@ -107,8 +111,8 @@ impl GpuRenderer {
             skeleton
                 .bones
                 .first()
-                .is_some_and(|bone| bone.name == BoneName::Root.as_str()),
-            "skeleton does not start with the root bone"
+                .is_some_and(|bone| bone.name == "root.x" && bone.parent.is_none()),
+            "skeleton does not start with the ARP root bone"
         );
         let rig_bind = RigBind::build(&skeleton);
         let bone_index_by_name: std::collections::HashMap<&str, usize> = skeleton
@@ -591,66 +595,47 @@ impl GpuRenderer {
                 resource: wgpu::BindingResource::TextureView(&overlay_depth_view),
             }],
         });
-        // --- GPU overlay projection ------------------------------------------
-        // Bake the immutable half of every overlay instance once: SHA-space
-        // endpoints, colours (normal/selected/occluded) and radius. Pose and
-        // camera arrive through their existing uniforms, so the compute pass
-        // replaces the old per-frame CPU projection and instance upload.
-        let radius_scale = width as f32 / WIDTH as f32;
-        let line_radius = 3.0 * radius_scale;
+        // --- Octahedral bone overlay -----------------------------------------
+        // Bake one static row per bone: SHA-space head/tail apices and ring
+        // corners plus colours. Pose, camera, selection and hidden-bone flags
+        // arrive through the shared uniforms, so the vertex shader maps every
+        // row to 8 flat-shaded triangles without per-frame CPU projection.
         anyhow::ensure!(
-            skeleton.bones.len() <= JOINT_COUNT,
-            "skeleton has {} bones but the joint palette holds {JOINT_COUNT}",
+            skeleton.bones.len() <= RUNTIME_JOINT_CAPACITY,
+            "skeleton has {} bones but the joint palette holds {RUNTIME_JOINT_CAPACITY}",
             skeleton.bones.len()
         );
-        let overlay_sources = resources::bone_overlay_sources(&skeleton, line_radius);
-        // Body/face annotation markers are no longer baked here: the editable
-        // annotation layer (backend/annotations.rs) owns them so edits can be
-        // re-uploaded without rebuilding the static skeleton overlay.
-        anyhow::ensure!(
-            overlay_sources.len() <= MAX_OVERLAY_INSTANCES as usize,
-            "overlay needs {} instances but the cap is {MAX_OVERLAY_INSTANCES}",
-            overlay_sources.len()
-        );
-        let overlay_instance_count = overlay_sources.len() as u32;
-        let overlay_source_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-overlay-sources"),
-            size: (overlay_sources.len() * std::mem::size_of::<OverlaySource>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        let bone_octa_sources = resources::bone_octa_sources(&skeleton);
+        let bone_octa_count = bone_octa_sources.len() as u32;
+        let bone_octa_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-bone-octa-sources"),
+            size: (bone_octa_sources.len().max(1) * std::mem::size_of::<BoneOctaSource>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(
-            &overlay_source_buffer,
-            0,
-            bytemuck::cast_slice(&overlay_sources),
-        );
-
-        // Written by the compute pass, read as an instance vertex buffer by
-        // the overlay pass. COPY_SRC exists only for the GPU regression test.
-        let overlay_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-overlay-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64 * MAX_OVERLAY_INSTANCES,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let overlay_compute_params = OverlayComputeParams {
+        if !bone_octa_sources.is_empty() {
+            queue.write_buffer(
+                &bone_octa_buffer,
+                0,
+                bytemuck::cast_slice(&bone_octa_sources),
+            );
+        }
+        let bone_overlay_params = BoneOverlayParams {
             selected: u32::MAX,
-            count: overlay_instance_count,
-            pad: [0; 2],
-            viewport: [width as f32, height as f32, radius_scale, 0.0],
+            hide_lo: 0,
+            hide_hi: 0,
+            pad: 0,
         };
-        let overlay_compute_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-overlay-compute-params"),
-            size: std::mem::size_of::<OverlayComputeParams>() as u64,
+        let bone_overlay_params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-bone-overlay-params"),
+            size: std::mem::size_of::<BoneOverlayParams>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(
-            &overlay_compute_params_buffer,
+            &bone_overlay_params_buffer,
             0,
-            bytemuck::bytes_of(&overlay_compute_params),
+            bytemuck::bytes_of(&bone_overlay_params),
         );
         // Screen-space view gizmo: CPU writes 12 NDC quads whenever the camera
         // changes; the overlay pass draws them after the bone/landmark overlay.
@@ -681,52 +666,12 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let overlay_source_layout =
+        let bone_overlay_params_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("character-overlay-source-layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: false },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-        let overlay_compute_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-overlay-source-group"),
-            layout: &overlay_source_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: overlay_source_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: overlay_buffer.as_entire_binding(),
-                },
-            ],
-        });
-        let overlay_compute_params_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("character-overlay-compute-params-layout"),
+                label: Some("character-bone-overlay-params-layout"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
+                    visibility: wgpu::ShaderStages::VERTEX,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -735,38 +680,14 @@ impl GpuRenderer {
                     count: None,
                 }],
             });
-        let overlay_compute_params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-overlay-compute-params-group"),
-            layout: &overlay_compute_params_layout,
+        let bone_overlay_params_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("character-bone-overlay-params-group"),
+            layout: &bone_overlay_params_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: overlay_compute_params_buffer.as_entire_binding(),
+                resource: bone_overlay_params_buffer.as_entire_binding(),
             }],
         });
-        let overlay_compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("character-overlay-compute-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../overlay_compute.wgsl").into()),
-        });
-        let overlay_compute_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("character-overlay-compute-pipeline-layout"),
-                bind_group_layouts: &[
-                    Some(&camera_layout),
-                    Some(&joints_layout),
-                    Some(&overlay_source_layout),
-                    Some(&overlay_compute_params_layout),
-                ],
-                immediate_size: 0,
-            });
-        let overlay_compute_pipeline =
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("character-overlay-compute-pipeline"),
-                layout: Some(&overlay_compute_pipeline_layout),
-                module: &overlay_compute_shader,
-                entry_point: Some("cs_project_overlay"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
         let overlay_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("character-overlay-pipeline-layout"),
@@ -800,11 +721,64 @@ impl GpuRenderer {
                 module: &post_shader,
                 entry_point: Some("fs_overlay"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(alpha_blend), write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(alpha_blend.clone()), write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let bone_octa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("character-bone-octa-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../bone_octa.wgsl").into()),
+        });
+        let bone_octa_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("character-bone-octa-pipeline-layout"),
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&joints_layout),
+                    Some(&bone_overlay_params_layout),
+                    Some(&overlay_depth_layout),
+                ],
+                immediate_size: 0,
+            });
+        let bone_octa_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("character-bone-octa-pipeline"),
+                layout: Some(&bone_octa_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &bone_octa_shader,
+                    entry_point: Some("vs_bone_octa"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<BoneOctaSource>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+                            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
+                            8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+                        ],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &bone_octa_shader,
+                    entry_point: Some("fs_bone_octa"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(alpha_blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
         let picking::Resources {
             pick_pipeline,
@@ -877,6 +851,7 @@ impl GpuRenderer {
             radius,
             face_snap,
             landmarks,
+            hands,
             skeleton,
             body_mesh,
             weights,
@@ -922,7 +897,11 @@ impl GpuRenderer {
             overlay_params_buffer,
             overlay_params_group,
             overlay_depth_group,
-            overlay_buffer,
+            bone_octa_pipeline,
+            bone_octa_buffer,
+            bone_octa_count,
+            bone_overlay_params_buffer,
+            bone_overlay_params_group,
             gizmo_buffer,
             blink_marks: vec![],
             controller_buffer,
@@ -938,13 +917,6 @@ impl GpuRenderer {
             expression_gpu: None,
             annotation_overlay: AnnotationOverlayState::default(),
             cached_annotation: None,
-            _overlay_source_buffer: overlay_source_buffer,
-            overlay_source_layout,
-            overlay_compute_pipeline,
-            overlay_compute_group,
-            overlay_compute_params_buffer,
-            overlay_compute_params_group,
-            overlay_instance_count,
             cached_pose: None,
             cached_camera: None,
             cached_shading: None,

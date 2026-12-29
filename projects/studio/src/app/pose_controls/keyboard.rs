@@ -261,7 +261,7 @@ impl StudioPrototype {
                                 }
                             }
                         } else {
-                            let bone = if def.id == "root" { "root" } else { "pelvis" };
+                            let bone = if def.id == "root" { "root.x" } else { "spine_01.x" };
                             if let Some(index) = rig.bind.bone_index(bone) {
                                 pose.translations[index] = Vec3::ZERO;
                             }
@@ -289,7 +289,7 @@ impl StudioPrototype {
                 if !def.can_scale {
                     message = Some("缩放仅作用于 root".to_string());
                 } else if let Ok(mut pose) = self.pose.lock() {
-                    if let Some(index) = rig.bind.bone_index("root") {
+                    if let Some(index) = rig.bind.bone_index("root.x") {
                         pose.set_scale(index, 1.0);
                     }
                 }

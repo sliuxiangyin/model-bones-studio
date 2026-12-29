@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use glam::Vec3;
 
-use crate::config::JOINT_COUNT;
+use crate::config::RUNTIME_JOINT_CAPACITY;
 use crate::face_shot::FaceFrame;
 use crate::loader::{LoadedCharacter, MeshPart, load_glb};
 use crate::pose::PoseState;
@@ -102,7 +102,7 @@ pub fn render_body_frame_with(
         pan_x: 0.0,
         pan_y: 0.0,
     };
-    let rest = PoseState::rest(JOINT_COUNT);
+    let rest = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let frame = renderer.render_raw(camera, &rest, Some((center, radius)))?;
 
     let part_bounds = body

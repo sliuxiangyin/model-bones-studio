@@ -358,7 +358,7 @@ impl StudioPrototype {
             .pose
             .lock()
             .map(|g| g.clone())
-            .unwrap_or_else(|_| crate::pose::PoseState::rest(crate::config::JOINT_COUNT));
+            .unwrap_or_else(|_| crate::pose::PoseState::rest(crate::config::RUNTIME_JOINT_CAPACITY));
         let aspect = self.viewport_aspect.lock().map(|g| *g).unwrap_or(1.);
         BrushRequest {
             stroke_id: self.weight_brush.next_id,

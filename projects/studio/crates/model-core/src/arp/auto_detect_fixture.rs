@@ -127,6 +127,23 @@ fn auto_detect_reports_missing_required_marker() {
     assert_eq!(err, AutoDetectError::MissingMarker("hand_loc".to_string()));
 }
 
+/// 标记在网格外导致颈/脊柱射线未命中：原版 BODY 分支报 Aborted，不静默造值。
+#[test]
+fn auto_detect_reports_ray_miss_outside_mesh() {
+    let fixture = Fixture::load();
+    let vertices = fixture.vertices();
+    let triangles = fixture.triangles();
+    let mut markers = fixture.markers();
+    markers.insert("neck_loc", Vec3::new(0.0, 0.0, 5.0));
+    let body = BodyMesh { vertices: &vertices, triangles: &triangles };
+    let input = AutoDetectInput { smart_depth: false };
+    let err = auto_detect(&markers, &body, &input).expect_err("应报射线未命中");
+    assert_eq!(
+        err,
+        AutoDetectError::Aborted("Could not find the neck,marker out of mesh?")
+    );
+}
+
 fn without(markers: BodyMarkers, name: &str) -> BodyMarkers {
     let mut next = BodyMarkers::new();
     for key in markers.names() {

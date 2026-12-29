@@ -46,15 +46,15 @@ impl StudioPrototype {
         self.light_menu_open = false;
         if self.app_mode == mode {
             if mode == AppMode::Annotate {
-                // Re-entering annotation mode always lands on the annotation
-                // drawer; the face-preview panel only opens from its rail/tab.
-                self.annotation_expanded = true;
+                // Entering annotation mode starts collapsed on the rail; panels
+                // open from the rail icons.
+                self.annotation_expanded = false;
                 self.preview_open = false;
                 self.preview_mesh_pending = None;
                 self.correction.open = false;
             }
             if mode == AppMode::Pose {
-                self.pose_panel_expanded = true;
+                self.pose_panel_expanded = false;
             }
             return;
         }
@@ -109,14 +109,14 @@ impl StudioPrototype {
             } else {
                 self.begin_adjustment();
             }
-            self.annotation_expanded = true;
+            self.annotation_expanded = false;
             // Do not restore a previously open face-preview panel on mode entry.
             self.preview_open = false;
             self.preview_mesh_pending = None;
             self.correction.open = false;
         }
         if mode == AppMode::Pose {
-            self.pose_panel_expanded = true;
+            self.pose_panel_expanded = false;
         }
     }
 }

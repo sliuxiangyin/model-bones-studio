@@ -4,13 +4,16 @@ use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
 use model_core::arp::auto_detect::AutoDetectError;
+use model_core::arp::body_markers::BodyMarkers;
 use model_core::arp::match_ref::{MatchRefError, Side};
 use model_core::arp::pipeline::PipelineError;
-use model_core::arp::pose_markers::{pose, PoseInput, NECK_SHOULDER_TO_HEAD};
+use model_core::arp::pose_markers::{pose, PoseInput};
 use model_core::arp::smart_skeleton::{ShouldersAlign, SkeletonError, SpineShape};
 use serde_json::Value;
 
-use super::arp_rig::{auto_detect_hint, build_from_input, pipeline_hint, ArpRigSettings};
+use super::arp_rig::{
+    auto_detect_hint, build_from_input, build_from_manual_markers, pipeline_hint, ArpRigSettings,
+};
 use super::arp_rig_cli::parse_args;
 use super::arp_rig_media::input_from_detection;
 use super::detect::{LandmarkPoint, PoseDetection};
@@ -115,30 +118,12 @@ fn fixture_vec3(value: &Value) -> Vec3 {
     )
 }
 
-fn pose_input_from_fixture(root: &Value) -> PoseInput {
-    let marker = |name: &str| fixture_vec3(&root["manual_markers"][name]);
-    let mut input = PoseInput::new();
-    let shoulder_l = marker("shoulder_loc");
-    let shoulder_r = marker("shoulder_loc_sym");
-    let shoulder_mid = (shoulder_l + shoulder_r) * 0.5;
-    let ear = shoulder_mid + (marker("neck_loc") - shoulder_mid) / NECK_SHOULDER_TO_HEAD;
-    input.set_pose(pose::SHOULDER_L, shoulder_l);
-    input.set_pose(pose::SHOULDER_R, shoulder_r);
-    input.set_pose(pose::ELBOW_L, marker("elbow_loc"));
-    input.set_pose(pose::ELBOW_R, marker("elbow_loc_sym"));
-    input.set_pose(pose::WRIST_L, marker("hand_loc"));
-    input.set_pose(pose::WRIST_R, marker("hand_loc_sym"));
-    input.set_pose(pose::ANKLE_L, marker("foot_loc"));
-    input.set_pose(pose::ANKLE_R, marker("foot_loc_sym"));
-    input.set_pose(pose::HIP_L, marker("thigh_loc"));
-    input.set_pose(pose::HIP_R, marker("thigh_loc_sym"));
-    input.set_pose(pose::KNEE_L, marker("knee_loc"));
-    input.set_pose(pose::KNEE_R, marker("knee_loc_sym"));
-    input.set_pose(pose::EAR_L, ear);
-    input.set_pose(pose::EAR_R, ear);
-    input.chin = Some(marker("chin_loc"));
-    input.head_tip = Some(marker("head_tip_loc"));
-    input
+fn manual_markers_from_fixture(root: &Value) -> BodyMarkers {
+    let mut markers = BodyMarkers::new();
+    for (name, value) in root["manual_markers"].as_object().expect("manual_markers") {
+        markers.insert(name.clone(), fixture_vec3(value));
+    }
+    markers
 }
 
 fn chain_settings() -> ArpRigSettings {
@@ -166,9 +151,10 @@ fn pose_to_rig_chain_matches_auto_detect_fixture() {
         .iter()
         .flat_map(|tri| tri.as_array().expect("三角形").iter().map(|id| id.as_u64().unwrap() as u32))
         .collect();
-    let input = pose_input_from_fixture(&root);
+    let markers = manual_markers_from_fixture(&root);
     let mut settings = chain_settings();
-    let outcome = build_from_input(&input, &vertices, &triangles, &settings).expect("全链路应成功");
+    let outcome =
+        build_from_manual_markers(&markers, &vertices, &triangles, &settings).expect("全链路应成功");
     let expected = root["auto_markers"].as_object().expect("auto_markers");
     assert_eq!(outcome.auto_markers.len(), expected.len(), "自动标记数量");
     for (name, value) in expected {
@@ -182,14 +168,20 @@ fn pose_to_rig_chain_matches_auto_detect_fixture() {
     assert!(outcome.rig.index_of("spine_02.x").is_some());
     assert_eq!(outcome.rig.parent_name("head.x"), Some("neck.x"));
     // 缺少下巴锚点时给出可读提示，而不是裸错误。
-    let mut no_chin = input.clone();
-    no_chin.chin = None;
-    let error = build_from_input(&no_chin, &vertices, &triangles, &settings).unwrap_err();
+    let mut no_chin_markers = BodyMarkers::new();
+    for name in markers.names() {
+        if name != "chin_loc" {
+            no_chin_markers.insert(name.to_string(), markers.get(name).unwrap());
+        }
+    }
+    let error = build_from_manual_markers(&no_chin_markers, &vertices, &triangles, &settings)
+        .unwrap_err();
     assert!(error.to_string().contains("chin_loc"), "{error}");
     assert!(error.to_string().contains("面部识别"), "{error}");
     // 换 smart_depth=false 仍可跑通（深度取网格表面），骨架仍为 29 根。
     settings.smart_depth = false;
-    let other = build_from_input(&input, &vertices, &triangles, &settings).expect("depth=false");
+    let other = build_from_manual_markers(&markers, &vertices, &triangles, &settings)
+        .expect("depth=false");
     assert_eq!(other.rig.len(), 29);
 }
 

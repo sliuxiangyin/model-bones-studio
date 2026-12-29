@@ -55,7 +55,9 @@ fn contact_visibility(pixel: vec2<i32>, translucent: bool) -> f32 {
         let h = delta * inverseSqrt(1.+delta*delta);
         if (!translucent) {
             let pair = 1.-smoothstep(2.,5.,max(abs(delta.x),abs(delta.y)));
-            sum += pair * clamp(h.x+h.y-0.06,0.,1.);
+            // Fade shallow changes in slope so individual triangle edges do not cast seams.
+            let bend = h.x + h.y;
+            sum += pair * smoothstep(0.42, 0.70, bend) * clamp(bend-0.06,0.,1.);
             continue;
         }
         // Fade each horizon independently so a far background on one side
@@ -93,7 +95,8 @@ fn fxaa_color(input: FullscreenOut) -> vec3<f32> {
         let noise = smoothstep(0.012,0.09,variation-0.25*edge);
         result = mix(result, mix(center,soft,0.72),noise);
     }
-    let pixel = vec2<i32>(input.pos.xy);
+    // The swapchain can differ in size from the offscreen color and depth textures.
+    let pixel = vec2<i32>(input.uv * vec2<f32>(textureDimensions(scene_depth)));
     let translucent = preview_camera.shading.x == 1.0 && sample_center.a < 0.99;
     var visibility = contact_visibility(pixel,translucent);
     if (translucent) {

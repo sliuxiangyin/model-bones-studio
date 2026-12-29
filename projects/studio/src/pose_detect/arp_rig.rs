@@ -127,9 +127,20 @@ pub fn build_from_input(
     settings: &ArpRigSettings,
 ) -> Result<ArpRigOutcome> {
     let manual_markers = pose_to_markers(input);
+    build_from_manual_markers(&manual_markers, vertices, triangles, settings)
+}
+
+/// 直接以 ARP 手动标记（`*_loc` 与手指 `*_auto`）跑自动检测到变形骨的全链路；
+/// 供夹具对照（标记来自原版夹具）复用同一实现。
+pub fn build_from_manual_markers(
+    manual_markers: &BodyMarkers,
+    vertices: &[Vec3],
+    triangles: &[u32],
+    settings: &ArpRigSettings,
+) -> Result<ArpRigOutcome> {
     let body = BodyMesh { vertices, triangles };
     let detected = auto_detect(
-        &manual_markers,
+        manual_markers,
         &body,
         &AutoDetectInput { smart_depth: settings.smart_depth },
     )
@@ -139,7 +150,7 @@ pub fn build_from_input(
     let rig = build_rig(&detected.markers, detected.foot_dir, &options)
         .map_err(|error| anyhow!("{}", pipeline_hint(&error)))?;
     Ok(ArpRigOutcome {
-        manual_markers,
+        manual_markers: manual_markers.clone(),
         auto_markers: detected.markers,
         foot_dir: detected.foot_dir,
         rig: DeformRig::from_edit(&rig),

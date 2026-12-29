@@ -44,4 +44,7 @@ pub use model_core::rig::skinning;
 
 fn main() {
     cli::run();
+    // 主线程退出时 Rust 运行时会执行 thread_local 析构；在这一阶段关闭手部
+    // MediaPipe 检测器会卡住进程退出，所以在返回前先显式清理。
+    crate::hand::landmarker::clear_detector();
 }

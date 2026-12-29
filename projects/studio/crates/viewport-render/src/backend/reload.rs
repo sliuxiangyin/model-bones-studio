@@ -10,32 +10,22 @@ use super::*;
 use std::path::Path;
 
 impl GpuRenderer {
-    pub(super) fn replace_overlay_sources(&mut self, sources: &[OverlaySource]) {
-        let overlay_source_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("character-overlay-sources"),
-            size: (sources.len() * std::mem::size_of::<OverlaySource>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+    /// Rebuild the static octahedral bone source rows after a model swap or a
+    /// skeleton recompute. The pipeline stays; only the per-bone vertex buffer
+    /// and its instance count follow the new skeleton.
+    pub(super) fn replace_bone_octa_sources(&mut self, sources: &[BoneOctaSource]) {
+        let bone_octa_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("character-bone-octa-sources"),
+            size: (sources.len().max(1) * std::mem::size_of::<BoneOctaSource>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.queue
-            .write_buffer(&overlay_source_buffer, 0, bytemuck::cast_slice(sources));
-        self._overlay_source_buffer = overlay_source_buffer;
-        self.overlay_instance_count = sources.len() as u32;
-        let overlay_compute_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("character-overlay-source-group"),
-            layout: &self.overlay_source_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self._overlay_source_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.overlay_buffer.as_entire_binding(),
-                },
-            ],
-        });
-        self.overlay_compute_group = overlay_compute_group;
+        if !sources.is_empty() {
+            self.queue
+                .write_buffer(&bone_octa_buffer, 0, bytemuck::cast_slice(sources));
+        }
+        self.bone_octa_buffer = bone_octa_buffer;
+        self.bone_octa_count = sources.len() as u32;
     }
 
     /// Load `model_path` into the running renderer.
@@ -72,7 +62,10 @@ impl GpuRenderer {
         draft: Option<&model_core::loader::partition::Record>,
     ) -> Result<String> {
         let mut load_tick = crate::backend::LoadTick::start();
-        let (loaded, file, images) = model;
+        let (mut loaded, file, images) = model;
+        // 3.6：与首次加载同一套运行时骨架挂接。
+        model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
+            .context("ARP 运行时骨架挂接失败")?;
         // Morph sidecar next to the GLB, same naming rule as the first load.
         let snapshot = defer.then(|| loaded.clone());
         let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
@@ -84,6 +77,7 @@ impl GpuRenderer {
             indices,
             components,
             landmarks,
+            hands,
             skeleton,
             body_mesh,
             weights,
@@ -95,13 +89,12 @@ impl GpuRenderer {
             ..
         } = loaded;
 
-        // Skeleton overlay: the bone count follows the model, so the source
-        // table and the group that reads it are rebuilt too.
-        let line_radius = 3.0 * self.width as f32 / WIDTH as f32;
-        let sources = resources::bone_overlay_sources(&skeleton, line_radius);
+        // Skeleton overlay: the bone count follows the model, so the octahedral
+        // source buffer is rebuilt too.
+        let sources = resources::bone_octa_sources(&skeleton);
         anyhow::ensure!(
-            sources.len() <= MAX_OVERLAY_INSTANCES as usize,
-            "overlay needs {} instances but the cap is {MAX_OVERLAY_INSTANCES}",
+            sources.len() <= RUNTIME_JOINT_CAPACITY,
+            "skeleton has {} bones but the joint palette holds {RUNTIME_JOINT_CAPACITY}",
             sources.len()
         );
         // --- GPU resources, rebuilt on the same device ---------------------
@@ -181,7 +174,7 @@ impl GpuRenderer {
         self._morph_entries_buffer = morph_entries_buffer;
         self.morph_group = morph_group;
 
-        self.replace_overlay_sources(&sources);
+        self.replace_bone_octa_sources(&sources);
 
         // --- CPU-side model state -----------------------------------------
         self.center = center;
@@ -192,6 +185,7 @@ impl GpuRenderer {
         self.expression_gpu = None;
         self.annotation_overlay.clear_face_preview();
         self.landmarks = landmarks;
+        self.hands = hands;
         self.skeleton = skeleton;
         self.body_mesh = body_mesh;
         self.weights = weights;

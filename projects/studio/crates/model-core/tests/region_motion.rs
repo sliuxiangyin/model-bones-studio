@@ -9,11 +9,11 @@ use std::path::Path;
 #[test]
 #[ignore = "local character assets and converted template"]
 fn forearm_rotation_leaves_hips_stationary() -> Result<()> {
-    let root = Path::new("../../../../assets");
+    let root = Path::new("../../../..");
 
     for name in ["role-1_export", "role-1", "nren-12_preview"] {
         // Reuse only the static geometry and annotations, excluding AI votes.
-        let source = root.join("characters");
+        let source = root.join("workspace/characters");
         let copy =
             std::env::current_dir()?.join(format!("region-check-{}-{name}", std::process::id()));
         std::fs::create_dir(&copy)?;
@@ -37,9 +37,9 @@ fn forearm_rotation_leaves_hips_stationary() -> Result<()> {
         check_motion(&format!("{name} geometry"), &geometry)?;
         for mode in [
             BindingMode::Adaptive,
-            BindingMode::Smplx(root.join("smplx/neutral.smplx.json")),
+            BindingMode::Smplx(root.join("assets/smplx/neutral.smplx.json")),
         ] {
-            let m = load_glb_with_binding(&root.join(format!("characters/{name}.glb")), &mode)?;
+            let m = load_glb_with_binding(&root.join(format!("workspace/characters/{name}.glb")), &mode)?;
             let regions = m.regions.as_ref().unwrap();
             ensure!(
                 regions.bodypix && regions.supported > 0,
@@ -59,7 +59,7 @@ fn wrist_labels_track_the_joint_on_both_models() -> Result<()> {
         loader::BodyRegion::{Forearm, Hand},
     };
     for name in ["nren-12_preview", "role-1_export"] {
-        let path = Path::new("../../../../assets/characters").join(format!("{name}.glb"));
+        let path = Path::new("../../../../workspace/characters").join(format!("{name}.glb"));
         let model = load_glb_with_binding(&path, &BindingMode::Adaptive)?;
         for (left, arm, palm) in [
             (true, BoneName::ForearmL, BoneName::HandL),

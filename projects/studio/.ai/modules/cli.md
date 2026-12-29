@@ -8,7 +8,7 @@
 |---|---|
 | `src/binding_cli.rs` | --binding、--smplx-template、--check-binding 的解析、assets/smplx/neutral.smplx.json 自动发现与无头验证 |
 | `src/main.rs` | 宿主入口与跨 crate 别名 |
-| `src/cli.rs` | 参数解析、无头任务分派和 GUI 启动 |
+| `src/cli.rs` | 无参数启动空工作区，--input <GLB> 指定模型，--check 使用显式输入执行 ARP 验证。面部和手部诊断默认输出到工作目录下 tests/ |
 | `src/cli/portrait.rs` | 无头面部截图参数与执行 |
 | `src/cli/hands.rs` | 手部探针、烘焙与手指姿态 |
 | `src/cli/landmarks.rs` | FaceIt 地标、摆骨与姿态重锚定 |

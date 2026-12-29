@@ -397,7 +397,7 @@ impl StudioSculpt {
 #[test]
 #[ignore = "project model and GPU"]
 fn blink_gpu() -> Result<()> {
-    let path = crate::runtime::model_path()?;
+    let path = crate::runtime::test_model_path()?;
     let l = load_glb(&path)?;
     let mut renderer = pollster::block_on(GpuRenderer::new(&path))?;
     let shared = renderer.sculpt.clone().unwrap();
@@ -474,7 +474,7 @@ fn blink_gpu() -> Result<()> {
         renderer.sync_sculpt();
         let f = renderer.render_interactive(
             camera,
-            &PoseState::rest(JOINT_COUNT),
+            &PoseState::rest(RUNTIME_JOINT_CAPACITY),
             None,
             None,
             None,
@@ -551,7 +551,7 @@ fn blink_gpu() -> Result<()> {
         renderer.sync_sculpt();
         let frame = renderer.render_interactive(
             camera,
-            &PoseState::rest(JOINT_COUNT),
+            &PoseState::rest(RUNTIME_JOINT_CAPACITY),
             None,
             None,
             None,
@@ -567,7 +567,7 @@ fn blink_gpu() -> Result<()> {
         renderer.sync_sculpt();
     }
     // Renaming a morph must never add or remove an eye-bone transform.
-    let pose = PoseState::rest(JOINT_COUNT);
+    let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let draw = |r: &mut GpuRenderer| {
         r.render_interactive(camera, &pose, None, None, None, None)
             .map(|f| f.color)
@@ -607,7 +607,7 @@ mod compare;
 #[test]
 #[ignore = "project model and GPU"]
 fn lash_preview() -> Result<()> {
-    let path = crate::runtime::model_path()?;
+    let path = crate::runtime::test_model_path()?;
     let mut r = pollster::block_on(GpuRenderer::new(&path))?;
     let mut cam = CameraState {
         orthographic: false,
@@ -638,7 +638,7 @@ fn lash_preview() -> Result<()> {
     ] {
         r.clear_morph_weights();
         r.set_morph_weight(key, w);
-        let f = r.render_interactive(cam, &PoseState::rest(JOINT_COUNT), None, None, None, None)?;
+        let f = r.render_interactive(cam, &PoseState::rest(RUNTIME_JOINT_CAPACITY), None, None, None, None)?;
         assert!(!f.color.is_empty());
         if let Some(dir) = std::env::var_os("LASH_FRAMES") {
             std::fs::write(
@@ -652,7 +652,7 @@ fn lash_preview() -> Result<()> {
 #[test]
 #[ignore = "project model"]
 fn blink_model() -> Result<()> {
-    let path = crate::runtime::model_path()?;
+    let path = crate::runtime::test_model_path()?;
     let l = load_glb(&path)?;
     let s = StudioSculpt::load(
         &l,
@@ -740,7 +740,7 @@ fn blink_model() -> Result<()> {
         ] {
             let key = format!("eyeLook{dir}{side}");
             let slot = rt.index_of(&key).unwrap();
-            let joints = model_core::pose::compute_joint_matrices(&bind, &PoseState::rest(JOINT_COUNT));
+            let joints = model_core::pose::compute_joint_matrices(&bind, &PoseState::rest(RUNTIME_JOINT_CAPACITY));
             assert!(joints[i].transform_point3(center).distance(center) < 1e-5);
             assert!(joints[i].transform_vector3(-Vec3::Y).dot(axis).abs() < 1e-5);
             let moved = s

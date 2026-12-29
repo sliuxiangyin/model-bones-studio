@@ -145,6 +145,35 @@ pub(crate) fn automatic(
     })
 }
 
+/// 与 `automatic` 同一判定，但复用调用方已有的渲染器与角色快照，避免在同一
+/// 进程里第二次创建 wgpu instance（`--arp-e2e` 全链路只建一个离屏渲染器）。
+pub(crate) fn automatic_with_renderer(
+    model: &Path,
+    renderer: GpuRenderer,
+    loaded: LoadedCharacter,
+    sides: [bool; 2],
+    anchors: Option<bake::Placements>,
+) -> ([Result<[Vec3; 21]>; 2], GpuRenderer, LoadedCharacter) {
+    let had_anchors = anchors.is_some();
+    let supplied: bake::Placements = anchors.unwrap_or_default();
+    let mut session = Session::with_renderer(model, renderer, loaded, Some(supplied));
+    let results = std::array::from_fn(|i| {
+        ensure!(sides[i], "未请求该侧");
+        let first = session.detect_side(i == 0);
+        if first.is_ok() || had_anchors || session.placements.contains_key(&(i == 0)) {
+            return first;
+        }
+        session.placements = bake::detect_hand_placement(&session.loaded, &mut session.renderer);
+        if !session.placements.contains_key(&(i == 0)) {
+            return first;
+        }
+        session
+            .detect_side(i == 0)
+            .map_err(|e| anyhow::anyhow!("{}；全身复核：{e}", first.unwrap_err()))
+    });
+    (results, session.renderer, session.loaded)
+}
+
 impl Session<'_> {
     fn detect_side(&mut self, left: bool) -> Result<[Vec3; 21]> {
         let frame = self.shoot(left, false, 0, true, None)?;
@@ -174,21 +203,30 @@ fn dorsal_axis(left: bool, forward: Vec3, across: Vec3, axes: [(Vec3, f32); 3]) 
 
 impl<'a> Session<'a> {
     fn new(model: &'a Path, anchors: Option<bake::Placements>) -> Result<Self> {
-        let (mut renderer, loaded) =
+        let (renderer, loaded) =
             pollster::block_on(GpuRenderer::for_capture(model, SHOT_SIZE))?;
+        Ok(Self::with_renderer(model, renderer, loaded, anchors))
+    }
+
+    /// 用调用方已有的渲染器与角色快照建立会话（单 GPU instance 复用）。
+    fn with_renderer(
+        model: &'a Path,
+        mut renderer: GpuRenderer,
+        loaded: LoadedCharacter,
+        anchors: Option<bake::Placements>,
+    ) -> Self {
         // 缺少检测运行库时仍允许手动取点。
-        let ready = runtime::configure_mediapipe();
         let placements = anchors.unwrap_or_else(|| {
-            ready
+            runtime::configure_mediapipe()
                 .map(|()| bake::detect_hand_placement(&loaded, &mut renderer))
                 .unwrap_or_default()
         });
-        Ok(Self {
+        Self {
             model,
             loaded,
             renderer,
             placements,
-        })
+        }
     }
 
     fn overview(&mut self, left: bool) -> Result<Frame> {
@@ -684,10 +722,10 @@ mod tests {
     #[ignore = "需要内置 GLB、GPU 和 MediaPipe"]
     fn two_stage_hands() -> Result<()> {
         runtime::configure_mediapipe()?;
-        let source = runtime::model_path()?;
+        let source = runtime::test_model_path()?;
         for name in ["nren-12_preview.glb", "role-1_export.glb"] {
             let model = source.with_file_name(name);
-            let (_, _, _, anchors) = crate::pose_detect::auto::preview(&model, |_| {})?;
+            let (_, _, _, anchors, _) = crate::pose_detect::auto::preview(&model, |_| {})?;
             let results = automatic(&model, [true, true], Some(anchors));
             let mut accepted = 0;
             for (side, result) in ["left", "right"].into_iter().zip(results) {
@@ -720,7 +758,7 @@ mod tests {
         runtime::configure_mediapipe()?;
         let model = std::env::var_os("MODEL_BONES_HAND_MODEL")
             .map(PathBuf::from)
-            .unwrap_or(runtime::model_path()?);
+            .map(Ok).unwrap_or_else(runtime::test_model_path)?;
         let mut session = Session::new(&model, Some(HashMap::new()))?;
         for left in [true, false] {
             let started = std::time::Instant::now();
@@ -766,7 +804,7 @@ mod tests {
     #[test]
     #[ignore = "需要内置 GLB、GPU 和 MediaPipe"]
     fn bundled_model() -> Result<()> {
-        let model = runtime::model_path()?;
+        let model = runtime::test_model_path()?;
         let [left, right] = automatic(&model, [true, true], None);
         eprintln!("left: {left:?}, right: {right:?}");
         for (is_left, result) in [(true, left), (false, right)] {

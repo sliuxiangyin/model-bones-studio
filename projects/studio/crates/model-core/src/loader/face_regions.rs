@@ -261,7 +261,7 @@ mod tests {
         let work = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?)
             .canonicalize()?;
         anyhow::ensure!(work.starts_with(&dir) && dir.ends_with("face-groups-check"));
-        let model = dir.join("assets/characters/nren-12_preview.glb");
+        let model = dir.join("workspace/characters/nren-12_preview.glb");
         let m = load_glb(&model)?;
         let c = m
             .classifications

@@ -52,16 +52,16 @@ impl StudioPrototype {
             .pose
             .lock()
             .map(|guard| guard.clone())
-            .unwrap_or_else(|_| PoseState::rest(JOINT_COUNT));
+            .unwrap_or_else(|_| PoseState::rest(RUNTIME_JOINT_CAPACITY));
         let start_translation = match def.id {
             "root" => rig
                 .bind
-                .bone_index("root")
+                .bone_index("root.x")
                 .map(|index| start_pose.translation(index))
                 .unwrap_or(Vec3::ZERO),
             "cog" => rig
                 .bind
-                .bone_index("pelvis")
+                .bone_index("spine_01.x")
                 .map(|index| start_pose.translation(index))
                 .unwrap_or(Vec3::ZERO),
             _ => Vec3::ZERO,
@@ -71,7 +71,7 @@ impl StudioPrototype {
             .and_then(|chain| ik_end_position(&rig.bind, &start_pose, chain));
         let start_scale = rig
             .bind
-            .bone_index("root")
+            .bone_index("root.x")
             .map(|index| start_pose.scale(index))
             .unwrap_or(1.0);
         let pivot = pivot.unwrap_or(start_mouse);
@@ -483,7 +483,7 @@ impl StudioPrototype {
                     let delta_world = right * (mx * per_px_x) + up * (-my * per_px_y);
                     if let Some(chain) = def.ik_chain {
                         if let Some(target) = modal.start_ik_target {
-                            let default_pole = if chain[0].starts_with("upper_arm") {
+                            let default_pole = if chain[0].starts_with("arm_stretch") {
                                 Vec3::new(0.0, 1.0, 0.0)
                             } else {
                                 Vec3::new(0.0, -1.0, 0.0)
@@ -501,7 +501,7 @@ impl StudioPrototype {
                             );
                         }
                     } else {
-                        let bone = if def.id == "root" { "root" } else { "pelvis" };
+                        let bone = if def.id == "root" { "root.x" } else { "spine_01.x" };
                         if let Some(index) = rig.bind.bone_index(bone) {
                             pose.translations[index] = modal.start_translation + delta_world;
                             modal.label = format!("移动 Δ({mx:+.0}, {my:+.0}) px");
@@ -519,7 +519,7 @@ impl StudioPrototype {
                 .sqrt();
                 let factor = (d1 / d0).clamp(0.25, 4.0);
                 let scale = (modal.start_scale * factor).clamp(0.3, 3.0);
-                if let Some(index) = rig.bind.bone_index("root") {
+                if let Some(index) = rig.bind.bone_index("root.x") {
                     pose.set_scale(index, scale);
                 }
                 modal.label = format!("缩放 ×{scale:.2}");

@@ -26,12 +26,91 @@ use crate::backend::{
 use crate::camera::{CameraState, ShadingMode};
 use crate::gizmo::ViewGizmoState;
 use crate::loader::Component;
-use crate::pipeline::{emit_report, evaluate_draft_rig, evaluate_skinning};
+use crate::pipeline::emit_report;
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
 use crate::report::ArtifactReportSink;
 use crate::skeleton::DraftSkeleton;
 use model_core::face::parts::PartClassification;
 use model_core::skinning::brush::BrushOutcome;
+
+/// 界面与重算使用的 ARP 身体校验结果（骨架摘要、蒙皮卡片、报告与错误）。
+struct ArpBodyPanel {
+    summary: Vec<String>,
+    skin: Vec<String>,
+    rig_report: String,
+    skin_report: String,
+    error: Option<String>,
+}
+
+/// 以 ARP 链路校验当前角色的身体骨架（标记 → 自动检测 → 变形骨）。
+fn arp_body_panel(renderer: &GpuRenderer, model_path: &std::path::Path) -> ArpBodyPanel {
+    use model_core::arp::body_export::{MAX_INFLUENCES, SKIN_NAME};
+    match model_core::arp::body_source::prepare_body_parts(
+        model_path,
+        &renderer.landmarks,
+        renderer.hands.as_ref(),
+        &renderer.body_mesh.positions,
+        &renderer.body_mesh.triangles,
+    ) {
+        Ok(preparation) => {
+            let required = if preparation.missing.is_empty() {
+                "导出必需骨：齐全".to_string()
+            } else {
+                format!("导出必需骨缺失：{}", preparation.missing.join("、"))
+            };
+            let skin = vec![
+                format!("蒙皮 · {SKIN_NAME}"),
+                format!(
+                    "变形骨 {} 根 · 每顶点最多 {MAX_INFLUENCES} 权重",
+                    preparation.deform_bones
+                ),
+                "HEAT_MAP 绑定在导出时执行".to_string(),
+            ];
+            let skin_report = format!(
+                "=== ARP 身体蒙皮（导出契约） ===\n蒙皮名：{SKIN_NAME}\n变形骨 {} 根\n每顶点最多 {MAX_INFLUENCES} 个权重（归一化）\n{required}\nHEAT_MAP 绑定与权重改进在导出 GLB 时执行，失败会直接报错，不回退旧流程。\n",
+                preparation.deform_bones
+            );
+            ArpBodyPanel {
+                summary: preparation.summary_lines(),
+                skin,
+                rig_report: preparation.report(),
+                skin_report,
+                error: None,
+            }
+        }
+        Err(error) => {
+            let message = format!("ARP 准备失败：{error:#}");
+            ArpBodyPanel {
+                summary: vec![message.clone()],
+                skin: vec![message.clone()],
+                rig_report: format!("{message}\n"),
+                skin_report: format!("{message}\n"),
+                error: Some(format!("{error:#}")),
+            }
+        }
+    }
+}
+
+fn emit_arp_panel(
+    sink: &dyn crate::report::ReportSink,
+    rig_summary: &Arc<Mutex<Vec<String>>>,
+    skin_summary: &Arc<Mutex<Vec<String>>>,
+    panel: &ArpBodyPanel,
+    write_reports: bool,
+) {
+    if let Ok(mut guard) = rig_summary.lock() {
+        *guard = panel.summary.clone();
+    }
+    if let Ok(mut guard) = skin_summary.lock() {
+        *guard = panel.skin.clone();
+    }
+    println!("{}", panel.rig_report);
+    println!("{}", panel.skin_report);
+    if write_reports {
+        emit_report(sink, &panel.rig_report, "arp-body-rig-report.txt");
+        emit_report(sink, &panel.skin_report, "arp-body-skin-report.txt");
+    }
+}
 
 /// Point-pick request shared from the UI thread to the render thread.
 ///
@@ -341,37 +420,17 @@ pub fn spawn_renderer(
         // Publish the initial annotation documents: body candidates generated
         // into the loaded character plus the face sidecar when present.
         publish_annotations(&renderer, &model_path, &annotation_overlay);
-        // One-shot P1-1 evaluation: structure checks + Blender reference
-        // comparison, printed to stdout and surfaced in the inspector panel.
-        let reference_path =
-            match crate::runtime::resource("assets/characters/nren-12_p1_rig_v1_sha_axes.json") {
-                Ok(path) => path,
-                Err(error) => {
-                    let _ = frame_tx.send(Err(format!("Rig reference not found: {error:#}")));
-                    return;
-                }
-            };
+        // ARP 身体骨架校验：界面摘要与报告统一使用 ARP 流程结果。
         let sink = ArtifactReportSink::new();
         let measure_first = std::env::var_os("MBS_FIRST_FRAME_ONLY").is_some();
-        let (summary, full_report, _passed) =
-            evaluate_draft_rig(&renderer.skeleton, &renderer.landmarks, &reference_path);
-        println!("{full_report}");
-        if !measure_first {
-            emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
-        }
-        if let Ok(mut guard) = rig_summary.lock() {
-            *guard = summary;
-        }
-        // One-shot P1-2 evaluation: weight structure + region checks.
-        let (skin_panel, skin_report, _skin_passed) =
-            evaluate_skinning(&renderer.weights, &renderer.body_mesh, &renderer.skeleton);
-        println!("{skin_report}");
-        if !measure_first {
-            emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
-        }
-        if let Ok(mut guard) = skin_summary.lock() {
-            *guard = skin_panel;
-        }
+        let arp_panel = arp_body_panel(&renderer, &model_path);
+        emit_arp_panel(
+            &sink,
+            &rig_summary,
+            &skin_summary,
+            &arp_panel,
+            !measure_first,
+        );
         let adapter_name = renderer.adapter_name.clone();
         let mut surface_bridge = surface_bridge;
         // Legacy mode renders on demand: only camera/pose/selection/visibility
@@ -421,36 +480,32 @@ pub fn spawn_renderer(
                     RenderCommand::ReloadBody { reply } => {
                         let result = renderer
                             .reload_body(&model_path)
-                            .map_err(|error| format!("身体骨架重算失败：{error:#}"));
-                        if result.is_ok() {
-                            weight_brush.reset();
-                            publish_rig(&renderer, &shared_rig);
-                            if let Ok(reference_path) = crate::runtime::resource(
-                                "assets/characters/nren-12_p1_rig_v1_sha_axes.json",
-                            ) {
-                                let (summary, full_report, _) = evaluate_draft_rig(
-                                    &renderer.skeleton,
-                                    &renderer.landmarks,
-                                    &reference_path,
+                            .map_err(|error| format!("身体骨架重算失败：{error:#}"))
+                            .and_then(|note| {
+                                let panel = arp_body_panel(&renderer, &model_path);
+                                emit_arp_panel(
+                                    &sink,
+                                    &rig_summary,
+                                    &skin_summary,
+                                    &panel,
+                                    true,
                                 );
-                                emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
-                                if let Ok(mut guard) = rig_summary.lock() {
-                                    *guard = summary;
+                                match panel.error {
+                                    Some(error) => Err(format!("ARP 身体骨架重算失败：{error}")),
+                                    None => {
+                                        weight_brush.reset();
+                                        publish_rig(&renderer, &shared_rig);
+                                        // The candidates came from the sidecar, so the drawer
+                                        // has to show the new ones after a rebuild.
+                                        publish_annotations(
+                                            &renderer,
+                                            &model_path,
+                                            &annotation_overlay,
+                                        );
+                                        Ok(note)
+                                    }
                                 }
-                            }
-                            let (skin_panel, skin_report, _) = evaluate_skinning(
-                                &renderer.weights,
-                                &renderer.body_mesh,
-                                &renderer.skeleton,
-                            );
-                            emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
-                            if let Ok(mut guard) = skin_summary.lock() {
-                                *guard = skin_panel;
-                            }
-                            // The candidates came from the sidecar, so the drawer
-                            // has to show the new ones after a rebuild.
-                            publish_annotations(&renderer, &model_path, &annotation_overlay);
-                        }
+                            });
                         let _ = reply.send(result);
                         // Force the next iteration to redraw everything from the new skeleton.
                         last_camera = None;
@@ -482,15 +537,13 @@ pub fn spawn_renderer(
                 let job = pending.take().unwrap();
                 let path = job.path;
                 let reply = job.reply;
-                let result = done.and_then(|model| {
+                let mut result = done.and_then(|model| {
                     renderer
                         .install_candidate(&path, model, true, job.draft.as_ref())
                         .map_err(|e| format!("模型加载失败：{e:#}"))
                 });
                 if result.is_ok() {
                     first_frame = Some(job.start);
-                }
-                if result.is_ok() {
                     weight_brush.reset();
                     model_path = path.clone();
                     // Shape names and weights follow the new model.
@@ -509,27 +562,10 @@ pub fn spawn_renderer(
                     // all have to describe the new file.
                     publish_rig(&renderer, &shared_rig);
                     publish_annotations(&renderer, &model_path, &annotation_overlay);
-                    if let Ok(reference_path) = crate::runtime::resource(
-                        "assets/characters/nren-12_p1_rig_v1_sha_axes.json",
-                    ) {
-                        let (summary, full_report, _) = evaluate_draft_rig(
-                            &renderer.skeleton,
-                            &renderer.landmarks,
-                            &reference_path,
-                        );
-                        emit_report(&sink, &full_report, "p1-1-draft-rig-report.txt");
-                        if let Ok(mut guard) = rig_summary.lock() {
-                            *guard = summary;
-                        }
-                    }
-                    let (skin_panel, skin_report, _) = evaluate_skinning(
-                        &renderer.weights,
-                        &renderer.body_mesh,
-                        &renderer.skeleton,
-                    );
-                    emit_report(&sink, &skin_report, "p1-2-weights-report.txt");
-                    if let Ok(mut guard) = skin_summary.lock() {
-                        *guard = skin_panel;
+                    let panel = arp_body_panel(&renderer, &model_path);
+                    emit_arp_panel(&sink, &rig_summary, &skin_summary, &panel, true);
+                    if let (Some(error), Ok(note)) = (&panel.error, &mut result) {
+                        note.push_str(&format!(" · ARP 身体准备失败：{error}"));
                     }
                 }
                 let _ = reply.send(result);
@@ -667,7 +703,7 @@ pub fn spawn_renderer(
             let (pose_snapshot, selected_snapshot, selected_part_snapshot, morph_snapshot) =
                 if renderer.partition_lines.is_some() || renderer.sculpt_active || annotation_snapshot.visible {
                     (
-                        PoseState::rest(crate::config::JOINT_COUNT),
+                        PoseState::rest(crate::config::RUNTIME_JOINT_CAPACITY),
                         None,
                         None,
                         Vec::new(),

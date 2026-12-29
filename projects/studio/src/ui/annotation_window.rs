@@ -12,7 +12,7 @@ use crate::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme, Disableable, Icon, Sizable,
+        ActiveTheme, Disableable, Icon, Placement, Sizable,
         button::{Button, ButtonVariants},
         scroll::ScrollableElement,
     },
@@ -179,6 +179,7 @@ fn rail_button(kind: RailKind, cx: &Context<StudioPrototype>) -> Button {
         .icon(Icon::new(icon).with_size(px(13.)))
         .accessibility_label(label)
         .tooltip(label)
+        .tooltip_placement(Placement::Right)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.annotation_expanded = true;
             match kind {
@@ -280,7 +281,7 @@ fn detection_controls(
     cx: &Context<StudioPrototype>,
 ) -> (Button, Button) {
     let (label, action, eye) = match target {
-        Target::Body => ("身体", "自动识别（身体）", "annot-show-body"),
+        Target::Body => ("身体", "ARP 自动识别（身体）", "annot-show-body"),
         Target::Face => ("面部", "自动识别（面部）", "annot-show-face"),
         Target::Fingers => ("手指", "自动识别（手指）", "annot-show-fingers"),
     };
@@ -488,8 +489,8 @@ fn drawer_toolbar(
         .child(
             Button::new("rebuild-saved-binding")
                 .xsmall()
-                .label("重算身体骨架与权重")
-                .tooltip("按已保存标注重新加载绑定，清空权重撤销记录；请先保存标注和笔刷修改")
+                .label("重算 ARP 骨架与蒙皮")
+                .tooltip("按已保存标注重算 ARP 变形骨与蒙皮校验（失败时明确报错，不回退旧流程）；请先保存标注和笔刷修改")
                 .disabled(blocked || !app.can_rebuild_binding())
                 .on_click(cx.listener(|this, _, _, cx| this.rebuild_binding(cx))),
         )

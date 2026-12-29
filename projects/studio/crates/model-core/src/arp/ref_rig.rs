@@ -169,7 +169,13 @@ impl RefRig {
         self.bones[i].tail += offset;
     }
 
-    /// ARP `align_bone_x_axis`。
+    /// ARP `align_bone_x_axis`（原版 mathutils 为 f32，保持 f32 1:1）。
+    ///
+    /// 精度口径（2026-12-29）：`z_axis·new_x` 接近 ±1 时 `acos` 条件数约
+    /// `1/√(2(1-dot))`，f32 一个 ulp 的轴差即可放大成 3–4e-4 rad roll 差；
+    /// 轴向分量是同一 roll 旋转后的单位向量（分量差 ≤ 2|sin(Δroll/2)| ≤ |Δroll|），
+    /// 故真实样本对照的轴分量容差与 roll 同取 1e-3（位置/标记仍 5e-4）。
+    /// 不提升到 f64：本函数要复刻的就是 Blender mathutils 的 f32 语义。
     pub fn align_bone_x_axis(&mut self, i: usize, new_x_axis: Vec3) {
         let (new_x, _) = normalized(new_x_axis.cross(self.y_axis(i)));
         let angle = self.z_axis(i).dot(new_x).clamp(-1.0, 1.0).acos();
@@ -182,7 +188,7 @@ impl RefRig {
         }
     }
 
-    /// ARP `align_bone_z_axis`。
+    /// ARP `align_bone_z_axis`（f32 精度口径同 `align_bone_x_axis`）。
     pub fn align_bone_z_axis(&mut self, i: usize, new_z_axis: Vec3) {
         let (new_z, _) = normalized(-(new_z_axis.cross(self.y_axis(i))));
         let angle = self.x_axis(i).dot(new_z).clamp(-1.0, 1.0).acos();

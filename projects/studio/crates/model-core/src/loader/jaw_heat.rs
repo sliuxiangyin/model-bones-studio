@@ -40,7 +40,7 @@ struct Row {
 #[path = "selection_heat.rs"]
 mod selection_heat;
 #[path = "selection_transfer.rs"]
-mod selection_transfer;
+pub(crate) mod selection_transfer;
 pub use selection_transfer::BindModifier;
 #[path = "classic_bind.rs"]
 mod classic_bind;

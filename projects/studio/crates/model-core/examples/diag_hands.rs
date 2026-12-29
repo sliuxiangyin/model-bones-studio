@@ -162,10 +162,16 @@ fn dump(label: &str, path: &str) {
 }
 
 fn main() {
-    for (label, path) in [
-        ("nren-12_preview", "D:/code/model-bones-studio/assets/characters/nren-12_preview.glb"),
-        ("role-1_export", "D:/code/model-bones-studio/assets/characters/role-1_export.glb"),
-    ] {
-        dump(label, path);
+    let paths = std::env::args().skip(1);
+    if paths.len() == 0 {
+        eprintln!("用法：diag_hands <模型.glb> [更多模型.glb ...]");
+        std::process::exit(2);
+    }
+    for path in paths {
+        let label = std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&path);
+        dump(label, &path);
     }
 }

@@ -241,9 +241,9 @@ impl GpuRenderer {
             // FaceIt eye motion is already baked into the morph deltas.
             let joints = model_core::pose::compute_joint_matrices(&self.rig_bind, pose);
             let mut joints_uniform = JointsUniform {
-                matrices: [[[0.0; 4]; 4]; JOINT_COUNT],
+                matrices: [[[0.0; 4]; 4]; RUNTIME_JOINT_CAPACITY],
             };
-            for (index, matrix) in joints.iter().take(JOINT_COUNT).enumerate() {
+            for (index, matrix) in joints.iter().take(RUNTIME_JOINT_CAPACITY).enumerate() {
                 joints_uniform.matrices[index] = matrix.to_cols_array_2d();
             }
             self.queue
@@ -264,27 +264,20 @@ impl GpuRenderer {
                 .write_buffer(&self.outline_buffer, 0, bytemuck::bytes_of(&outline));
         }
 
-        // P2: the GPU projection pass (dispatched below) reads the same joint
-        // and camera uniforms. Only the selected bone index changes here;
-        // endpoints, colours and radii were baked at construction time.
+        // The octahedral bone pass reads the same joint and camera uniforms.
+        // Only the selected bone index and hidden-bone mask live in its params
+        // buffer; apices, ring corners and colours were baked at build time.
         // `set_hidden_bones` clears `cached_selected_bone`, so a visibility
-        // change surfaces as a selection change and re-uploads the compute
-        // params (now carrying the new hide mask).
-        let overlay_changed = pose_changed || camera_changed || selection_changed;
+        // change surfaces as a selection change and re-uploads these params.
         if selection_changed {
-            let params = OverlayComputeParams {
+            let params = BoneOverlayParams {
                 selected: selected_bone.map_or(u32::MAX, |index| index as u32),
-                count: self.overlay_instance_count,
-                pad: self.hidden_bone_mask,
-                viewport: [
-                    self.width as f32,
-                    self.height as f32,
-                    self.width as f32 / WIDTH as f32,
-                    0.0,
-                ],
+                hide_lo: self.hidden_bone_mask[0],
+                hide_hi: self.hidden_bone_mask[1],
+                pad: 0,
             };
             self.queue.write_buffer(
-                &self.overlay_compute_params_buffer,
+                &self.bone_overlay_params_buffer,
                 0,
                 bytemuck::bytes_of(&params),
             );
@@ -405,21 +398,6 @@ impl GpuRenderer {
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.index_count, 0, 0..1);
         }
-        // P2: project every baked overlay endpoint on the GPU. The write to
-        // `overlay_buffer` is ordered before the overlay pass by the encoder.
-        if overlay_changed {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("character-interactive-overlay-projection"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.overlay_compute_pipeline);
-            pass.set_bind_group(0, &self.camera_group, &[]);
-            pass.set_bind_group(1, &self.joints_group, &[]);
-            pass.set_bind_group(2, &self.overlay_compute_group, &[]);
-            pass.set_bind_group(3, &self.overlay_compute_params_group, &[]);
-            let groups = (self.overlay_instance_count.div_ceil(64)) as u32;
-            pass.dispatch_workgroups(groups, 1, 1);
-        }
         // Point pick: reads the mask this very frame just wrote, so the answer
         // always belongs to the camera/pose the UI asked about.
         if pick.is_some() {
@@ -438,6 +416,39 @@ impl GpuRenderer {
                 0,
                 PICK_RESULT_BYTES,
             );
+        }
+        // Octahedral bones: one instanced draw, flat-shaded and depth-dimmed
+        // against the same single-sample part-mask depth the 2D overlay samples.
+        // Drawn before the 2D overlay so controllers/annotations stay on top,
+        // and skipped whenever the skeleton overlay itself is suppressed.
+        if self.partition_lines.is_none()
+            && !self.sculpt_active
+            && !self.annotation_overlay.visible
+            && self.bone_octa_count > 0
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("character-interactive-bone-octa"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &scene_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.bone_octa_pipeline);
+            pass.set_bind_group(0, &self.camera_group, &[]);
+            pass.set_bind_group(1, &self.joints_group, &[]);
+            pass.set_bind_group(2, &self.bone_overlay_params_group, &[]);
+            pass.set_bind_group(3, &self.overlay_depth_group, &[]);
+            pass.set_vertex_buffer(0, self.bone_octa_buffer.slice(..));
+            pass.draw(0..24, 0..self.bone_octa_count);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -465,10 +476,6 @@ impl GpuRenderer {
                     pass.draw(0..6,0..lines.len() as u32);
                 }
             } else if !self.sculpt_active {
-                if !self.annotation_overlay.visible {
-                    pass.set_vertex_buffer(0, self.overlay_buffer.slice(..));
-                    pass.draw(0..6, 0..self.overlay_instance_count);
-                }
                 // Pose-mode controllers sit above the skeleton overlay.
                 if self.controller_count > 0 {
                     pass.set_vertex_buffer(0, self.controller_buffer.slice(..));

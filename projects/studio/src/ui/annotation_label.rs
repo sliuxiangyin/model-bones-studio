@@ -125,7 +125,7 @@ mod tests {
     #[ignore = "requires sample GLB and FaceIt landmarks"]
     fn model_selection() -> anyhow::Result<()> {
         use crate::annotation::{body_annotation_points, face_annotation_points};
-        let path = crate::runtime::model_path()?;
+        let path = crate::runtime::test_model_path()?;
         let model = crate::loader::load_glb(&path)?;
         let mut points = body_annotation_points(&model.landmarks);
         points.extend(face_annotation_points(

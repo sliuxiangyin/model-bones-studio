@@ -325,7 +325,7 @@ mod tests {
     #[ignore = "requires GPU and both local characters"]
     fn skin_pick_visible_body_on_both_models() -> anyhow::Result<()> {
         for name in ["nren-12_preview.glb", "role-1_export.glb"] {
-            let path = std::path::Path::new("../../../../assets/characters").join(name);
+            let path = std::path::Path::new("../../../../workspace/characters").join(name);
             let mut r = pollster::block_on(GpuRenderer::new_with_size(&path, 384, 384))?;
             let cam = CameraState {
                 orthographic: false,
@@ -335,9 +335,9 @@ mod tests {
                 pan_x: 0.,
                 pan_y: 0.,
             };
-            let mut pose = PoseState::rest(crate::config::JOINT_COUNT);
+            let mut pose = PoseState::rest(crate::config::RUNTIME_JOINT_CAPACITY);
             let bind = pose::RigBind::build(&r.skeleton);
-            pose.set_axis_rotation(bind.bone_index("upper_arm_l").unwrap(), 2, 85.);
+            pose.set_axis_rotation(bind.bone_index("arm_stretch.l").unwrap(), 2, 85.);
             r.set_skin_view(3);
             // Centre samples can land on clothing. Verify occluders first, then isolate the body.
             let vp = crate::camera::compute_view_projection_aspect(cam, r.center, r.radius, 1.);
@@ -349,9 +349,9 @@ mod tests {
                 (x as u32, y as u32)
             };
             let pixels = [
-                project("spine_01"),
-                project("spine_02"),
-                project("chest"),
+                project("spine_01.x"),
+                project("spine_02.x"),
+                project("spine_03.x"),
                 (0, 0),
             ];
             let body: std::collections::HashSet<_> = r

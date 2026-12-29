@@ -105,7 +105,12 @@ pub(super) fn load_hands(
     (hands, notes)
 }
 
-/// 读取 FaceIt 侧车保存的下巴锚点（`chin_bottom` 即 MP 152；缺省回退 `chin_center`）。
+/// 读取 FaceIt 侧车保存的下巴锚点（`chin_center` 优先，缺省回退 `chin_bottom`）。
+///
+/// 2026-12-29 实机标定：三份真实样本上 ARP 3.78.46 自带 AI 的 `chin` 关键点 z
+/// 始终比 FaceIt `chin_bottom`（MP 152，下巴最低点）高约 0.006–0.040，而
+/// `chin_center`（`blend(mp:152, mp:17)@0.28`）残差更小（0.004–0.019）；
+/// 因此取更接近原版 `chin_loc` 语义的 `chin_center`，缺少时再回退 `chin_bottom`。
 pub(super) fn load_chin(model_path: &Path) -> Option<Vec3> {
     let set = crate::faceit_landmarks::load_document(model_path).ok().flatten()?;
     let position = |name: &str| {
@@ -114,5 +119,5 @@ pub(super) fn load_chin(model_path: &Path) -> Option<Vec3> {
             .find(|landmark| landmark.name == name)
             .and_then(|landmark| landmark.position)
     };
-    position("chin_bottom").or_else(|| position("chin_center"))
+    position("chin_center").or_else(|| position("chin_bottom"))
 }

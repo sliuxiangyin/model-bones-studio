@@ -249,6 +249,22 @@ impl HandLib {
 
 static HAND_LIB: OnceLock<HandLib> = OnceLock::new();
 
+thread_local! {
+    /// IMAGE 模式没有跟踪状态。每个线程持有一个实例，直到线程结束或显式清理。
+    static DETECTOR: std::cell::RefCell<Option<(PathBuf, HandLandmarker)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 丢弃当前线程缓存的图像模式检测器。
+///
+/// CLI 这类一次性进程在返回 `main` 前调用，避免把 MediaPipe 图对象的关闭留到
+/// 主线程退出时的 TLS 析构阶段（该阶段关闭可能卡住进程退出）。
+pub(crate) fn clear_detector() {
+    let _ = DETECTOR.try_with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+}
+
 fn lib() -> Result<&'static HandLib> {
     if let Some(lib) = HAND_LIB.get() {
         return Ok(lib);
@@ -528,10 +544,6 @@ pub fn detect_png(path: &Path, model: &Path) -> Result<HandDetection> {
 pub(super) fn detect_single(image: &image::RgbaImage, model: &Path) -> Result<HandDetection> {
     let image = HandImage::from_rgba(image.width(), image.height(), image.as_raw())?;
     // IMAGE mode has no tracking state. Each worker owns its instance until the job ends.
-    thread_local! {
-        static DETECTOR: std::cell::RefCell<Option<(std::path::PathBuf, HandLandmarker)>> =
-            const { std::cell::RefCell::new(None) };
-    }
     DETECTOR.with_borrow_mut(|slot| {
         if slot.as_ref().is_none_or(|(path, _)| path != model) {
             *slot = Some((model.to_owned(), HandLandmarker::new(model, 2, 0.5)?));

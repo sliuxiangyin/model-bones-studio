@@ -297,6 +297,12 @@ pub fn close_all() {
 
 /// 工作目录解析：环境变量 > 显式覆盖（测试与工具） > 设置文件 > `<exe目录>/workspace`。
 pub fn workdir() -> Result<PathBuf> {
+    let path = configured_workdir()?;
+    crate::runtime::validate_output_path(&path)?;
+    Ok(path)
+}
+
+fn configured_workdir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os(WORKDIR_ENV) {
         return Ok(PathBuf::from(dir));
     }

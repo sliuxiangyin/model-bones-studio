@@ -27,7 +27,7 @@ pub(super) fn dispatch(args: &[String]) -> bool {
 // pip mediapipe results before any bone work builds on it.
 fn probe_command(args: &[String], index: usize) {
     let mut image_path: Option<PathBuf> = None;
-    let mut model_path = resource_path("runtime/models/hand_landmarker.task");
+    let mut model_path = None;
     let mut cursor = index + 1;
     if let Some(next) = args.get(cursor) {
         if !next.starts_with("--") {
@@ -41,7 +41,7 @@ fn probe_command(args: &[String], index: usize) {
         match flag {
             "--model" => {
                 if let Some(path) = value {
-                    model_path = PathBuf::from(path);
+                    model_path = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
@@ -55,6 +55,7 @@ fn probe_command(args: &[String], index: usize) {
         eprintln!("usage: --hand-probe <image.png> [--model <task>]");
         std::process::exit(1);
     };
+    let model_path = model_path.unwrap_or_else(|| resource_path("runtime/models/hand_landmarker.task"));
     if let Err(error) = runtime::configure_mediapipe() {
         eprintln!("hand-probe failed: {error:#}");
         std::process::exit(1);
@@ -72,9 +73,9 @@ fn probe_command(args: &[String], index: usize) {
 // 写 <模型名>_hand_joints.json。`--show-hands` 只读缓存、不渲染。
 fn bake_command(args: &[String]) {
     let print_only = args.iter().any(|arg| arg == "--show-hands");
-    let mut model_path = selected_model();
-    let mut task_path = resource_path("runtime/models/hand_landmarker.task");
-    let mut out_dir: Option<PathBuf> = Some(output_path("assets/characters/hand_probe_out/bake"));
+    let mut model_path = None;
+    let mut task_path = None;
+    let mut out_dir = None;
     let mut cursor = 1;
     while cursor < args.len() {
         let flag = args[cursor].as_str();
@@ -82,26 +83,32 @@ fn bake_command(args: &[String]) {
         match flag {
             "--model" => {
                 if let Some(path) = value {
-                    model_path = PathBuf::from(path);
+                    model_path = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
             "--task" => {
                 if let Some(path) = value {
-                    task_path = PathBuf::from(path);
+                    task_path = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
             "--out" => {
-                out_dir = value.map(PathBuf::from);
+                out_dir = Some(value.map(PathBuf::from));
                 cursor += 2;
             }
             _ => cursor += 1,
         }
     }
+    let model_path = model_path.unwrap_or_else(selected_model);
     let outcome = if print_only {
         hand_bake::print_sidecar(&model_path)
     } else {
+        let task_path = task_path.unwrap_or_else(|| resource_path("runtime/models/hand_landmarker.task"));
+        let out_dir = out_dir.unwrap_or_else(|| Some(diagnostic_dir("hand_probe_out/bake")));
+        if let Some(path) = &out_dir {
+            check_diagnostic_output(path);
+        }
         hand_bake::run(&model_path, &task_path, out_dir)
     };
     if let Err(error) = outcome {
@@ -118,7 +125,7 @@ fn bake_command(args: &[String]) {
 // 等于最关键的那个姿态没有视觉验收。`--pitch 90` 可以改回背侧。
 fn finger_pose_command(args: &[String]) {
     let model_path = selected_model();
-    let mut out_dir = output_path("assets/characters/hand_probe_out/finger_pose");
+    let mut out_dir = None;
     let mut size = 1024_u32;
     let mut only: Option<String> = None;
     let mut pitch = -90.0_f32;
@@ -130,7 +137,7 @@ fn finger_pose_command(args: &[String]) {
         match flag {
             "--out" => {
                 if let Some(path) = value {
-                    out_dir = PathBuf::from(path);
+                    out_dir = Some(PathBuf::from(path));
                 }
                 cursor += 2;
             }
@@ -162,6 +169,8 @@ fn finger_pose_command(args: &[String]) {
             }
         }
     }
+    let out_dir = out_dir.unwrap_or_else(|| diagnostic_dir("hand_probe_out/finger_pose"));
+    check_diagnostic_output(&out_dir);
     let loaded = match loader::load_glb(&model_path) {
         Ok(loaded) => loaded,
         Err(error) => {

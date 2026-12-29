@@ -228,7 +228,7 @@ fn jaw_region_gate_scales_with_the_character() {
 #[test]
 fn merged_head_body_keeps_jaw_off_the_torso() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../assets/characters/role-1_export.glb");
+        .join("../../../../workspace/characters/role-1_export.glb");
     let Ok(loaded) = crate::loader::load_glb(&path) else {
         eprintln!("skip: 资产 {} 不在仓库里", path.display());
         return;
@@ -304,7 +304,7 @@ fn jaw_asset_baseline() {
     );
     for name in ["nren-12_preview.glb", "role-1_export.glb"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../assets/characters")
+            .join("../../../../workspace/characters")
             .join(name);
         eprintln!("jaw baseline {name}");
         let (loaded, _) = super::load_glb_profiled(&path).unwrap();
@@ -351,7 +351,7 @@ fn compare_rust_jaw_skin_to_faceit_reference() {
         .join("../../../../workspace/tests/mouth5-guide");
     for name in ["role-1_export", "nren-12_preview"] {
         let model_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../../../assets/characters/{name}.glb"));
+            .join(format!("../../../../workspace/characters/{name}.glb"));
         let loaded = crate::loader::load_glb(&model_path).unwrap();
         let data: FaceItJawReference = serde_json::from_reader(std::io::BufReader::new(
             std::fs::File::open(root.join(format!("{name}.ref.json"))).unwrap(),

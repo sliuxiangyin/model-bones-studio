@@ -324,21 +324,21 @@ pub fn deformation(m: Mat4) -> Mat4 {
 mod tests {
     use super::*;
 
-    fn assets_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../assets")
+    fn repo_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
     }
 
     fn read_asset(rel: &str) -> String {
-        let path = assets_root().join(rel);
+        let path = repo_root().join(rel);
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("missing {}: {e}", path.display()))
     }
 
     fn real_context() -> (ReanchorContext, PoseTable, PlacedRig) {
-        let table = PoseTable::load(&assets_root().join("faceit/faceit_def_pose.json")).unwrap();
+        let table = PoseTable::load(&repo_root().join("assets/faceit/faceit_def_pose.json")).unwrap();
         let reference: serde_json::Value =
-            serde_json::from_str(&read_asset("faceit/faceit_rig.json")).unwrap();
+            serde_json::from_str(&read_asset("assets/faceit/faceit_rig.json")).unwrap();
         let placed: PlacedRig =
-            serde_json::from_str(&read_asset("characters/nren-12_preview_faceit_rig.json"))
+            serde_json::from_str(&read_asset("workspace/characters/nren-12_preview_faceit_rig.json"))
                 .unwrap();
         let ctx = ReanchorContext::new(&reference, &placed, &placed.similarity).unwrap();
         (ctx, table, placed)

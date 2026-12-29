@@ -1,4 +1,5 @@
 //! Keep source morphs when the exporter flattens the GLB node hierarchy.
+use super::glb::Buffers;
 use super::*;
 use std::collections::HashMap;
 
@@ -61,7 +62,7 @@ mod tests {
     #[test]
     fn preserves_existing_and_rejects_collision() -> Result<()> {
         let input = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../assets/characters/nren-12_preview.glb");
+            .join("../../../../workspace/characters/nren-12_preview.glb");
         let character = loader::load_glb(&input)?;
         let part = character.parts.iter().find(|p| p.index_count > 0).unwrap();
         let start = part.vertex_start;

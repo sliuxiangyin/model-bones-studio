@@ -25,7 +25,7 @@ impl Triangle {
         let a = *vertices.get(ids[0] as usize)?;
         let b = *vertices.get(ids[1] as usize)?;
         let c = *vertices.get(ids[2] as usize)?;
-        let normal = (b - a).cross(c - a).try_normalize()?;
+        let normal = (a - b).cross(b - c).try_normalize()?;
         Some(Self { a, b, c, normal })
     }
 
@@ -54,6 +54,57 @@ impl Triangle {
             }
         }
         best
+    }
+}
+
+/// Blender BLI_bvhtree_ray_cast DFS culls leaves with fast_ray_nearest_hit:
+/// an axis with |ray_dot_axis| < FLT_EPSILON uses idot = FLT_MAX, so a leaf
+/// whose epsilon-padded bbox ends exactly at the ray origin on that axis
+/// degenerates to t2 = 0 and is skipped before the triangle callback runs.
+struct LeafCull {
+    idot: [f32; 3],
+    index: [usize; 6],
+    r: f32,
+}
+
+impl LeafCull {
+    fn new(d: Vec3, r: f32) -> Self {
+        let dir = [d.x, d.y, d.z];
+        let mut idot = [0.; 3];
+        let mut index = [0usize; 6];
+        for (i, &dot) in dir.iter().enumerate() {
+            idot[i] = if dot.abs() < f32::EPSILON {
+                f32::MAX
+            } else {
+                dot.recip()
+            };
+            index[2 * i] = usize::from(idot[i] < 0.);
+            index[2 * i + 1] = 1 - index[2 * i];
+            index[2 * i] += 2 * i;
+            index[2 * i + 1] += 2 * i;
+        }
+        Self { idot, index, r }
+    }
+
+    fn culled(&self, a: Vec3, b: Vec3, c: Vec3, p: Vec3) -> bool {
+        let eps = Vec3::splat(f32::EPSILON);
+        let min = a.min(b).min(c) - eps;
+        let max = a.max(b).max(c) + eps;
+        let bv = [min.x, max.x, min.y, max.y, min.z, max.z];
+        let (i, idot) = (&self.index, &self.idot);
+        let t1x = (bv[i[0]] - p.x) * idot[0];
+        let t2x = (bv[i[1]] - p.x) * idot[0];
+        let t1y = (bv[i[2]] - p.y) * idot[1];
+        let t2y = (bv[i[3]] - p.y) * idot[1];
+        let t1z = (bv[i[4]] - p.z) * idot[2];
+        let t2z = (bv[i[5]] - p.z) * idot[2];
+        let separated = t1x > t2y || t2x < t1y || t1x > t2z || t2x < t1z || t1y > t2z || t2y < t1z;
+        let behind = t2x < 0. || t2y < 0. || t2z < 0.;
+        let beyond = t1x > self.r || t1y > self.r || t1z > self.r;
+        if separated || behind || beyond {
+            return true;
+        }
+        !(t1x.max(t1y).max(t1z) < self.r)
     }
 }
 
@@ -148,40 +199,55 @@ impl Mesh {
         self.visit(intersects, visit);
     }
 
-    /// Shear the ray onto its dominant axis, preserving shared edge tests even
-    /// when a near-surface hit would round back onto the starting vertex.
+    /// Blender isect_ray_tri_watertight_v3 + meshlaplacian bvh_callback:
+    /// shear onto the dominant axis and keep the exact f32 operation order,
+    /// so near-zero hits at a shared start vertex agree with the original BVH.
     pub(crate) fn front_occluded(&self, p: Vec3, ray: Vec3) -> bool {
         let r = ray.length();
         if r == 0. {
             return false;
         }
         let d = ray * r.recip();
-        let z = d.abs().max_position();
-        let (mut x, mut y) = ((z + 1) % 3, (z + 2) % 3);
+        let cull = LeafCull::new(d, r);
+        let (dx, dy, dz) = (d.x.abs(), d.y.abs(), d.z.abs());
+        let z = if dx > dy {
+            if dx > dz { 0 } else { 2 }
+        } else if dy > dz {
+            1
+        } else {
+            2
+        };
+        let mut x = if z != 2 { z + 1 } else { 0 };
+        let mut y = if x != 2 { x + 1 } else { 0 };
         if d[z] < 0. {
             std::mem::swap(&mut x, &mut y);
         }
-        let (sx, sy, sz) = (d[x] / d[z], d[y] / d[z], d[z].recip());
+        let inv_z = d[z].recip();
+        let (sx, sy) = (d[x] * inv_z, d[y] * inv_z);
         let mut blocked = false;
         self.line_candidates(p, d, r, |t| {
-            if blocked || t.normal.dot(d) >= -1e-5 {
+            if blocked || cull.culled(t.a, t.b, t.c, p) || t.normal.dot(d) >= -1e-5 {
                 return;
             }
             let [a, b, c] = [t.a, t.b, t.c].map(|v| {
                 let v = v - p;
-                Vec3::new(v[x] - v[z] * sx, v[y] - v[z] * sy, v[z] * sz)
+                [v[x] - sx * v[z], v[y] - sy * v[z], v[z]]
             });
-            let u = c.x * b.y - c.y * b.x;
-            let v = a.x * c.y - a.y * c.x;
-            let w = b.x * a.y - b.y * a.x;
-            if u.min(v).min(w) < 0. && u.max(v).max(w) > 0. {
+            let u = c[0] * b[1] - c[1] * b[0];
+            let v = a[0] * c[1] - a[1] * c[0];
+            let w = b[0] * a[1] - b[1] * a[0];
+            if (u < 0. || v < 0. || w < 0.) && (u > 0. || v > 0. || w > 0.) {
                 return;
             }
             let det = u + v + w;
-            if det != 0. {
-                let distance = (u * a.z + v * b.z + w * c.z) * det.recip();
-                blocked = distance >= 0. && distance < r;
+            if det == 0. || !det.is_finite() {
+                return;
             }
+            let hit = (u * a[2] + v * b[2] + w * c[2]) * inv_z;
+            if (if det < 0. { -hit } else { hit }) < 0. {
+                return;
+            }
+            blocked = hit * det.recip() < r;
         });
         blocked
     }
@@ -197,5 +263,28 @@ impl Mesh {
                 hit(s, dot);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn front_occluded_skips_leaf_at_axis_aligned_degenerate_edge() {
+        // Blender meshlaplacian heat: v214 -> root.x with the ray start z exactly
+        // on leaf 637's epsilon-padded AABB max z (padding rounds away) and a
+        // horizontal direction; fast_ray_nearest_hit yields t2z = 0 and culls it.
+        let verts = [
+            Vec3::new(0.03682687, -0.39136505, 3.7880058),
+            Vec3::new(0.0023907898, -0.39136502, 3.7880058),
+            Vec3::new(0.0023907935, -0.38792139, 3.7604568),
+        ];
+        let mesh = Mesh::new((&verts, &[0, 1, 2]));
+        let p = Vec3::new(0.0023908056, -0.39480481, 3.7880058);
+        let ray = Vec3::new(0.00120226, 0.37859386, 0.0) * (1.0 - 2e-5);
+        assert!(!mesh.front_occluded(p, ray));
+        let lower = p - Vec3::new(0.0, 0.0, 1e-6);
+        assert!(mesh.front_occluded(lower, ray));
     }
 }

@@ -6,6 +6,8 @@
 pub mod arp_rig;
 pub mod arp_rig_cli;
 mod arp_rig_dump;
+pub mod arp_e2e;
+mod arp_e2e_report;
 mod arp_rig_media;
 #[cfg(test)]
 mod arp_rig_tests;

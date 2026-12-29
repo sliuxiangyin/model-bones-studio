@@ -3,7 +3,7 @@ use super::{StudioPrototype, zoom_pan};
 #[ignore = "requires isolated workdir and WGPU"]
 fn thigh_fence() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/characters/nren-12_preview.glb");
+        .join("../../workspace/characters/nren-12_preview.glb");
     let mut w = super::Workspace::open(&path, true).unwrap().unwrap();
     w.visible.fill(false);
     w.visible[1] = true;
@@ -271,7 +271,7 @@ fn brush_trace() {
         time::Instant,
     };
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/characters/nren-12_preview.glb");
+        .join("../../workspace/characters/nren-12_preview.glb");
     let mut w = super::Workspace::open(&path, true).unwrap().unwrap();
     let body = 1; // nren fixture, body primitive
     w.visible.fill(false);

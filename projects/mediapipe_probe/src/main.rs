@@ -3,16 +3,19 @@ use std::num::NonZeroU32;
 use mediapipe::{Confidence, FaceLandmarker, Image, ModelSource};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().collect();
-    let model = args
-        .get(1)
-        .cloned()
-        .unwrap_or_else(|| {
-            r"D:\code\model-bones-studio\assets\characters\face_probe_out\face_landmarker.task".to_string()
-        });
-    let image_path = args.get(2).cloned().unwrap_or_else(|| {
-        r"D:\code\model-bones-studio\assets\characters\face_probe_out\rust_face_front.png".to_string()
-    });
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (model, image_path) = match args.as_slice() {
+        [model, image] => (model.clone(), image),
+        [image] => {
+            let exe = std::env::current_exe()?;
+            let model = exe.ancestors().skip(1).take(6)
+                .map(|root| root.join("runtime/models/face_landmarker.task"))
+                .find(|path| path.is_file())
+                .ok_or("找不到 runtime/models/face_landmarker.task，请显式提供模型和图片路径")?;
+            (model.to_str().ok_or("模型路径不是 UTF-8")?.to_owned(), image)
+        }
+        _ => return Err("用法：mediapipe_probe [模型.task] <图片路径>".into()),
+    };
 
     let mut landmarker = FaceLandmarker::builder(ModelSource::path(model.as_str()))
         .num_faces(NonZeroU32::new(1).unwrap())

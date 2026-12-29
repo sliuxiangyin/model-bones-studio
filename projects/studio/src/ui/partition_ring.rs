@@ -604,7 +604,7 @@ mod tests {
         use glam::{Quat, Vec3};
         for name in ["nren-12_preview.glb", "role-1_export.glb"] {
             let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../assets/characters")
+                .join("../../workspace/characters")
                 .join(name);
             let mut w = super::Workspace::open(&path, true).unwrap().unwrap();
             let width = |i: usize| {

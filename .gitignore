@@ -12,14 +12,18 @@ target-verify/
 /projects/*/.ai/generated/
 .workbuddy/
 
-# ---------- 大型二进制资产（本地保留，不入库） ----------
-# Blender 工程与导出的 GLB 体积过大（合计约 800MB），
-# 需要版本管理时请改用 Git LFS 再纳入。
-assets/characters/*.blend
-assets/characters/*.blend1
-assets/characters/*.glb
-# Licensed local template and derived weights
+# ---------- 本地资源、Studio 验证产物与工作区（不入库） ----------
+/assets/characters/
 /assets/smplx/
+/assets/arp/*_real_sample_*.json
+/assets/arp/*_real_sample_*.md
+/assets/arp/*_e2e_*.json
+/assets/arp/*_e2e_*.md
+/assets/arp/actual_probe_*
+/assets/arp/probe_bind_voxels.json
+/assets/arp/split_nearest_probe.json
+/projects/studio/artifacts/
+/workspace/
 *.blend1
 
 # ---------- 临时文件 ----------
@@ -45,3 +49,4 @@ projects/turn_manager/configs/llm.key
 !/tools/ai-index/**
 /tools/ai-index/target/
 /projects/*/tools/**
+.worktrees/

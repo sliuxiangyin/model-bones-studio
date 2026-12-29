@@ -47,8 +47,7 @@ fn searched_list(roots: &[PathBuf], relative: &str) -> String {
         .join(", ")
 }
 
-/// Currently selected model file. `None` means the bundled default is
-/// still in use, so a fresh process always starts on the checked-in model.
+/// A fresh process has no selected model until --input or the first open.
 ///
 /// The lock is a `RwLock` instead of a `OnceLock` because the viewport can
 /// open another GLB at runtime: every later `model_path()` call (annotation
@@ -76,15 +75,21 @@ pub fn set_model_path(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// The model the tools currently work on: the selected file when the user
-/// opened one, otherwise the bundled default.
+/// Only the explicit CLI input or a model opened in the editor can be active.
 pub fn model_path() -> Result<PathBuf> {
-    if let Ok(guard) = SELECTED_MODEL.read()
-        && let Some(path) = guard.as_ref()
-    {
-        return Ok(path.clone());
+    SELECTED_MODEL.read()
+        .map_err(|_| anyhow::anyhow!("无法读取当前模型路径"))?
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("尚未打开模型，请选择 GLB 文件或使用 --input <模型.glb>"))
+}
+
+/// Explicit fixture lookup for GPU and annotation regressions only.
+/// Never sets the editor's active model.
+pub fn test_model_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("MODEL_BONES_TEST_MODEL") {
+        return Ok(std::fs::canonicalize(path)?);
     }
-    resource("assets/characters/nren-12_preview.glb")
+    resource("workspace/characters/nren-12_preview.glb")
 }
 
 /// Resolve a required input file. Returns an error listing every path tried,
@@ -107,10 +112,18 @@ pub fn resource(relative: &str) -> Result<PathBuf> {
 /// keep writing to the checked-in artifacts; otherwise create one beside the
 /// exe. Never writes into the source checkout from a packaged binary.
 pub fn output_dir(relative: &str) -> Result<PathBuf> {
+    use std::path::Component;
+    if Path::new(relative).components().any(|part| {
+        !matches!(part, Component::Normal(_) | Component::CurDir)
+    }) {
+        bail!("输出目录必须使用不含 .. 的相对路径");
+    }
+    validate_output_path(Path::new(relative))?;
     let roots = candidate_roots();
     for root in &roots {
         let path = root.join(relative);
         if path.is_dir() {
+            validate_output_path(&path)?;
             return Ok(path);
         }
     }
@@ -118,8 +131,23 @@ pub fn output_dir(relative: &str) -> Result<PathBuf> {
         .first()
         .ok_or_else(|| anyhow::anyhow!("no resource root could be determined"))?
         .join(relative);
+    validate_output_path(&path)?;
     std::fs::create_dir_all(&path)?;
     Ok(path)
+}
+
+/// Static asset trees are inputs, including when reached through a directory link.
+pub fn validate_output_path(path: &Path) -> Result<()> {
+    let contains_assets = |p: &Path| {
+        p.components().any(|part| part.as_os_str().eq_ignore_ascii_case("assets"))
+    };
+    let ancestor = path.ancestors().find(|p| p.exists());
+    if contains_assets(path)
+        || ancestor.map(Path::canonicalize).transpose()?.as_deref().is_some_and(contains_assets)
+    {
+        bail!("assets 仅存放静态资源，不能用作输出目录：{}", path.display());
+    }
+    Ok(())
 }
 
 /// Edge length of the base-colour texture array.
@@ -173,11 +201,19 @@ pub fn configure_mediapipe() -> Result<()> {
 mod tests {
     use super::*;
 
-    /// The selected file wins over the bundled default, and the switch is
-    /// visible to every later lookup (annotation and morph sidecars included).
+    #[test]
+    fn generated_files_stay_out_of_assets() {
+        assert!(output_dir("assets/arp").is_err());
+        assert!(output_dir("./Assets/characters").is_err());
+        assert!(output_dir("tests/../assets").is_err());
+        assert!(validate_output_path(Path::new("workspace/tests/faceit")).is_ok());
+    }
+
+    /// A fresh editor has no selection. Explicit opens update later lookups.
     #[test]
     fn model_path_follows_the_selected_file() {
-        let previous = SELECTED_MODEL.read().ok().and_then(|guard| guard.clone());
+        let previous = SELECTED_MODEL.write().unwrap().take();
+        assert!(model_path().unwrap_err().to_string().contains("--input"));
         let file = std::env::temp_dir().join("model-bones-runtime-probe.glb");
         std::fs::write(&file, b"glb").unwrap();
         let stored = set_model_path(&file).expect("a written file must be accepted");

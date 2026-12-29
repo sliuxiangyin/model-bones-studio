@@ -56,7 +56,7 @@ fn export_real_eyes() -> anyhow::Result<()> {
     use serde_json::json;
     let root = isolated_snapshot()?;
     for name in snapshot_models(&root) {
-        let path = root.join("assets/characters").join(format!("{name}.glb"));
+        let path = root.join("workspace/characters").join(format!("{name}.glb"));
         let model = crate::loader::load_glb(&path)?;
         let shell = crate::loader::welded_head_shell(&model).unwrap();
         let path = root.join("scratch").join(format!("{name}.bind-shell.json"));
@@ -123,7 +123,7 @@ fn grouped_eye_roundtrip() -> anyhow::Result<()> {
     let transfer = std::env::var_os("MBS_FACEIT_TRANSFER").is_some_and(|v| v == "1");
     for name in snapshot_models(&root) {
         let mut model =
-            loader::load_glb(&root.join("assets/characters").join(format!("{name}.glb")))?;
+            loader::load_glb(&root.join("workspace/characters").join(format!("{name}.glb")))?;
         model.face_options.auto_weights = !transfer;
         let dir = root.join("workspace/models").join(name).join("annotations");
         let mut rows = face_annotation_points(&snapshot_document(&std::fs::read(
@@ -467,7 +467,7 @@ fn snapshot_models(root: &std::path::Path) -> Vec<&'static str> {
             .expect("未知附件测试模型"),
         ];
     }
-    if root.join("assets/characters/Untitled-game.glb").is_file() {
+    if root.join("workspace/characters/Untitled-game.glb").is_file() {
         vec!["Untitled-game"]
     } else {
         vec!["role-1_export", "nren-12_preview", "role-1"]
@@ -495,7 +495,7 @@ fn export_snapshot_parts() -> anyhow::Result<()> {
     use serde_json::json;
     let root = isolated_snapshot()?;
     for name in snapshot_models(&root) {
-        let path = root.join("assets/characters").join(format!("{name}.glb"));
+        let path = root.join("workspace/characters").join(format!("{name}.glb"));
         let model = crate::loader::load_glb(&path)?;
         let loc = build_faceit_locators(&model);
         let split = crate::loader::face_regions::split(&model);
@@ -541,7 +541,7 @@ fn export_snapshot_shells() -> anyhow::Result<()> {
     let output = root.join("shells");
     fs::create_dir_all(&output)?;
     for name in snapshot_models(&root) {
-        let path = root.join("assets/characters").join(format!("{name}.glb"));
+        let path = root.join("workspace/characters").join(format!("{name}.glb"));
         let file = output.join(format!("{name}.glb.json"));
         ensure!(!file.exists() && !file.with_extension("map.json").exists());
         let model = crate::loader::load_glb(&path)?;

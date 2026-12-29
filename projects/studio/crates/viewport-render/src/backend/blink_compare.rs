@@ -8,7 +8,7 @@ fn blink_compare() -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("Set BLINK_COMPARE_DIR to a new output directory"))?,
     );
     std::fs::create_dir_all(&out)?;
-    let path = crate::runtime::model_path()?;
+    let path = crate::runtime::test_model_path()?;
     let l = load_glb(&path)?;
     let mut r = pollster::block_on(GpuRenderer::new_with_size(&path, 1280, 480))?;
     let shared = r.sculpt.clone().unwrap();
@@ -151,7 +151,7 @@ fn blink_compare() -> Result<()> {
         }
         let frame = r.render_interactive(
             camera,
-            &PoseState::rest(JOINT_COUNT),
+            &PoseState::rest(RUNTIME_JOINT_CAPACITY),
             None,
             None,
             None,

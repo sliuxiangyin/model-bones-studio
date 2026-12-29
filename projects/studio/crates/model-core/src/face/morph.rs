@@ -337,12 +337,12 @@ mod tests {
 
     // --- 真实资产端到端 ---------------------------------------------------
 
-    fn assets_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../assets")
+    fn workspace_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../workspace")
     }
 
     fn real_set() -> MorphSet {
-        let path = assets_root().join("characters/nren-12_preview_faceit_morphs.json");
+        let path = workspace_root().join("characters/nren-12_preview_faceit_morphs.json");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("missing {}: {error}", path.display()));
         serde_json::from_str(&text).unwrap()
@@ -356,7 +356,7 @@ mod tests {
     fn real_asset_csr_matches_direct_lookup() {
         let set = real_set();
         // 头壳原始顶点 → 焊接索引（与 loader::head_shell_morph_map 同一来源）。
-        let glb = assets_root().join("characters/nren-12_preview.glb");
+        let glb = workspace_root().join("characters/nren-12_preview.glb");
         let loaded = crate::loader::load_glb(&glb).unwrap();
         let (gpu_base, raw_to_welded) = crate::loader::head_shell_morph_map(&loaded).unwrap();
         let runtime =
@@ -400,7 +400,7 @@ mod tests {
     #[test]
     fn real_asset_leaves_non_shell_vertices_untouched() {
         let set = real_set();
-        let glb = assets_root().join("characters/nren-12_preview.glb");
+        let glb = workspace_root().join("characters/nren-12_preview.glb");
         let loaded = crate::loader::load_glb(&glb).unwrap();
         let (gpu_base, raw_to_welded) = crate::loader::head_shell_morph_map(&loaded).unwrap();
         let runtime =

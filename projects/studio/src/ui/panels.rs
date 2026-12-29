@@ -446,7 +446,9 @@ pub(crate) fn viewport_panel(
                         .items_center()
                         .justify_center()
                         .size_full()
-                        .child(if native_active {
+                        .child(if app.model_path.is_none() && app.model_open_rx.is_none() {
+                            "点击顶部「打开 GLB 模型」开始"
+                        } else if native_active {
                             "Initializing WGPU child viewport…"
                         } else {
                             "Initializing GPU viewport…"

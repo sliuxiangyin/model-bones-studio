@@ -5,8 +5,8 @@ fn real_template_transfer_preserves_limb_isolation() -> Result<()> {
     let template = Path::new("../../../../assets/smplx/neutral.smplx.json");
     for name in [
         MODEL,
-        "../../../../assets/characters/role-1.glb",
-        "../../../../assets/characters/nren-12_preview.glb",
+        "../../../../workspace/characters/role-1.glb",
+        "../../../../workspace/characters/nren-12_preview.glb",
     ] {
         let path = Path::new(name);
         let m = load_glb_with_binding(path, &BindingMode::Smplx(template.into()))?;
@@ -45,7 +45,7 @@ use model_core::{
 };
 use std::path::Path;
 
-const MODEL: &str = "../../../../assets/characters/role-1_export.glb";
+const MODEL: &str = "../../../../workspace/characters/role-1_export.glb";
 
 #[test]
 #[ignore = "requires role-1_export.glb"]
@@ -75,7 +75,7 @@ fn explicit_failures_and_auto_fallback() -> Result<()> {
 #[test]
 #[ignore = "requires role-1_export.glb and scratch space for a standalone GLB"]
 fn exported_sha_keeps_original_skin_without_annotations() -> Result<()> {
-    for name in [MODEL, "../../../../assets/characters/nren-12_preview.glb"] {
+    for name in [MODEL, "../../../../workspace/characters/nren-12_preview.glb"] {
         compare_export(Path::new(name))?;
     }
     Ok(())

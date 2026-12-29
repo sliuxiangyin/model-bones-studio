@@ -8,7 +8,11 @@ use crate::loader::DetectedBodyPoint;
 use glam::Vec3;
 
 pub(crate) enum Preview {
-    Body(Vec<DetectedBodyPoint>, Vec<String>),
+    Body(
+        Vec<DetectedBodyPoint>,
+        Vec<String>,
+        model_core::arp::body_source::BodyPreparation,
+    ),
     Face(FaceItLandmarks, Vec<DetectedBodyPoint>),
     Hand(bool, [Vec3; 21]),
     Miss(usize, String),
@@ -239,7 +243,7 @@ impl StudioPrototype {
                 self.detection_labels[i] = "待处理".into();
                 self.annotation_note = note;
             }
-            Preview::Body(points, weak) => {
+            Preview::Body(points, weak, arp) => {
                 self.body_detected = true;
                 if let Ok(mut state) = self.annotation_overlay.lock() {
                     merge_body(&mut state.points, &points);
@@ -251,7 +255,15 @@ impl StudioPrototype {
                 } else {
                     format!("待确认 {}", weak.len())
                 };
-                self.finish_detection(0, Scope::Body, true, "身体已识别 · 保留人工点".into());
+                self.finish_detection(
+                    0,
+                    Scope::Body,
+                    true,
+                    format!(
+                        "身体已识别 · ARP 变形骨 {} 根 · 保留人工点",
+                        arp.deform_bones
+                    ),
+                );
                 if !weak.is_empty() {
                     self.annotation_note
                         .push_str(&format!(" · 请核对 {}", weak.join("、")));

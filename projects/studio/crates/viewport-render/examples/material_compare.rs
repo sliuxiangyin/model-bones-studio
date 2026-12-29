@@ -1,5 +1,5 @@
 //! Capture the actual offscreen Studio display modes with an orthographic crop.
-use model_core::{config::JOINT_COUNT, loader::load_glb_with_images, pose::PoseState};
+use model_core::{config::RUNTIME_JOINT_CAPACITY, loader::load_glb_with_images, pose::PoseState};
 use viewport_render::{
     backend::GpuRenderer,
     camera::{CameraState, ShadingMode},
@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
     let mut overlay = viewport_render::backend::AnnotationOverlayState::default();
     overlay.visible = true;
     gpu.set_annotation_overlay(overlay);
-    let pose = PoseState::rest(JOINT_COUNT);
+    let pose = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     for mode in [ShadingMode::Flat, ShadingMode::MaterialPreview] {
         let frame =
             gpu.render_interactive_with_shading(camera, mode, &pose, None, None, None, None)?;

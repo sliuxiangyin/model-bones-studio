@@ -19,6 +19,13 @@ pub const HEIGHT: u32 = 1280;
 /// 单测会在两者漂移时报错。
 pub const JOINT_COUNT: usize = 60;
 
+/// 运行时视口骨架的关节容量：ARP 变形骨（68）+ 非身体部件旧骨闭包（如 9）上限 128。
+///
+/// 旧 60 骨 [`BoneName`] 名单只作为 FaceIt / legacy 闭包与导出的冻结契约保留，
+/// 运行时视口骨架、姿态、控制器与权重刷都以 ARP 变形骨为准；`character.wgsl` 与
+/// `bone_octa.wgsl` 的关节数组必须与常量一致。
+pub const RUNTIME_JOINT_CAPACITY: usize = 128;
+
 // Window layout, in logical pixels. `render` and the image-rect mapping must
 // use the same values or clicks land on the wrong pixel.
 pub const LEFT_PANEL_WIDTH: f32 = 220.0;
@@ -455,10 +462,15 @@ mod tests {
     #[test]
     fn joint_count_matches_shader_array() {
         let shader = include_str!("character.wgsl");
-        let expected = format!("array<mat4x4<f32>, {}>", super::JOINT_COUNT);
+        let expected = format!("array<mat4x4<f32>, {}>", super::RUNTIME_JOINT_CAPACITY);
         assert!(
             shader.contains(&expected),
-            "character.wgsl must declare `{expected}` so the joint palette matches JOINT_COUNT"
+            "character.wgsl must declare `{expected}` so the joint palette matches RUNTIME_JOINT_CAPACITY"
+        );
+        let octa = include_str!("../../viewport-render/src/bone_octa.wgsl");
+        assert!(
+            octa.contains(&expected),
+            "bone_octa.wgsl must declare `{expected}` so the skeleton overlay matches RUNTIME_JOINT_CAPACITY"
         );
     }
 

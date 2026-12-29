@@ -98,16 +98,16 @@ pub struct ControllerDef {
 }
 
 pub static CONTROLLERS: [ControllerDef; 27] = [
-    ControllerDef { id: "root", label: "root", group: ControllerGroup::Body, kind: ControllerKind::Ellipse, side: ControllerSide::Center, bone: "root", anchor_bone: "root", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: true, ik_chain: None },
-    ControllerDef { id: "cog", label: "骨盆 · COG", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "pelvis", anchor_bone: "pelvis", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "spine_01", label: "腰 · spine_01", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_01", anchor_bone: "spine_01", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
-    ControllerDef { id: "spine_02", label: "背 · spine_02", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_02", anchor_bone: "spine_02", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
-    ControllerDef { id: "chest", label: "胸 · chest", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "chest", anchor_bone: "chest", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
-    ControllerDef { id: "head", label: "头 · head", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "head", anchor_bone: "head", anchor_t: 0.45, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
-    ControllerDef { id: "hand_l", label: "手 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "hand_l", anchor_bone: "hand_l", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["upper_arm_l", "forearm_l", "hand_l"]) },
-    ControllerDef { id: "hand_r", label: "手 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "hand_r", anchor_bone: "hand_r", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["upper_arm_r", "forearm_r", "hand_r"]) },
-    ControllerDef { id: "foot_l", label: "脚 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "foot_l", anchor_bone: "foot_l", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_l", "shin_l", "foot_l"]) },
-    ControllerDef { id: "foot_r", label: "脚 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "foot_r", anchor_bone: "foot_r", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_r", "shin_r", "foot_r"]) },
+    ControllerDef { id: "root", label: "root", group: ControllerGroup::Body, kind: ControllerKind::Ellipse, side: ControllerSide::Center, bone: "root.x", anchor_bone: "root.x", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: true, ik_chain: None },
+    ControllerDef { id: "cog", label: "骨盆 · COG", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_01.x", anchor_bone: "spine_01.x", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "spine_01", label: "腰 · spine_01", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_02.x", anchor_bone: "spine_02.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "spine_02", label: "背 · spine_02", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_03.x", anchor_bone: "spine_03.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "chest", label: "胸 · chest", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_03.x", anchor_bone: "spine_03.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "head", label: "头 · head", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "head.x", anchor_bone: "head.x", anchor_t: 0.45, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "hand_l", label: "手 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "hand.l", anchor_bone: "hand.l", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["arm_stretch.l", "forearm_stretch.l", "hand.l"]) },
+    ControllerDef { id: "hand_r", label: "手 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "hand.r", anchor_bone: "hand.r", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["arm_stretch.r", "forearm_stretch.r", "hand.r"]) },
+    ControllerDef { id: "foot_l", label: "脚 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "foot.l", anchor_bone: "foot.l", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_stretch.l", "leg_stretch.l", "foot.l"]) },
+    ControllerDef { id: "foot_r", label: "脚 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "foot.r", anchor_bone: "foot.r", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_stretch.r", "leg_stretch.r", "foot.r"]) },
     ControllerDef { id: "jaw", label: "下颌 · jaw", group: ControllerGroup::Face, kind: ControllerKind::Arc, side: ControllerSide::Center, bone: "jaw", anchor_bone: "jaw", anchor_t: 1.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "eye_l", label: "眼 · L", group: ControllerGroup::Face, kind: ControllerKind::Gaze, side: ControllerSide::Left, bone: "eye_l", anchor_bone: "eye_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "eye_r", label: "眼 · R", group: ControllerGroup::Face, kind: ControllerKind::Gaze, side: ControllerSide::Right, bone: "eye_r", anchor_bone: "eye_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
@@ -115,34 +115,34 @@ pub static CONTROLLERS: [ControllerDef; 27] = [
     ControllerDef { id: "lid_upper_r", label: "上睑 · R", group: ControllerGroup::Face, kind: ControllerKind::Arc, side: ControllerSide::Right, bone: "lid_upper_r", anchor_bone: "eye_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "brow_l", label: "眉 · L", group: ControllerGroup::Face, kind: ControllerKind::Arc, side: ControllerSide::Left, bone: "brow_l", anchor_bone: "eye_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "brow_r", label: "眉 · R", group: ControllerGroup::Face, kind: ControllerKind::Arc, side: ControllerSide::Right, bone: "brow_r", anchor_bone: "eye_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "thumb_l", label: "拇指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "thumb_01_l", anchor_bone: "thumb_01_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "index_l", label: "食指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "index_01_l", anchor_bone: "index_01_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "middle_l", label: "中指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "middle_01_l", anchor_bone: "middle_01_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "ring_l", label: "无名指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "ring_01_l", anchor_bone: "ring_01_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "pinky_l", label: "小指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "pinky_01_l", anchor_bone: "pinky_01_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "thumb_r", label: "拇指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "thumb_01_r", anchor_bone: "thumb_01_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "index_r", label: "食指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "index_01_r", anchor_bone: "index_01_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "middle_r", label: "中指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "middle_01_r", anchor_bone: "middle_01_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "ring_r", label: "无名指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "ring_01_r", anchor_bone: "ring_01_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "pinky_r", label: "小指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "pinky_01_r", anchor_bone: "pinky_01_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "thumb_l", label: "拇指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "thumb1.l", anchor_bone: "thumb1.l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "index_l", label: "食指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "index1.l", anchor_bone: "index1.l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "middle_l", label: "中指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "middle1.l", anchor_bone: "middle1.l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "ring_l", label: "无名指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "ring1.l", anchor_bone: "ring1.l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "pinky_l", label: "小指 · 左", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Left, bone: "pinky1.l", anchor_bone: "pinky1.l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "thumb_r", label: "拇指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "thumb1.r", anchor_bone: "thumb1.r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "index_r", label: "食指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "index1.r", anchor_bone: "index1.r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "middle_r", label: "中指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "middle1.r", anchor_bone: "middle1.r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "ring_r", label: "无名指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "ring1.r", anchor_bone: "ring1.r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "pinky_r", label: "小指 · 右", group: ControllerGroup::Hand, kind: ControllerKind::Finger, side: ControllerSide::Right, bone: "pinky1.r", anchor_bone: "pinky1.r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
 ];
 
 /// Finger bone chains per hand: [side][finger], side 0 = left, 1 = right,
 /// finger 0 = thumb, 1..4 = index..pinky.
 pub static FINGER_BONES: [[[&str; 3]; 5]; 2] = [
     [
-        ["thumb_01_l", "thumb_02_l", "thumb_03_l"],
-        ["index_01_l", "index_02_l", "index_03_l"],
-        ["middle_01_l", "middle_02_l", "middle_03_l"],
-        ["ring_01_l", "ring_02_l", "ring_03_l"],
-        ["pinky_01_l", "pinky_02_l", "pinky_03_l"],
+        ["thumb1.l", "c_thumb2.l", "c_thumb3.l"],
+        ["index1.l", "c_index2.l", "c_index3.l"],
+        ["middle1.l", "c_middle2.l", "c_middle3.l"],
+        ["ring1.l", "c_ring2.l", "c_ring3.l"],
+        ["pinky1.l", "c_pinky2.l", "c_pinky3.l"],
     ],
     [
-        ["thumb_01_r", "thumb_02_r", "thumb_03_r"],
-        ["index_01_r", "index_02_r", "index_03_r"],
-        ["middle_01_r", "middle_02_r", "middle_03_r"],
-        ["ring_01_r", "ring_02_r", "ring_03_r"],
-        ["pinky_01_r", "pinky_02_r", "pinky_03_r"],
+        ["thumb1.r", "c_thumb2.r", "c_thumb3.r"],
+        ["index1.r", "c_index2.r", "c_index3.r"],
+        ["middle1.r", "c_middle2.r", "c_middle3.r"],
+        ["ring1.r", "c_ring2.r", "c_ring3.r"],
+        ["pinky1.r", "c_pinky2.r", "c_pinky3.r"],
     ],
 ];
 
@@ -341,9 +341,9 @@ pub fn focus_controller_group(
         let point = joint.transform_point3(bind.bone_head(index).lerp(bind.bone_tail(index), t));
         project_px(view_projection, point)
     };
-    let face_dist = anchor_px("head", 0.42).map(px_distance).unwrap_or(f32::INFINITY);
-    let hand_l = anchor_px("hand_l", 0.55).map(px_distance);
-    let hand_r = anchor_px("hand_r", 0.55).map(px_distance);
+    let face_dist = anchor_px("head.x", 0.42).map(px_distance).unwrap_or(f32::INFINITY);
+    let hand_l = anchor_px("hand.l", 0.55).map(px_distance);
+    let hand_r = anchor_px("hand.r", 0.55).map(px_distance);
     let (hand_dist, side) = match (hand_l, hand_r) {
         (Some(l), Some(r)) => {
             if l <= r { (l, ControllerSide::Left) } else { (r, ControllerSide::Right) }

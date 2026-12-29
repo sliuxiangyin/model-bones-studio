@@ -1,0 +1,86 @@
+{
+  "artifacts": [
+    {
+      "artifact_id": "artifact_ebcac4ac198e64ce612bc6e8",
+      "current_revision_id": "revision_d1aa31bbd3cf6cc773073fc0",
+      "filename": "STATUS.md",
+      "kind": "document",
+      "mime": "text/markdown",
+      "rel_path": "STATUS.md",
+      "revisions": [
+        {
+          "artifact_revision_id": "revision_d1aa31bbd3cf6cc773073fc0",
+          "produced_at": "2026-12-24T19:09:31+08:00",
+          "sha256": "6f43e0c96e785ca47f10ce69d0566054f942f5081ae110da1018e6c20abae3a9",
+          "size": 54201,
+          "turn_id": "01a2a7b8-3139-723e-b52a-3eba09ab6231"
+        }
+      ]
+    },
+    {
+      "artifact_id": "artifact_c93fa611eadd3d82feb430bb",
+      "current_revision_id": "revision_8719d1c67fb205fa911b1ed7",
+      "filename": "TODO-实施计划.md",
+      "kind": "document",
+      "mime": "text/markdown",
+      "rel_path": "TODO-实施计划.md",
+      "revisions": [
+        {
+          "artifact_revision_id": "revision_8719d1c67fb205fa911b1ed7",
+          "produced_at": "2026-12-24T19:09:31+08:00",
+          "sha256": "6edec37bdcbc45820024f3c214f12c3b3cd6fe04d9cc86f45dffdbe29c8fc5f4",
+          "size": 112053,
+          "turn_id": "01a2a7b8-3139-723e-b52a-3eba09ab6231"
+        }
+      ]
+    },
+    {
+      "artifact_id": "artifact_c20aa26db6d1737bde0200a4",
+      "current_revision_id": "revision_f8574d04fbf2f7d8cca448cf",
+      "filename": "FaceIt眼睛移植对照清单.md",
+      "kind": "document",
+      "mime": "text/markdown",
+      "rel_path": "蓝图/FaceIt眼睛移植对照清单.md",
+      "revisions": [
+        {
+          "artifact_revision_id": "revision_8aa2c37dc8ca06eac57e97eb",
+          "produced_at": "2026-12-24T19:11:25+08:00",
+          "sha256": "9e6677cdeabbc4b81eb87556cd4ca36c5b613da0d446c07e21ad6822e4aa2f2f",
+          "size": 20778,
+          "turn_id": "01a2a7b8-3139-723e-b52a-3eba09ab6231"
+        },
+        {
+          "artifact_revision_id": "revision_f8574d04fbf2f7d8cca448cf",
+          "produced_at": "2026-12-24T19:12:25+08:00",
+          "sha256": "465d518f395700a909f7859907134fcf15a5e034b2ea0c2435c8ee7fc1ba5cfb",
+          "size": 21129,
+          "turn_id": "01a2a7b8-3139-723e-b52a-3eba09ab6231"
+        }
+      ]
+    },
+    {
+      "artifact_id": "artifact_0a0c755825bd7ded7a4cfb0f",
+      "current_revision_id": "revision_d0ccc9fe39ab01a88874fc15",
+      "filename": "README.md",
+      "kind": "document",
+      "mime": "text/markdown",
+      "rel_path": "蓝图/README.md",
+      "revisions": [
+        {
+          "artifact_revision_id": "revision_d0ccc9fe39ab01a88874fc15",
+          "produced_at": "2026-12-24T19:11:55+08:00",
+          "sha256": "8f59ba2b62d97a3835782e66f184ceb628d36b56d0ebca98c7f274f6a206e4a7",
+          "size": 3431,
+          "turn_id": "01a2a7b8-3139-723e-b52a-3eba09ab6231"
+        }
+      ]
+    }
+  ],
+  "created_at": "2026-12-24T09:29:17.379903+00:00",
+  "current_turn_id": "01a2a7b8-3139-723e-b52a-3eba09ab6231",
+  "execution_status": "completed",
+  "schema_version": 3,
+  "session_id": "01a2a762-2601-7b84-8e02-9a42cb8a2a92",
+  "task_id": "28126456-a8bf-4ad9-bab2-d2ebdf980967",
+  "updated_at": "2026-12-24T11:13:05.232434+00:00"
+}

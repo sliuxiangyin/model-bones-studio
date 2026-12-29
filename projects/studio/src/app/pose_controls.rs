@@ -11,7 +11,7 @@ use gpui_kit::*;
 
 use crate::{
     app::{AppMode, StudioPrototype, controls::ViewportModifiers},
-    config::{HEIGHT, JOINT_COUNT},
+    config::{HEIGHT, RUNTIME_JOINT_CAPACITY},
     pose::{
         ControllerDef, ControllerGroup, ControllerKind, ControllerSide, ControllerValues, GizmoHit,
         PoseState, FACE_VIEW_ZOOM, apply_face_controllers, apply_finger_controllers,
@@ -346,7 +346,7 @@ impl StudioPrototype {
                 .pose
                 .lock()
                 .map(|guard| guard.clone())
-                .unwrap_or_else(|_| PoseState::rest(JOINT_COUNT));
+                .unwrap_or_else(|_| PoseState::rest(RUNTIME_JOINT_CAPACITY));
             let joints = compute_joint_matrices(&rig.bind, &pose);
             let anchor_scene = |bone: &str, t: f32| -> Option<Vec3> {
                 let index = rig.bind.bone_index(bone)?;
@@ -359,10 +359,10 @@ impl StudioPrototype {
             };
             let (yaw, pitch, zoom, target) = match view {
                 PoseView::Body => (0.0, POSE_BODY_PITCH, POSE_BODY_ZOOM, None),
-                PoseView::Face => (0.0, 0.0, POSE_FACE_ZOOM, anchor_scene("head", 0.42)),
+                PoseView::Face => (0.0, 0.0, POSE_FACE_ZOOM, anchor_scene("head.x", 0.42)),
                 PoseView::Hand(left) => {
                     self.pose_hand_side = left;
-                    let bone = if left { "hand_l" } else { "hand_r" };
+                    let bone = if left { "hand.l" } else { "hand.r" };
                     (0.0, POSE_HAND_PITCH, POSE_HAND_ZOOM, anchor_scene(bone, 0.55))
                 }
             };
@@ -424,12 +424,12 @@ impl StudioPrototype {
                     }
                 } else if def.id == "root" || def.id == "cog" {
                     if def.id == "root" {
-                        let scale = rig.bind.bone_index("root").map(|index| pose.scale(index)).unwrap_or(1.0);
+                        let scale = rig.bind.bone_index("root.x").map(|index| pose.scale(index)).unwrap_or(1.0);
                         if (scale - 1.0).abs() > 1e-3 {
                             return format!("×{scale:.2}");
                         }
                     }
-                    let bone = if def.id == "root" { "root" } else { "pelvis" };
+                    let bone = if def.id == "root" { "root.x" } else { "spine_01.x" };
                     let translation = rig.bind.bone_index(bone).map(|index| pose.translation(index)).unwrap_or(Vec3::ZERO);
                     if translation.length() > 1e-3 {
                         return format!("Δ({:+.1},{:+.1},{:+.1})", translation.x, translation.y, translation.z);

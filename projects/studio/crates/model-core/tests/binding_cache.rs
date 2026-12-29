@@ -124,7 +124,7 @@ fn real_bindings() -> Result<()> {
         );
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let assets = root.join("../../../../assets/characters");
+    let assets = root.join("../../../../workspace/characters");
     let dir = root
         .join("tests")
         .join(format!("bindings-{}", std::process::id()));

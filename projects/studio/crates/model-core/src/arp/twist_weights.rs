@@ -44,6 +44,38 @@ pub struct TwistInputs {
     pub twist_based: bool,
 }
 
+fn twist_amount(rig: &super::edit_rig::EditRig, side: &str, base: &str, numbered: &str) -> usize {
+    let mut amount = if rig.index_of(&format!("{base}{side}")).is_some() { 1 } else { 0 };
+    let mut idx = 2usize;
+    while rig.index_of(&format!("{numbered}_{idx}{side}")).is_some() {
+        amount = idx;
+        idx += 1;
+    }
+    amount
+}
+
+impl TwistInputs {
+    /// 从已生成的变形骨架推导 `get_transfer_twists_dict` 的输入（首期 NONE；
+    /// 段数取 `c_arm_twist_offset.l/r`/`arm_twist_N` 与 `thigh_twist.l/r`/`thigh_twist_N`）。
+    pub fn from_rig(rig: &super::edit_rig::EditRig) -> Self {
+        let mut arm = Vec::new();
+        let mut leg = Vec::new();
+        for side in [".l", ".r"] {
+            arm.push(TwistSide {
+                side: side.to_owned(),
+                amount: twist_amount(rig, side, "c_arm_twist_offset", "arm_twist"),
+                previous_amount: None,
+            });
+            leg.push(TwistSide {
+                side: side.to_owned(),
+                amount: twist_amount(rig, side, "thigh_twist", "thigh_twist"),
+                previous_amount: None,
+            });
+        }
+        Self { arm, leg, use_previous: false, twist_based: false }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TransferResult {
     pub twists: TransferTwists,

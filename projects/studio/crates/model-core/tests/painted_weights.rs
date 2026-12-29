@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 #[test]
 #[ignore = "需要仓库模型"]
 fn painted_round_trip() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../assets/characters");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../workspace/characters");
     for name in ["nren-12_preview.glb", "role-1_export.glb"] {
         let tmp = model_core::project::workdir()?.join(format!("painted-test-{name}"));
         fs::create_dir_all(&tmp)?;

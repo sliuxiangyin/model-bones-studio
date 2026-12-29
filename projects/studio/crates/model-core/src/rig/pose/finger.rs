@@ -72,10 +72,13 @@ fn apply_curl(
 /// 不同的资产就会静默摆反；这里按当前骨架实测，探针和出图用同一个符号。
 pub(super) fn opposition_sign(bind: &RigBind, left: bool) -> f32 {
     let side = if left { 'l' } else { 'r' };
+    let find = |arp: String, legacy: String| {
+        bind.bone_index(&arp).or_else(|| bind.bone_index(&legacy))
+    };
     let (Some(thumb_01), Some(thumb_03), Some(pinky_03)) = (
-        bind.bone_index(&format!("thumb_01_{side}")),
-        bind.bone_index(&format!("thumb_03_{side}")),
-        bind.bone_index(&format!("pinky_03_{side}")),
+        find(format!("thumb1.{side}"), format!("thumb_01_{side}")),
+        find(format!("c_thumb3.{side}"), format!("thumb_03_{side}")),
+        find(format!("c_pinky3.{side}"), format!("pinky_03_{side}")),
     ) else {
         return if left { -1.0 } else { 1.0 };
     };

@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 
 use crate::face_annotate;
 use crate::faceit_landmarks;
+use crate::render::backend::GpuRenderer;
 
 
 /// 面部识别阶段名（进度显示用）。
@@ -33,7 +34,49 @@ pub fn run_face_detection(
     mut progress: impl FnMut(&str),
 ) -> Result<String> {
     progress(STAGES[0]);
-    let (mut set, points) = preview(model_path)?;
+    let (set, points) = preview(model_path)?;
+    finish_face_detection(model_path, set, points, &mut progress)
+}
+
+/// 与 `run_face_detection` 同一条链路，但复用调用方已有的离屏渲染器。
+pub(crate) fn run_face_detection_with_renderer(
+    model_path: &Path,
+    renderer: &mut GpuRenderer,
+    mut progress: impl FnMut(&str),
+) -> Result<String> {
+    progress(STAGES[0]);
+    let (set, points) = preview_with_renderer(model_path, renderer)?;
+    finish_face_detection(model_path, set, points, &mut progress)
+}
+
+fn preview_with_renderer(
+    model_path: &Path,
+    renderer: &mut GpuRenderer,
+) -> Result<(
+    faceit_landmarks::FaceItLandmarks,
+    Vec<crate::loader::DetectedBodyPoint>,
+)> {
+    let landmark_model = crate::runtime::resource("runtime/models/face_landmarker.task")?;
+    // 取景用磁盘上最新的身体标注（刚写回 MediaPipe 点），与独立命令行一致。
+    let loaded = crate::loader::load_glb(model_path)?;
+    let anchors = face_annotate::annotate_face_with_renderer(
+        model_path,
+        &landmark_model,
+        false,
+        renderer,
+        &loaded,
+    )
+    .context("面部检测失败")?;
+    let set = faceit_landmarks::map(&anchors.all);
+    Ok((set, face_points(&anchors)))
+}
+
+fn finish_face_detection(
+    model_path: &Path,
+    mut set: faceit_landmarks::FaceItLandmarks,
+    points: Vec<crate::loader::DetectedBodyPoint>,
+    progress: &mut impl FnMut(&str),
+) -> Result<String> {
     let loaded = crate::loader::load_glb(model_path)?;
     snap_detected(&loaded, &mut set);
     if let Some(previous) = faceit_landmarks::load_document(model_path)? {

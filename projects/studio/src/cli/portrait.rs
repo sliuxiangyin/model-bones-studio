@@ -12,11 +12,11 @@ fn face_shot_command(args: &[String], index: usize) {
     let model_path = selected_model();
     let mut options = FaceShotOptions::default();
     let mut cursor = index + 1;
-    if let Some(next) = args.get(cursor) {
-        if !next.starts_with("--") {
-            options.out_png = PathBuf::from(next);
-            cursor += 1;
-        }
+    if let Some(next) = args.get(cursor).filter(|arg| !arg.starts_with("--")) {
+        options.out_png = PathBuf::from(next);
+        cursor += 1;
+    } else {
+        options.out_png = diagnostic_dir("face_probe_out").join("face_shot.png");
     }
     while cursor < args.len() {
         let flag = args[cursor].as_str();
@@ -96,6 +96,10 @@ fn face_shot_command(args: &[String], index: usize) {
                 std::process::exit(1);
             }
         }
+    }
+    check_diagnostic_output(&options.out_png);
+    for path in options.out_depth.iter().chain(options.out_meta.iter()) {
+        check_diagnostic_output(path);
     }
     if let Err(error) = face_shot::run(&model_path, &options) {
         eprintln!("face shot failed: {error:#}");

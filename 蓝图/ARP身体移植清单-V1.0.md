@@ -1,6 +1,6 @@
 # ARP 身体移植清单 V1.0
 
-**状态：** 已定稿（2026-12-27 用户九项确认）· 执行阶段 0-1  
+**状态：** 已定稿（2026-12-27 用户九项确认）· 阶段 0-1 验收通过，阶段 2 大部分完成，阶段 3 进行中（详见 [STATUS.md](../STATUS.md)）  
 **目标：** 把本机 `D:/blender/plugins/addons/auto_rig_pro_master`（Auto-Rig Pro 3.78.46）的身体功能 1:1 移植进 Studio 的 Rust 层；头部继续由 FaceIt 移植独占。  
 **口径：** 唯一行为基准是 ARP 原版源码 + 后台 Blender 5.2.3 LTS 实际求值；禁止自研替代、经验公式与角色特判；正式运行不依赖 Blender/Python/ARP。进度只看 [STATUS.md](../STATUS.md)。逐项执行清单见 [ARP 身体移植 TODO](ARP身体移植TODO.md)。
 

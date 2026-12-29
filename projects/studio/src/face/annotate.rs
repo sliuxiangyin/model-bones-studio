@@ -17,6 +17,7 @@ use glam::{Vec3, Vec4};
 use mediapipe::{Confidence, FaceLandmarker, Image, ModelSource, NormalizedLandmark, Size};
 
 use crate::face_shot::{FaceFrame, FaceShotOptions, make_renderer, render_face_frame_with};
+use crate::loader::LoadedCharacter;
 use crate::render::backend::GpuRenderer;
 
 /// MediaPipe canonical indices that land on the subject's RIGHT eye (SHA -X).
@@ -199,10 +200,23 @@ fn sha_to_glb(point: Vec3) -> Vec3 {
 }
 
 /// Fit the active head labels in rest space, including on a merged body mesh.
-fn head_framing(loaded: &GpuRenderer) -> Option<(Vec3, f32)> {
+fn region_points<'a>(
+    loaded: &'a LoadedCharacter,
+    region: crate::loader::BodyRegion,
+) -> impl Iterator<Item = Vec3> + 'a {
+    let bit = region.bit();
+    loaded
+        .body_mesh
+        .positions
+        .iter()
+        .zip(&loaded.display_regions.labels)
+        .filter_map(move |(&point, label)| (label.bit() == bit).then_some(point))
+}
+
+fn head_framing(loaded: &LoadedCharacter) -> Option<(Vec3, f32)> {
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
-    for p in loaded.region_points(crate::loader::BodyRegion::Head) {
+    for p in region_points(loaded, crate::loader::BodyRegion::Head) {
         if p.is_finite() {
             let p = sha_to_glb(p);
             min = min.min(p);
@@ -222,7 +236,7 @@ fn head_framing(loaded: &GpuRenderer) -> Option<(Vec3, f32)> {
 }
 
 fn landmark_framing(
-    loaded: &GpuRenderer,
+    loaded: &LoadedCharacter,
     sources: &std::collections::HashMap<String, String>,
 ) -> Option<(Vec3, f32)> {
     // 1. Body annotation landmarks -- but only the measured ones. A head
@@ -237,7 +251,7 @@ fn landmark_framing(
     };
     let point = |id| {
         measured(id)
-            .then(|| loaded.rest_landmark(id))
+            .then(|| loaded.landmarks.iter().find(|p| p.id == id).map(|p| p.position))
             .flatten()
             .map(sha_to_glb)
     };
@@ -258,12 +272,12 @@ fn landmark_framing(
     None
 }
 
-fn geometry_framing(loaded: &GpuRenderer, with_hair: bool) -> Option<(Vec3, f32)> {
+fn geometry_framing(loaded: &LoadedCharacter, with_hair: bool) -> Option<(Vec3, f32)> {
     // Face parts' bounds plus the top of the body mesh.
-    let selected = crate::face_shot::select_face_parts(loaded.parts(), with_hair);
+    let selected = crate::face_shot::select_face_parts(&loaded.parts, with_hair);
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
-    for part in loaded.parts() {
+    for part in &loaded.parts {
         let chosen = selected
             .iter()
             .any(|(node, primitive)| node == &part.node && *primitive == part.primitive);
@@ -276,7 +290,7 @@ fn geometry_framing(loaded: &GpuRenderer, with_hair: bool) -> Option<(Vec3, f32)
     if min.is_finite() && max.is_finite() {
         let face_center = (min + max) * 0.5;
         let skull_top = loaded
-            .parts()
+            .parts
             .iter()
             .filter(|part| part.is_body)
             .map(|part| part.max.y)
@@ -296,7 +310,7 @@ fn geometry_framing(loaded: &GpuRenderer, with_hair: bool) -> Option<(Vec3, f32)
     //    top of the body mesh -- a head and neck take about an eighth of a
     //    standing body. This only decides where the camera looks; no
     //    skeleton coordinate is taken from it.
-    let body_bounds = loaded.parts().iter().filter(|part| part.is_body).fold(
+    let body_bounds = loaded.parts.iter().filter(|part| part.is_body).fold(
         None,
         |acc: Option<(Vec3, Vec3)>, part| {
             Some(match acc {
@@ -338,6 +352,23 @@ pub fn annotate_face_with_hair(
     model: &Path,
     with_hair: bool,
 ) -> Result<FaceAnchors> {
+    // 读取最新身体/面部标注后再取景，与独立 `--auto-detect-face` 的命令行路径一致。
+    let loaded = crate::loader::load_glb(character)?;
+    let mut renderer = make_renderer(character, 1024, 1024)?;
+    annotate_face_with_renderer(character, model, with_hair, &mut renderer, &loaded)
+}
+
+/// 与 `annotate_face_with_hair` 相同，但复用调用方的离屏渲染器与已加载角色快照。
+///
+/// `--arp-e2e` 全链路只创建一个 wgpu instance；`loaded` 必须是已写入身体标注后的
+/// 最新快照（取景读 `head/neck` 地标与头部分区）。
+pub(crate) fn annotate_face_with_renderer(
+    character: &Path,
+    model: &Path,
+    with_hair: bool,
+    renderer: &mut GpuRenderer,
+    loaded: &LoadedCharacter,
+) -> Result<FaceAnchors> {
     let mut options = FaceShotOptions {
         width: 1024,
         height: 1024,
@@ -348,10 +379,9 @@ pub fn annotate_face_with_hair(
         margin: 1.45,
         ..FaceShotOptions::default()
     };
-    let mut renderer = make_renderer(character, options.width, options.height)?;
-    let head = head_framing(&renderer);
-    let geometry = geometry_framing(&renderer, with_hair);
-    let landmarks = landmark_framing(&renderer, &crate::loader::body_landmark_sources(character));
+    let head = head_framing(loaded);
+    let geometry = geometry_framing(loaded, with_hair);
+    let landmarks = landmark_framing(loaded, &crate::loader::body_landmark_sources(character));
     let mut landmarker = FaceLandmarker::builder(ModelSource::path(model))
         .num_faces(NonZeroU32::new(1).expect("1 is not zero"))
         .min_face_detection_confidence(Confidence::new(0.5)?)
@@ -369,7 +399,7 @@ pub fn annotate_face_with_hair(
     for shot in shots {
         options.frame_center = shot.map(|(center, _)| center);
         options.frame_radius = shot.map(|(_, radius)| radius);
-        let frame = render_face_frame_with(&mut renderer, character, &options, None)?;
+        let frame = render_face_frame_with(renderer, character, &options, None)?;
         let size = Size {
             width: frame.width,
             height: frame.height,

@@ -145,7 +145,7 @@ fn confirmed_eyeball_moves_the_pivot_to_the_part_centre() {
 fn face_bones_and_pivots_follow_the_confirmation_on_real_assets() {
     for name in ["nren-12_preview.glb", "role-1_export.glb"] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../assets/characters")
+            .join("../../../../workspace/characters")
             .join(name);
         let Ok(loaded) = crate::loader::load_glb(&path) else {
             eprintln!("skip: 资产 {name} 不在仓库里");

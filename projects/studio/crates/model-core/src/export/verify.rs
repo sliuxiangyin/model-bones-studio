@@ -1,5 +1,46 @@
 //! Test-only comparison of the reopened Studio package and serialized GLB.
+//! 3.5 起身体骨架/蒙皮为 ARP，非身体部件保留旧 SHA 关节引用；不再用旧 SHA 姿态验证。
 use super::*;
+
+fn node_worlds(doc: &gltf::Gltf) -> Vec<Mat4> {
+    let count = doc.nodes().count();
+    let mut local = vec![Mat4::IDENTITY; count];
+    let mut parent = vec![None; count];
+    for node in doc.nodes() {
+        local[node.index()] = Mat4::from_cols_array_2d(&node.transform().matrix());
+        for child in node.children() {
+            parent[child.index()] = Some(node.index());
+        }
+    }
+    fn resolve(i: usize, local: &[Mat4], parent: &[Option<usize>], out: &mut Vec<Option<Mat4>>) -> Mat4 {
+        if let Some(world) = out[i] {
+            return world;
+        }
+        let world = match parent[i] {
+            Some(p) => resolve(p, local, parent, out) * local[i],
+            None => local[i],
+        };
+        out[i] = Some(world);
+        world
+    }
+    let mut out = vec![None; count];
+    (0..count).for_each(|i| {
+        resolve(i, &local, &parent, &mut out);
+    });
+    out.into_iter().map(Option::unwrap).collect()
+}
+
+fn assert_identity(label: &str, matrix: Mat4) -> Result<()> {
+    let identity = Mat4::IDENTITY.to_cols_array();
+    let got = matrix.to_cols_array();
+    let peak = identity
+        .iter()
+        .zip(got)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0f32, f32::max);
+    ensure!(peak <= 2e-4, "{label} 绑定矩阵偏离单位阵 {peak}");
+    Ok(())
+}
 
 pub(super) fn roundtrip(
     input: &Path,
@@ -8,6 +49,7 @@ pub(super) fn roundtrip(
     character: &loader::LoadedCharacter,
     pages: &[MorphRuntime],
     names: &[String],
+    report: &Value,
 ) -> Result<()> {
     let source = fs::read(input)?;
     let src = gltf::binary::Glb::from_slice(&source)?;
@@ -29,40 +71,23 @@ pub(super) fn roundtrip(
         .filter(|p| p.index_count > 0)
         .collect();
     assert_eq!(parts.len(), doc.meshes().count());
-    let bind = RigBind::build(&character.skeleton);
-    let mut pose = crate::pose::PoseState::rest(bind.bone_count());
-    for (name, axis, degrees) in [("chest", 0, 9.), ("neck", 1, -17.), ("head", 2, 13.)] {
-        pose.set_axis_rotation(
-            bind.bone_index(name).context("缺少姿态测试骨")?,
-            axis,
-            degrees,
-        );
-    }
-    let studio = crate::pose::compute_joint_matrices(&bind, &pose);
     let skin = doc.skins().next().context("缺少身体蒙皮")?;
-    let inverses = skin
+    let joints: Vec<_> = skin.joints().collect();
+    let joint_names: Vec<&str> = joints.iter().map(|n| n.name().unwrap_or("?")).collect();
+    assert_eq!(joint_names.len(), report["boneCount"].as_u64().unwrap() as usize);
+    let arp_count = report["arpBoneCount"].as_u64().unwrap() as usize;
+    let inverses: Vec<Mat4> = skin
         .reader(|_| doc.blob.as_deref())
         .read_inverse_bind_matrices()
-        .context("缺少逆绑定矩阵")?;
-    let mut world = vec![Mat4::IDENTITY; studio.len()];
-    let mut exported = Vec::new();
-    for (i, (node, inverse)) in skin.joints().zip(inverses).enumerate() {
-        assert_eq!(node.index(), i);
-        assert_eq!(bind.bone_index(node.name().unwrap()), Some(i));
-        let parent = doc
-            .nodes()
-            .find(|n| n.children().any(|c| c.index() == i))
-            .map(|n| n.index());
-        assert_eq!(parent, bind.parent_index[i]);
-        let local = Mat4::from_cols_array_2d(&node.transform().matrix());
-        world[i] = parent.map_or(Mat4::IDENTITY, |p| world[p])
-            * local
-            * Mat4::from_quat(pose.rotation_quat(i));
-        exported.push(world[i] * Mat4::from_cols_array_2d(&inverse));
+        .context("缺少逆绑定矩阵")?
+        .map(|m| Mat4::from_cols_array_2d(&m))
+        .collect();
+    assert_eq!(inverses.len(), joints.len());
+    let worlds = node_worlds(doc);
+    for (i, (node, inverse)) in joints.iter().zip(&inverses).enumerate() {
+        assert_eq!(node.index(), i, "skin joints 必须按节点顺序连续");
+        assert_identity(&format!("关节 {i} {}", joint_names[i]), worlds[i] * *inverse)?;
     }
-    assert_eq!(exported.len(), studio.len());
-    let mut posed_peak = 0f32;
-    let mut posed_count = 0usize;
     let mut comparisons = 0usize;
     let mut peak = 0f32;
     for (part, mesh) in parts.into_iter().zip(doc.meshes()) {
@@ -79,24 +104,54 @@ pub(super) fn roundtrip(
             "基础网格 {}",
             part.node
         );
-        assert!(
-            reader
-                .read_joints(0)
-                .unwrap()
-                .into_u16()
-                .eq(vertices.iter().map(|v| v.joints.map(|j| j as u16))),
-            "关节 {}",
-            part.node
-        );
-        assert!(
-            reader
-                .read_weights(0)
-                .unwrap()
-                .into_f32()
-                .eq(vertices.iter().map(|v| v.weights)),
-            "蒙皮 {}",
-            part.node
-        );
+        let exported_joints: Vec<[u16; 4]> = reader
+            .read_joints(0)
+            .context("缺少 JOINTS_0")?
+            .into_u16()
+            .collect();
+        let exported_weights: Vec<[f32; 4]> = reader
+            .read_weights(0)
+            .context("缺少 WEIGHTS_0")?
+            .into_f32()
+            .collect();
+        assert_eq!(exported_joints.len(), vertices.len());
+        assert_eq!(exported_weights.len(), vertices.len());
+        for (i, (row, weights)) in exported_joints.iter().zip(&exported_weights).enumerate() {
+            for &joint in row {
+                assert!((joint as usize) < joint_names.len(), "{} 关节越界", part.node);
+            }
+            if part.is_body {
+                let sum: f32 = weights.iter().sum();
+                assert!((sum - 1.0).abs() <= 1e-5, "{} 顶点 {i} 权重和 {sum}", part.node);
+                assert!(weights.iter().all(|w| w.is_finite() && *w >= 0.0));
+                assert!(
+                    row.iter().all(|&j| (j as usize) < arp_count),
+                    "{} 顶点 {i} 应只引用 ARP 骨",
+                    part.node
+                );
+            } else {
+                let source = &vertices[i];
+                assert_eq!(weights, &source.weights, "{} 顶点 {i} 权重", part.node);
+                for (slot, &old) in source.joints.iter().enumerate() {
+                    if weights[slot] == 0.0 {
+                        // 零权重槽只是 4 槽填充（可能被重定向到第一根 legacy 关节）。
+                        continue;
+                    }
+                    let name = character
+                        .skeleton
+                        .bones
+                        .get(old as usize)
+                        .context("旧关节越界")?
+                        .name
+                        .as_str();
+                    assert_eq!(
+                        joint_names[row[slot] as usize], name,
+                        "{} 顶点 {i} 槽 {slot} 旧骨名",
+                        part.node
+                    );
+                }
+            }
+        }
         if pages.iter().all(|p| p.offsets[start] == p.offsets[end]) {
             assert_eq!(prim.morph_targets().count(), 0);
             continue;
@@ -139,28 +194,11 @@ pub(super) fn roundtrip(
             }
         }
         assert!(targets.next().is_none());
-        for (i, vertex) in vertices.iter().enumerate() {
-            let [x, y, z] = vertex.position;
-            let a = Vec3::new(x, y, z) + from_glb[i];
-            let b = Vec3::new(x, -z, y) + from_package[i];
-            let mut actual = Vec3::ZERO;
-            let mut expected = Vec3::ZERO;
-            for (j, w) in vertex.joints.into_iter().zip(vertex.weights) {
-                if w == 0. {
-                    continue;
-                }
-                actual += exported[j as usize].transform_point3(a) * w;
-                expected += studio[j as usize].transform_point3(b) * w;
-            }
-            let err = (Vec3::new(actual.x, -actual.z, actual.y) - expected).length();
-            ensure!(err <= 1e-5, "{} 组合姿态顶点 {i} 误差 {err}", part.node);
-            posed_peak = posed_peak.max(err);
-            posed_count +=
-                usize::from(from_glb[i].length_squared() > 0. && actual.distance(a) > 1e-5);
+        for (i, glb_delta) in from_glb.iter().enumerate() {
+            let error = (*glb_delta - from_package[i]).length();
+            ensure!(error <= 1e-5, "{} 顶点 {i} 组合位移误差 {error}", part.node);
         }
     }
-    ensure!(posed_count > 0, "没有同时受表情与姿态影响的顶点");
-    eprintln!("姿态叠加 {posed_count} 个双重影响顶点，最大距离误差 {posed_peak}");
     ensure!(comparisons > 0, "没有可核对的顶点");
     eprintln!("工程包到 GLB 共比较 {comparisons} 个顶点位移，最大分量误差 {peak}");
     Ok(())

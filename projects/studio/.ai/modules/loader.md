@@ -18,14 +18,14 @@ FaceIt 经典凸包入口为 `crates/model-core/src/loader/jaw_hull.rs` 的 `cla
 
 路径失败查 runtime，GLB 数据异常查 loader，导出异常查 export。权重处理转 skinning。
 
-首查 `crates/model-core/src/export.rs` 中的 `export_glb`。四套真实烘焙和工程回读测试见同文件 `annotated_shapes_roundtrip`，使用隔离工程副本。工程包与 GLB 逐顶点核验见 `crates/model-core/src/export/verify.rs`。源形态键坐标转换、追加和冲突保护见 `crates/model-core/src/export/source_targets.rs`。
+首查 `crates/model-core/src/export.rs` 中的 `export_glb`（3.5 起身体骨架/蒙皮为 `ARP Skeleton`，由 `arp::body_source::export_body` 推导，非身体部件经 `export/skin.rs` 保留旧 SHA 关节闭包；核心写出在 `crates/model-core/src/export/glb.rs`；导出 mesh node 带 `extras.sourceNode`，`loader/scene_nodes.rs` 的 `select_body` 据此合并导出拆分节点）。四套真实烘焙和工程回读测试见 `crates/model-core/src/export/tests.rs`，使用隔离工程副本。工程包与 GLB 逐顶点核验见 `crates/model-core/src/export/verify.rs`。源形态键坐标转换、追加和冲突保护见 `crates/model-core/src/export/source_targets.rs`。
 
 | 文件 | 职责 |
 |---|---|
 | `crates/model-core/src/lib.rs` | 领域库入口、兼容别名与公共导出 |
 | `crates/model-core/src/project.rs` | 工作目录、路径索引、文件锁与原子写入 |
 | `crates/model-core/src/project/content.rs` | GLB 内容校验与替换保护 |
-| `crates/model-core/src/runtime.rs` | 可执行文件相对资源和模型路径解析 |
+| `crates/model-core/src/runtime.rs` | 运行资源与已选模型路径解析，未选模型时返回错误。test_model_path 仅用于回归测试，支持 MODEL_BONES_TEST_MODEL |
 | `crates/model-core/src/loader.rs` | GLB 加载入口与场景读取，角色组装查 assembly，部件确认查 classification，身体标注查 annotations_io |
 | `crates/model-core/src/loader/assembly.rs` | 分区读取和角色组装 |
 | `crates/model-core/src/loader/scene_nodes.rs` | 主体选择与场景节点遍历 |
@@ -40,9 +40,12 @@ FaceIt 经典凸包入口为 `crates/model-core/src/loader/jaw_hull.rs` 的 `cla
 | `crates/model-core/src/loader/part_sidecar_tests.rs` | 部件确认 sidecar 往返测试：同名节点隔离、人工覆盖、签名作废、空表删除 |
 | `crates/model-core/src/loader/part_rules_tests.rs` | 未确认部件不加面部骨、不校正眼球枢轴、不驱动面部权重规则的回归测试（含真实资产不变量） |
 | `src/glb_info.rs` | GLB 容器与结构摘要（不加载模型即可诊断导出） |
-| `crates/model-core/src/export.rs` | 导出静止网格与 SHA 蒙皮 GLB |
+| `crates/model-core/src/export.rs` | 导出静止网格与 ARP 蒙皮 GLB：`export_glb`/`export_checked`/`build_with_pages`/测试辅助 `write_scene_for_test` |
+| `crates/model-core/src/export/glb.rs` | GLB 写出核心：`Buffers`、`GlbScene`、ARP/旧骨皮肤行、mesh node `extras.sourceNode`、形态键缓冲与 glTF 装配、report 字段（`boneCount`/`arpBoneCount`/`legacyBoneCount`/`skinName`/`missingBones`） |
+| `crates/model-core/src/export/skin.rs` | 皮肤规划 `plan`/`LegacyBones`：ARP 骨世界矩阵（Rx(-90°)·T(head)·W(roll)）、非身体部件引用的旧 SHA 骨祖先闭包 `legacy_map`、节点 local/逆绑定矩阵/extras.deform、骨名冲突检查 |
+| `crates/model-core/src/export/tests.rs` | GLB 导出测试：`all_presets_glb_roundtrip`、`blink_normals_round_trip_as_glb_endpoint_deltas`、忽略的 `annotated_shapes_roundtrip` |
 | `crates/model-core/src/export/source_targets.rs` | 展平 GLB 节点层级时保留源形态键：原始节点世界矩阵与方向换算 |
-| `crates/model-core/src/export/verify.rs` | 仅测试：重新打开 Studio 工程包与序列化 GLB 的材质、图像、纹理、采样器及二进制对照 |
+| `crates/model-core/src/export/verify.rs` | 仅测试：重新打开 Studio 工程包与序列化 GLB 的材质/贴图/二进制、ARP 与 legacy 蒙皮矩阵/权重/形态键位移对照 |
 | `crates/model-core/src/loader/painted.rs` | 手绘权重文件校验、保存、重载和 GLB 副本导出 |
 | `crates/model-core/src/loader/jaw_heat.rs` | `face::jaw_heat::bind` 独立候选，`diffuse` 迭代求解，`smooth_skin` 邻接平滑，`heat_assets` 保留早期对照；`auto_heat_columns` 为 ARP HEAT_MAP 提供每展开骨段一列的 ARMATURE_AUTO 原始解（`source` 距离按 Blender f32 顺序 `len / (0.5 * (cosine + 1.001))`） |
 | `crates/model-core/src/loader/jaw_hull.rs` | `gate` 用 72 点凸包限制面部作用域，`align_eyes` 仅对拟合拒绝且未经人工编辑或确认的眼睑、眼角点使用拟合骨端，仅测试 |

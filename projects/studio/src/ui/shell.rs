@@ -78,7 +78,13 @@ impl Render for StudioPrototype {
             } else {
                 format!("GPU render + readback: {ms:.2} ms")
             })
-            .unwrap_or_else(|| "Waiting for first GPU frame".to_string());
+            .unwrap_or_else(|| {
+                if self.model_path.is_none() && self.model_open_rx.is_none() {
+                    "未打开模型".into()
+                } else {
+                    "等待首帧".into()
+                }
+            });
         let fixed_views = self.fixed_views;
         let app_mode = self.app_mode;
         let shading_mode = self.shading_mode.lock().map(|guard| *guard).unwrap_or_default();

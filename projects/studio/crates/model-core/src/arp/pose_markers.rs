@@ -17,8 +17,8 @@
 //! | `knee_loc` | Pose `knee` |
 //! | `hand_tip_loc` | 食指与小鱼指中点（Studio 既有 `hand_tip` 语义） |
 //! | `root_loc` | 左右 `hip` 中点 |
-//! | `neck_loc` | 肩中点 → 双耳中点 55%（Studio 既有 MediaPipe `neck` 候选定义，比例待实机标定） |
-//! | `chin_loc` | FaceIt 面部检测下巴锚点（MediaPipe Pose 没有下巴点） |
+//! | `neck_loc` | 肩中点 → FaceIt 下巴锚点 30%（2026-12-29 实机标定，见 `NECK_SHOULDER_TO_CHIN`） |
+//! | `chin_loc` | FaceIt 下巴锚点（`chin_center` 优先，缺省回退 `chin_bottom`；MediaPipe Pose 没有下巴点） |
 //! | `head_tip_loc` | 可缺省：ARP `_auto_detect` 自己会用射线/包围盒回退 |
 //!
 //! 手指标记沿用 ARP **LEGACY** 引擎的 `*_auto` 名（`_match_ref` 读取的那一套），
@@ -68,7 +68,17 @@ pub mod hand {
     pub const COUNT: usize = 21;
 }
 
-/// Studio 既有 MediaPipe `neck` 候选比例（肩中点 → 双耳中点），见 `pose_detect/candidates.rs`。
+/// ARP `neck_loc` 换算（2026-12-29 标定）：肩中点 → FaceIt 下巴锚点 30%。
+///
+/// 依据：在三份真实样本（nren-12_preview、role-1_export、role-1）上用 ARP 3.78.46
+/// 自带 AI 关键点（`Guess Markers`）测得 neck 标记位于肩→下巴的 0.308 / 0.281 / 0.389
+/// （中位 0.308）；旧肩耳 0.55 比例在 nren-12 上使 `neck_loc.z` 高过 `chin_loc.z`，
+/// 让原版 `_auto_detect` 的 `head_height = chin.z + (chin.z - neck.z) * 0.2` 落到下巴以下。
+/// 残差与样本数据见 STATUS.md 2026-12-29 条目。
+pub const NECK_SHOULDER_TO_CHIN: f32 = 0.30;
+
+/// 缺少 FaceIt 下巴锚点时的肩耳回退比例（延续 Studio 既有 `pose_detect/candidates.rs`
+/// 的 0.55 语义）；`_auto_detect` BODY 分支仍会因缺 `chin_loc` 报错。
 pub const NECK_SHOULDER_TO_HEAD: f32 = 0.55;
 
 /// ARP `_auto_detect` 的掌骨根比例（腕 → MCP）。
@@ -139,6 +149,14 @@ fn midpoint(a: Option<Vec3>, b: Option<Vec3>) -> Option<Vec3> {
     Some((a? + b?) * 0.5)
 }
 
+/// 肩中点 → 下巴锚点按 `NECK_SHOULDER_TO_CHIN` 取 x/z；深度 y 保留肩线。
+/// 默认 `smart_depth=false` 时原版会用射线重取深度；`smart_depth=true` 直接采用该 y。
+fn neck_from_shoulder_chin(shoulder_mid: Vec3, chin: Vec3) -> Vec3 {
+    let mut point = shoulder_mid.lerp(chin, NECK_SHOULDER_TO_CHIN);
+    point.y = shoulder_mid.y;
+    point
+}
+
 /// MediaPipe 检测结果 → ARP 手动标记 + 手指 `*_auto` 标记。
 pub fn pose_to_markers(input: &PoseInput) -> BodyMarkers {
     let mut markers = BodyMarkers::new();
@@ -152,10 +170,12 @@ pub fn pose_to_markers(input: &PoseInput) -> BodyMarkers {
     if let Some(root) = midpoint(hip_l, hip_r) {
         markers.insert("root_loc", root);
     }
-    if let Some(shoulder_mid) = midpoint(shoulder_l, shoulder_r)
-        && let Some(ear_mid) = midpoint(p(pose::EAR_L), p(pose::EAR_R))
-    {
-        markers.insert("neck_loc", shoulder_mid.lerp(ear_mid, NECK_SHOULDER_TO_HEAD));
+    if let Some(shoulder_mid) = midpoint(shoulder_l, shoulder_r) {
+        if let Some(chin) = input.chin {
+            markers.insert("neck_loc", neck_from_shoulder_chin(shoulder_mid, chin));
+        } else if let Some(ear_mid) = midpoint(p(pose::EAR_L), p(pose::EAR_R)) {
+            markers.insert("neck_loc", shoulder_mid.lerp(ear_mid, NECK_SHOULDER_TO_HEAD));
+        }
     }
     if let Some(chin) = input.chin {
         markers.insert("chin_loc", chin);
@@ -281,11 +301,10 @@ mod tests {
         assert_eq!(markers.get("knee_loc"), Some(Vec3::new(0.10, -0.02, 0.50)));
         assert_eq!(markers.get("chin_loc"), Some(Vec3::new(0.0, -0.08, 1.55)));
         assert_eq!(markers.get("head_tip_loc"), Some(Vec3::new(0.0, 0.0, 1.80)));
-        // 颈点 = 肩中点 → 耳中点 55%
-        let shoulder_mid = Vec3::new(0.0, 0.01, 1.42);
-        let ear_mid = Vec3::new(0.0, 0.0, 1.62);
+        // 颈点 = 肩中点 (0, 0.01, 1.42) → 下巴锚点 (0, -0.08, 1.55) 30%（y 保留肩线）
         let neck = markers.get("neck_loc").unwrap();
-        assert!((neck - shoulder_mid.lerp(ear_mid, 0.55)).length() < 1e-6);
+        let expected = Vec3::new(0.0, 0.01, 1.42 + (1.55 - 1.42) * 0.30);
+        assert!((neck - expected).length() < 1e-6, "got {neck}, want {expected}");
         // 指尖 = 食指与小鱼指中点
         let tip = markers.get("hand_tip_loc").unwrap();
         assert!((tip - Vec3::new(0.72, 0.0, 1.045)).length() < 1e-6);

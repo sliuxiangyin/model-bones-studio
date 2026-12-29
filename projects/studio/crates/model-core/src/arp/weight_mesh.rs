@@ -67,7 +67,11 @@ impl VGroupMesh {
         };
         self.groups.remove(idx);
         for row in &mut self.memberships {
-            row.retain(|&(g, _)| g != idx);
+            // object_defgroup_remove_object_mode -> BKE_defvert_remove_group：
+            // 命中成员用末尾 swap 删除，随后把大于 def_nr 的组索引减一。
+            if let Some(pos) = row.iter().position(|&(g, _)| g == idx) {
+                row.swap_remove(pos);
+            }
             for entry in row.iter_mut() {
                 if entry.0 > idx {
                     entry.0 -= 1;
@@ -171,10 +175,17 @@ pub fn copy_vgroup(
             mesh.remove_group(&full);
             let source = mesh.group_index(&source_name).expect("copy 源组存在");
             let new_group = mesh.new_group(&full);
+            // Blender vgroup_duplicate（vertex_group_copy）只复制源组已有成员，
+            // 不为缺失成员补 0；成员新组追加到每顶点 dw 末尾。
             let vertices = mesh.vertices.len();
             for vert in 0..vertices {
-                let w = mesh.weight(vert, source);
-                mesh.set_weight(vert, new_group, w, WeightMode::Replace);
+                let weight = mesh.memberships[vert]
+                    .iter()
+                    .find(|&&(g, _)| g == source)
+                    .map(|&(_, w)| w);
+                if let Some(w) = weight {
+                    mesh.set_weight(vert, new_group, w, WeightMode::Replace);
+                }
             }
         }
     }

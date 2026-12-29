@@ -36,7 +36,7 @@ impl StudioPrototype {
         let pick_request = Arc::new(Mutex::new(PickRequest::default()));
         let rig_summary = Arc::new(Mutex::new(Vec::new()));
         let skin_summary = Arc::new(Mutex::new(Vec::new()));
-        let pose = Arc::new(Mutex::new(PoseState::rest(config::JOINT_COUNT)));
+        let pose = Arc::new(Mutex::new(PoseState::rest(config::RUNTIME_JOINT_CAPACITY)));
         let pose_overlay = Arc::new(Mutex::new(crate::pose::PoseOverlayState::default()));
         let selected_bone = Arc::new(Mutex::new(None::<usize>));
         let selected_part = Arc::new(Mutex::new(None::<u32>));
@@ -63,13 +63,13 @@ impl StudioPrototype {
             }
         })
         .detach();
-        // The bundled model stays loaded until the user opens another file.
+        // With no --input the renderer waits for the first successful open.
         let model_path = crate::runtime::model_path().ok();
         let model_name = model_path
             .as_ref()
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "默认模型".to_string());
+            .unwrap_or_else(|| "打开 GLB 模型".to_string());
         // The picker starts in the directory of the current model.
         let model_picker_dir = model_path
             .as_ref()
@@ -491,7 +491,11 @@ impl StudioPrototype {
             pick_request,
             frame: None,
             previous_frame: None,
-            status: "Starting WGPU renderer…".to_string(),
+            status: if model_path.is_some() {
+                "正在启动渲染器…".into()
+            } else {
+                "请从顶部打开 GLB 模型".into()
+            },
             last_render_ms: None,
             rig_summary,
             skin_summary,
@@ -500,7 +504,7 @@ impl StudioPrototype {
             pose_selected: None,
             pose_hover: None,
             pose_show_bones: false,
-            pose_panel_expanded: true,
+            pose_panel_expanded: false,
             pose_values: crate::pose::ControllerValues::default(),
             pose_modal: None,
             pose_msg: None,
@@ -549,7 +553,7 @@ impl StudioPrototype {
             morph_search,
             bone_query: String::new(),
             bone_search,
-            bone_collapsed: ["hand_l", "hand_r", "head"]
+            bone_collapsed: ["hand.l", "hand.r", "head.x"]
                 .into_iter()
                 .map(str::to_string)
                 .collect(),

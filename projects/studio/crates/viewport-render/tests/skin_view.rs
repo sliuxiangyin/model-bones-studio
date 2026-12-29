@@ -1,7 +1,7 @@
 //! Separate process: no changes to the selected model, assets or sidecars.
 use anyhow::Result;
 use model_core::{
-    config::{BoneName, JOINT_COUNT},
+    config::RUNTIME_JOINT_CAPACITY,
     loader,
     pose::PoseState,
     runtime,
@@ -42,13 +42,14 @@ fn red_pixels(image: &[u8]) -> usize {
 #[test]
 #[ignore = "requires a GPU adapter and bundled character"]
 fn inspect_switch_pose_reload_and_restore() -> Result<()> {
-    let path = runtime::model_path()?;
-    let model = loader::load_glb(&path)?;
+    let path = runtime::test_model_path()?;
+    let mut model = loader::load_glb(&path)?;
+    model_core::arp::runtime::attach_runtime_rig(&path, &mut model)?;
     let chest = model
         .skeleton
         .bones
         .iter()
-        .position(|bone| bone.name == BoneName::Chest.as_str())
+        .position(|bone| bone.name == "spine_03.x")
         .unwrap();
     let hidden = model
         .skeleton
@@ -66,7 +67,7 @@ fn inspect_switch_pose_reload_and_restore() -> Result<()> {
     drop(model);
     let mut renderer = pollster::block_on(GpuRenderer::new_with_size(&path, 768, 768))?;
     renderer.set_hidden_bones(&hidden);
-    let rest = PoseState::rest(JOINT_COUNT);
+    let rest = PoseState::rest(RUNTIME_JOINT_CAPACITY);
     let raw = renderer.render_raw(camera(), &rest, None)?.color;
     let normal = frame(&mut renderer, &rest, chest, 4)?;
     for mode in [0, 1] {

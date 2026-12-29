@@ -347,12 +347,12 @@ fn read_scene(path: &Path, automatic: bool) -> Result<SceneInput> {
     let body = if automatic {
         select_body(&scene)?
     } else {
-        usize::MAX
+        Vec::new()
     };
     for node in scene.nodes() {
         append_node(
             node,
-            body,
+            &body,
             Mat4::IDENTITY,
             blob,
             &mut vertices,

@@ -1,8 +1,44 @@
 use super::*;
 
-pub(super) fn select_body(scene: &gltf::Scene<'_>) -> Result<usize> {
+/// 导出 GLB 时每个部件被写成独立 mesh node，并用 `extras.sourceNode` 指回原节点；
+/// 重新加载时把同源节点合并为一个主体候选，避免只选中拆分后的其中一个部件。
+fn source_node_key(node: &gltf::Node<'_>) -> Option<u64> {
+    let raw = node.extras().as_ref()?;
+    let value: serde_json::Value = serde_json::from_str(raw.get()).ok()?;
+    value.get("sourceNode")?.as_u64()
+}
+
+struct BodyCandidate {
+    indices: Vec<usize>,
+    name: String,
+    low: f32,
+    high: f32,
+    marker: Option<u64>,
+}
+
+fn merge_candidates(nodes: Vec<BodyCandidate>) -> Vec<BodyCandidate> {
+    let mut merged: Vec<BodyCandidate> = Vec::new();
+    for node in nodes {
+        let existing = node.marker.and_then(|marker| {
+            merged
+                .iter_mut()
+                .find(|candidate| candidate.marker == Some(marker))
+        });
+        match existing {
+            Some(candidate) => {
+                candidate.indices.push(node.indices[0]);
+                candidate.low = candidate.low.min(node.low);
+                candidate.high = candidate.high.max(node.high);
+            }
+            None => merged.push(node),
+        }
+    }
+    merged
+}
+
+pub(super) fn select_body(scene: &gltf::Scene<'_>) -> Result<Vec<usize>> {
     let mut stack: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
-    let mut candidates = Vec::new();
+    let mut raw = Vec::new();
     while let Some((node, parent)) = stack.pop() {
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         stack.extend(node.children().map(|child| (child, world)));
@@ -25,16 +61,32 @@ pub(super) fn select_body(scene: &gltf::Scene<'_>) -> Result<usize> {
             }
         }
         if high > low {
-            candidates.push((node.index(), node.name().unwrap_or_default(), high - low));
+            raw.push(BodyCandidate {
+                indices: vec![node.index()],
+                name: node.name().unwrap_or_default().to_string(),
+                low,
+                high,
+                marker: source_node_key(&node),
+            });
         }
     }
+    let grouped: Vec<_> = merge_candidates(raw)
+        .into_iter()
+        .filter(|candidate| candidate.high > candidate.low)
+        .map(|candidate| (candidate.indices, candidate.name, candidate.high - candidate.low))
+        .collect();
+    let mut candidates = grouped;
     if let Some(index) = crate::runtime::BODY_NODE_INDEX.get() {
-        anyhow::ensure!(
-            candidates.iter().any(|c| c.0 == *index),
-            "指定节点 {index} 不含有效主体网格。候选: {:?}",
-            candidates
-        );
-        return Ok(*index);
+        let selected = candidates
+            .iter()
+            .find(|c| c.0.contains(index))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "指定节点 {index} 不含有效主体网格。候选: {:?}",
+                    candidates
+                )
+            })?;
+        return Ok(selected.0.clone());
     }
     candidates.sort_by(|a, b| b.2.total_cmp(&a.2));
     let max = candidates
@@ -52,19 +104,19 @@ pub(super) fn select_body(scene: &gltf::Scene<'_>) -> Result<usize> {
         })
         .collect();
     if named.len() == 1 {
-        return Ok(named[0].0);
+        return Ok(named[0].0.clone());
     }
     anyhow::ensure!(
         candidates.get(1).is_none_or(|next| next.2 < 0.85 * max),
         "主体候选高度接近，请用 --body-node 指定节点编号（当前仅命令行支持）。候选: {:?}",
         candidates
     );
-    Ok(candidates[0].0)
+    Ok(candidates[0].0.clone())
 }
 
 pub(super) fn append_node(
     node: gltf::Node<'_>,
-    body: usize,
+    body: &[usize],
     parent: Mat4,
     blob: &[u8],
     vertices: &mut Vec<Vertex>,
@@ -79,7 +131,7 @@ pub(super) fn append_node(
     let transform = parent * local;
     let fallback = format!("node_{}", node.index());
     let node_name = node.name().unwrap_or(&fallback);
-    let is_body_mesh = node.index() == body;
+    let is_body_mesh = body.contains(&node.index());
     if let Some(mesh) = node.mesh() {
         // Components are node-level: every primitive of this node shares one id.
         let component_id = registry.id_for(node.index(), node_name);

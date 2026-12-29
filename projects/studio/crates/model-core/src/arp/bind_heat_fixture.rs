@@ -16,7 +16,7 @@ const PIPELINE_FIXTURE: &[u8] =
     include_bytes!("../../../../../../assets/arp/pipeline_fixture.json");
 const WEIGHT_TOL: f32 = 1e-5;
 
-fn vec3(v: &Value) -> Vec3 {
+pub(super) fn vec3(v: &Value) -> Vec3 {
     let a = v.as_array().expect("坐标为数组");
     Vec3::new(
         a[0].as_f64().unwrap() as f32,
@@ -25,7 +25,7 @@ fn vec3(v: &Value) -> Vec3 {
     )
 }
 
-fn mesh_rows(mesh: &VGroupMesh) -> Vec<BTreeMap<String, f32>> {
+pub(super) fn mesh_rows(mesh: &VGroupMesh) -> Vec<BTreeMap<String, f32>> {
     (0..mesh.vertices.len())
         .map(|vert| {
             mesh.memberships[vert]
@@ -37,7 +37,7 @@ fn mesh_rows(mesh: &VGroupMesh) -> Vec<BTreeMap<String, f32>> {
         .collect()
 }
 
-fn fixture_rows(case: &Value) -> Vec<BTreeMap<String, f32>> {
+pub(super) fn fixture_rows(case: &Value) -> Vec<BTreeMap<String, f32>> {
     case["weights"]
         .as_array()
         .expect("weights")
@@ -58,7 +58,7 @@ fn fixture_rows(case: &Value) -> Vec<BTreeMap<String, f32>> {
         .collect()
 }
 
-fn assert_rows(label: &str, got: &[BTreeMap<String, f32>], want: &[BTreeMap<String, f32>]) {
+pub(super) fn assert_rows(label: &str, got: &[BTreeMap<String, f32>], want: &[BTreeMap<String, f32>]) {
     assert_eq!(got.len(), want.len(), "{label}: 顶点数");
     let mut over = 0usize;
     let mut worst = String::new();
@@ -80,7 +80,7 @@ fn assert_rows(label: &str, got: &[BTreeMap<String, f32>], want: &[BTreeMap<Stri
     assert_eq!(over, 0, "{label}: 超容差 {over} 项，最大 {peak:e} {worst}");
 }
 
-fn pipeline_default() -> Value {
+pub(super) fn pipeline_default() -> Value {
     let root: Value = serde_json::from_slice(PIPELINE_FIXTURE).expect("pipeline 夹具 JSON");
     root["cases"]
         .as_array()
