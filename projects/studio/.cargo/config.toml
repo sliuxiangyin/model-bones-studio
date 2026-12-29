@@ -1,4 +1,5 @@
 # 用工具链自带的 rust-lld 替代 MSVC link.exe，缩短 studio 这类大二进制的链接时间。
-# 注意：改 rustflags 会让 Cargo 认为所有 crate 编译参数变化，需要全量重编译一次。
+# 注意：必须用 linker，而不是 rustflags 里的 -C link-arg=-fuse-ld=lld ——
+# 后者会被原样传给 link.exe，LNK4044 忽略，实际并没有换链接器。
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+linker = "rust-lld"
