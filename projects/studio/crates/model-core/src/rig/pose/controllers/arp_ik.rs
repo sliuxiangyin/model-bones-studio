@@ -3,6 +3,62 @@
 use super::{Mat3, PoseState, Quat, RigBind, Vec3, compute_joint_matrices};
 
 impl PoseState {
+    /// Set c_hand_ik / c_foot_ik properties for subsequent target solves.
+    pub fn set_arp_stretch(&mut self, end: usize, length: f32, auto: bool) {
+        if end >= self.angles.len() || !length.is_finite() || length <= 0.0 { return; }
+        self.stretch_controls.retain(|entry| entry.0 != end);
+        if auto || length != 1.0 { self.stretch_controls.push((end, length, auto)); }
+    }
+
+    /// Evaluate the two endpoints of ik_fk_switch. FK channels are local
+    /// matrices in proximal, distal, hand/foot order. IK keeps its own target.
+    pub fn solve_arp_limb(&mut self, bind: &RigBind, id: &str, target: Vec3, ik_delta: Mat3, fk: Option<[Mat3; 3]>) -> bool {
+        let Some(chain) = super::controller_by_id(id).and_then(|d| d.ik_chain) else { return false };
+        let [Some(root), Some(mid), Some(end)] = chain.map(|n| bind.bone_index(n)) else { return false };
+        let (Some(upper), Some(lower), Some(parent)) = (bind.parent_index[mid], bind.parent_index[end], bind.parent_index[root]) else { return false };
+        let arm = id.starts_with("hand");
+        let neutral = Self::rest(bind.bone_count());
+        let rest = |i| bind.world_rotation(i, &neutral);
+        let mut basis = rest(end);
+        if !arm {
+            let y = basis.y_axis.reject_from_normalized(Vec3::Z).normalize_or_zero();
+            if y == Vec3::ZERO { return false; }
+            basis = Mat3::from_cols(y.cross(Vec3::Z), y, Vec3::Z);
+        }
+        let mut next = self.clone();
+        for i in [root, upper, mid, lower] { next.limb_lengths[i] = 1.0; }
+        next.set_ik_offset(end, Vec3::ZERO, Mat3::IDENTITY);
+        if let Some([first, second, last]) = fk {
+            let joints = compute_joint_matrices(bind, &next);
+            let s = joints[root].transform_point3(bind.bone_head(root));
+            let base = if arm { bind.parent_index[parent].unwrap_or(parent) } else { parent };
+            let a = Mat3::from_mat4(joints[base]) * rest(upper) * first * rest(upper).transpose();
+            let b = a * rest(mid) * second * rest(mid).transpose();
+            let c = b * basis * last * basis.transpose();
+            let m = s + a * (bind.bone_head(mid) - bind.bone_head(root));
+            let e = m + b * (bind.bone_head(end) - bind.bone_head(mid));
+            if !apply_segments(bind, &mut next, [root,mid,end], [s,m,e], arm, Vec3::ZERO, Vec3::ZERO,
+                Some([a * rest(upper), b * rest(mid), c * rest(end)])) { return false; }
+        } else {
+            let control = basis * ik_delta * basis.transpose() * rest(end);
+            next.apply_world_delta(bind, end, control * bind.world_rotation(end, &next).transpose());
+            super::solve_two_bone_ik(bind, &mut next, chain, target, if arm { Vec3::Y } else { -Vec3::Y });
+        }
+        // Neutral c_toes_fk inherits foot_fk, c_toes_ik follows the IK
+        // controller even when foot_ik tracks a target outside leg reach.
+        if !arm {
+            let delta = if fk.is_some() { bind.world_rotation(end, &next) * rest(end).transpose() }
+                else { basis * ik_delta * basis.transpose() };
+            for (i, p) in bind.parent_index.iter().enumerate() {
+                if *p == Some(end) && bind.names[i].starts_with("toes_01.") {
+                    next.apply_world_delta(bind, i, delta * rest(i) * bind.world_rotation(i, &next).transpose());
+                }
+            }
+        }
+        *self = next;
+        true
+    }
+
     /// Convert a local control rotation to world space. In the default ARP
     /// alignment c_foot_ik is horizontal even when the foot bone points down.
     pub fn rotate_arp_local(&mut self, bind: &RigBind, end: usize, local: Mat3) {
@@ -164,6 +220,7 @@ pub(super) fn apply_segments(
     arm: bool,
     pole_normal: Vec3,
     excess: Vec3,
+    fk: Option<[Mat3; 3]>,
 ) -> bool {
     let (Some(parent), Some(upper), Some(lower)) = (
         bind.parent_index[root],
@@ -188,14 +245,14 @@ pub(super) fn apply_segments(
     // A fully extended chain still has a pole plane. The cross product of
     // its two segments loses that information at the reach limit.
     let h = pole_normal.normalize_or_zero();
-    if n == Vec3::ZERO || h == Vec3::ZERO || y == Vec3::ZERO || z == Vec3::ZERO {
+    if (fk.is_none() && (n == Vec3::ZERO || h == Vec3::ZERO)) || y == Vec3::ZERO || z == Vec3::ZERO {
         return false;
     }
     // COPY_ROTATION of the IK segments in the pole plane.
     let upper_rot = plane(y, h) * plane(u, n).transpose() * rest(upper);
     let mid_rot = plane(z, h) * plane(v, n).transpose() * rest(mid);
     let base = Mat3::from_mat4(joints[parent]);
-    let control = bind.world_rotation(end, pose) * pose.ik_offset(end).1;
+    let [upper_rot, mid_rot, control] = fk.unwrap_or([upper_rot, mid_rot, bind.world_rotation(end, pose) * pose.ik_offset(end).1]);
     // toes_01 copies c_toes_ik rotation independently of foot_ik tracking.
     let toes = bind.parent_index.iter().enumerate().find_map(|(i, parent)| {
         (!arm && *parent == Some(end) && bind.names[i].starts_with("toes_01."))

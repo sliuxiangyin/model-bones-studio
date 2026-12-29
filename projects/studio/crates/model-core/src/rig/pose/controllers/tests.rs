@@ -418,6 +418,48 @@ fn arp_ik_vertex_replay() -> anyhow::Result<()> {
     let vertices: Vec<_> = loaded.parts.iter().filter(|part| part.is_body)
         .flat_map(|p| &loaded.vertices[p.vertex_start..p.vertex_start + p.vertex_count]).collect();
     assert!(!vertices.is_empty());
+    if let Some(modes) = capture["mode_cases"].as_array() {
+        assert_eq!(modes.len(), 16);
+        let mut pose = PoseState::rest(bind.bone_count());
+        let mut worst = [0.0_f32; 3];
+        for case in modes {
+            let id = case["id"].as_str().unwrap();
+            let label = case["label"].as_str().unwrap();
+            let mode = case["mode"].as_str().unwrap();
+            if mode == "fk" { pose.reset_all(); }
+            let end = bind.bone_index(controller_by_id(id).unwrap().bone).unwrap();
+            pose.set_arp_stretch(end, if mode == "length" { 1.12 } else { 1.0 }, mode == "auto");
+            let rotations: [[[f32; 3]; 3]; 3] = serde_json::from_value(case["rotations"].clone())?;
+            let fk = (mode == "fk").then(|| rotations.map(|m| Mat3::from_cols_array_2d(&m).transpose()));
+            let target = control_target(&cases[id], if matches!(mode, "fk"|"ik_return") { 4 } else { 6 }) * scale;
+            assert!(pose.solve_arp_limb(&bind, id, target, Mat3::IDENTITY, fk));
+            let actual = compute_joint_matrices(&bind, &pose);
+            let mut reference = vec![Mat4::IDENTITY; bind.bone_count()];
+            for &(i, name, inverse) in &bones {
+                let expected = matrix(&capture["frames"][label][name]);
+                reference[i] = expected * inverse;
+                let got = actual[i] * inverse.inverse();
+                let pos = got.w_axis.distance(expected.w_axis) / scale;
+                let rot = Mat3::from_mat4(got - expected).to_cols_array().into_iter().map(f32::abs).fold(0.0_f32, f32::max);
+                assert!(got.is_finite());
+                if (rot >= 0.001 || pos >= 0.0001) && !name.contains("finger") { eprintln!("{label} {name} pos {pos} rot {rot}"); }
+                worst[0] = worst[0].max(pos);
+                worst[1] = worst[1].max(rot);
+            }
+            for vertex in &vertices {
+                let p = crate::face_bones::glb_point_to_sha(Vec3::from_array(vertex.position));
+                let mut delta = Vec3::ZERO;
+                for (&joint, &weight) in vertex.joints.iter().zip(&vertex.weights) {
+                    let j = joint as usize;
+                    if weight > 0.0 { delta += (actual[j].transform_point3(p) - reference[j].transform_point3(p)) * weight; }
+                }
+                assert!(delta.is_finite());
+                worst[2] = worst[2].max(delta.length() / scale);
+            }
+        }
+        eprintln!("mode position/axis/vertex {worst:?}");
+        assert!(worst[0] < 0.0001 && worst[1] < 0.001 && worst[2] < 0.0001);
+    }
     if let Some(body) = capture["body_cases"].as_array() {
         assert_eq!(body.len(), 4);
         let mut worst = [0.0_f32; 3];

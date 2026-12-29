@@ -728,12 +728,17 @@ pub fn solve_two_bone_ik(
     if arp {
         let upper = bind.bone_head(mid) - bind.bone_head(root);
         let lower = bind.bone_head(end) - bind.bone_head(mid);
-        if let Some([(x, y), (tx, ty)]) = arp_ik::solve_plane(upper, lower, distance) {
-            let joint = s + n * x + u * y;
-            let tip = s + n * tx + u * ty;
+        let (_, length, auto) = pose.stretch_controls.iter().copied().find(|v| v.0 == end).unwrap_or((end, 1.0, false));
+        let segments = [root, bind.parent_index[mid].unwrap_or(root), mid, bind.parent_index[end].unwrap_or(mid)];
+        for i in segments { pose.limb_lengths[i] = 1.0; }
+        if let Some([(x, y), (tx, ty)]) = arp_ik::solve_plane(upper, lower, distance / length) {
+            let factor = if auto && distance > (l1 + l2) * length { distance / tx.hypot(ty) } else { length };
+            let joint = s + (n * x + u * y) * factor;
+            let tip = s + (n * tx + u * ty) * factor;
             if arp_ik::apply_segments(
-                bind, pose, [root, mid, end], [s, joint, tip], arm, u.cross(n), target - tip,
+                bind, pose, [root, mid, end], [s, joint, tip], arm, u.cross(n), target - tip, None,
             ) {
+                for i in segments { pose.limb_lengths[i] = factor; }
                 return;
             }
         }
