@@ -12,6 +12,7 @@ pub mod bind_flow;
 pub mod bind_heat;
 pub mod bind_voxels;
 pub mod bind_objects;
+pub mod attachments;
 pub mod body_export;
 pub mod body_markers;
 pub mod body_source;

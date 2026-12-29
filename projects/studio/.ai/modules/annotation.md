@@ -1,5 +1,7 @@
 # 标注与重算
 
+身体挂件面板在 `src/ui/annotation_window/body_attachments.rs`，由 `annotation_content` 在工具栏下装配，挂件选择与部件改派分离。
+
 首查 `src/app/annotations.rs` 中的 `annotation_state`。面骨预览由 `toggle_face_preview` 启动，`PreviewResult::publish` 校验模型和部件，`publish_face_preview` 比较面部工作点。切换只读缓存，部件编辑和撤销重做会清除失效结果。
 
 下唇侧点单独存储。`crates/model-core/src/lip_sides.rs` 通过 `annotation::lip_sides` 加载 72 左、73 右，优先读取 `annotations/lip-sides.json`，其次用原标注签名匹配 `workspace/tests/lip-guides/<模型>/optional.json`，缺失时用 6 到 8、7 插值。`service.rs` 和 `src/face/annotation_overlay.rs` 共用加载与连线。`src/regen.rs` 仅侧点变化时跳过绑定重算。回归测试 `lip_sides_save_roundtrip` 仅使用全新 editor-* 副本。
@@ -9,11 +11,13 @@
 | `src/app/detection_draft.rs` | 分组预览、单侧候选合并；changed_groups 对比保存基线，统一身体、面部、左右手状态与保存判断。主动重算入口见 annotations/session.rs 的 rebuild_binding |
 | `src/app/hand_editor.rs` | 单手取景会话（常驻 worker 复用渲染器）、框选和逐点补录 |
 | `src/ui/hand_editor.rs` | 抽屉内局部图、框选及点位预览 |
+| `src/ui/annotation_window/body_attachments.rs` | 身体操作面板，手动选择挂件与绑定方式 |
 | `src/app/auto_detect.rs` | 启动补缺和抽屉内三项独立识别调度，`prepare_face_controls` 串联草稿识别、面骨和网格预览 |
 
 | 文件 | 职责 |
 |---|---|
 | `src/app/annotations.rs` | 标注选择、射线求交和状态同步 |
+| `src/app/annotations/binding_tabs.rs` | 身体与面部标注页切换、草稿隔离、保存和取消范围 |
 | `src/app/annotations/movement.rs` | G 移动选中点、左右配对、镜像坐标与滚轮共用写入 |
 | `src/app/annotations/playback.rs` | `FacePlayer` 使用网格弱引用，`tick_face_clip` 按单调时钟推进，`seek_face_clip` 暂停并定位 |
 | `src/app/annotations/control_pick.rs` | `nearest_axis` 最近轴拾取，`captured_axis` 限定同轴跨中点换向，`axis_sample` 透视修正 |

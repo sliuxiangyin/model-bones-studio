@@ -59,11 +59,6 @@ impl StudioPrototype {
                 .bone_index("root.x")
                 .map(|index| start_pose.translation(index))
                 .unwrap_or(Vec3::ZERO),
-            "cog" => rig
-                .bind
-                .bone_index("spine_01.x")
-                .map(|index| start_pose.translation(index))
-                .unwrap_or(Vec3::ZERO),
             _ => Vec3::ZERO,
         };
         let start_ik_target = def
@@ -375,6 +370,21 @@ impl StudioPrototype {
                 };
                 if let Some(index) = rig.bind.bone_index(def.bone) {
                     match modal.axis {
+                        axis if def.id == "cog" => {
+                            let direction = if let Some(axis) = axis {
+                                let root = rig.bind.world_rotation(index, &modal.start_pose);
+                                [root.x_axis, -root.y_axis, -root.z_axis][axis.index()]
+                            } else {
+                                camera_screen_rotation_axis_sha(camera.yaw, camera.pitch)
+                            };
+                            if direction.length_squared() > 1e-6 {
+                                pose.apply_arp_cog(&rig.bind, Vec3::ZERO, Mat3::from_axis_angle(direction.normalize(), delta.to_radians()));
+                            }
+                        }
+                        Some(axis) if def.ik_chain.is_some() => {
+                            let local = Mat3::from_axis_angle(Mat3::IDENTITY.col(axis.index()), delta.to_radians());
+                            pose.rotate_arp_local(&rig.bind, index, local);
+                        }
                         Some(axis) => {
                             let mut angles = modal.start_pose.axis_degrees(index);
                             let slot = axis.index();
@@ -390,6 +400,9 @@ impl StudioPrototype {
                                 pose.apply_world_delta(&rig.bind, index, delta_matrix);
                             }
                         }
+                    }
+                    if def.id != "cog" {
+                        pose.update_arp_rotation(&rig.bind, &modal.start_pose, index);
                     }
                 }
                 let axis_text = match modal.axis {
@@ -483,7 +496,7 @@ impl StudioPrototype {
                     let delta_world = right * (mx * per_px_x) + up * (-my * per_px_y);
                     if let Some(chain) = def.ik_chain {
                         if let Some(target) = modal.start_ik_target {
-                            let default_pole = if chain[0].starts_with("arm_stretch") {
+                            let default_pole = if chain[2].starts_with("hand.") {
                                 Vec3::new(0.0, 1.0, 0.0)
                             } else {
                                 Vec3::new(0.0, -1.0, 0.0)
@@ -500,9 +513,11 @@ impl StudioPrototype {
                                 delta_world.x, delta_world.y, delta_world.z
                             );
                         }
+                    } else if def.id == "cog" {
+                        pose.apply_arp_cog(&rig.bind, delta_world, Mat3::IDENTITY);
+                        modal.label = format!("移动 Δ({mx:+.0}, {my:+.0}) px");
                     } else {
-                        let bone = if def.id == "root" { "root.x" } else { "spine_01.x" };
-                        if let Some(index) = rig.bind.bone_index(bone) {
+                        if let Some(index) = rig.bind.bone_index(def.bone) {
                             pose.translations[index] = modal.start_translation + delta_world;
                             modal.label = format!("移动 Δ({mx:+.0}, {my:+.0}) px");
                         }

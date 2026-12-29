@@ -601,6 +601,61 @@ fn push_control_widgets(out: &mut Vec<OverlayInstance>, state: &AnnotationOverla
 
 
 impl GpuRenderer {
+    /// 在临时角色上计算。只上传身体部件的关节和权重，保留当前材质、姿态与表情缓冲。
+    pub(crate) fn refresh_face_parts(&mut self, path: &std::path::Path) -> anyhow::Result<()> {
+        let loaded = crate::loader::load_glb(path)?;
+        anyhow::ensure!(loaded.part_signature == self.part_signature && loaded.indices == self.all_indices
+            && loaded.parts.iter().map(|p| (p.source_node, p.primitive, p.is_body, p.vertex_count))
+                .eq(self.parts.iter().map(|p| (p.source_node, p.primitive, p.is_body, p.vertex_count))),
+            "模型或身体主体范围已改变，无法仅刷新面部部件");
+        (self.face_snap, self.preview_geometry) = super::expression_mesh::capture(&loaded);
+        self.face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
+        self.expression_gpu = None;
+        self.annotation_overlay.clear_face_preview();
+        self.classifications = loaded.classifications;
+        self.cached_annotation = None;
+        Ok(())
+    }
+
+    pub(crate) fn bind_attachments(
+        &mut self,
+        path: &std::path::Path,
+        plan: &model_core::arp::attachments::Plan,
+    ) -> anyhow::Result<String> {
+        use model_core::arp::attachments::{eligible, key, Plan};
+        use std::mem::{offset_of, size_of};
+        let mut candidate = crate::loader::load_glb(path)?;
+        plan.validate(&self.part_signature, &self.classifications)?;
+        model_core::arp::runtime::attach_with_plan(path, &mut candidate, Some(plan))?;
+        anyhow::ensure!(candidate.indices == self.all_indices
+            && candidate.vertices.len() * size_of::<Vertex>() == self.vertex_buffer.size() as usize
+            && candidate.parts.len() == self.parts.len()
+            && candidate.skeleton.bones.iter().map(|b| &b.name).eq(self.skeleton.bones.iter().map(|b| &b.name)),
+            "当前网格或骨架已变化，请重新加载模型");
+        let old = Plan::read(path, false)?;
+        let mut ranges = Vec::new();
+        for (i, part) in candidate.parts.iter().enumerate() {
+            let class = &candidate.classifications[i];
+            let k = key(class);
+            if !plan.selected.contains_key(&k) && !old.as_ref().is_some_and(|p| p.selected.contains_key(&k)) { continue; }
+            let current = &self.parts[i];
+            anyhow::ensure!(eligible(class.kind) && eligible(self.classifications[i].kind)
+                && !part.is_body && !current.is_body && k == key(&self.classifications[i])
+                && part.source_node == current.source_node && part.vertex_start == current.vertex_start
+                && part.vertex_count == current.vertex_count && part.vertex_start + part.vertex_count <= candidate.vertices.len(),
+                "部件已变化，请重新核对 {}", part.node);
+            ranges.push(part.vertex_start..part.vertex_start + part.vertex_count);
+        }
+        plan.save(path, false)?;
+        for i in ranges.into_iter().flatten() {
+            let start = offset_of!(Vertex, joints);
+            let end = offset_of!(Vertex, weights) + size_of::<[f32; 4]>();
+            self.queue.write_buffer(&self.vertex_buffer, (i * size_of::<Vertex>() + start) as u64,
+                &bytemuck::bytes_of(&candidate.vertices[i])[start..end]);
+        }
+        Ok("身体部件绑定已应用".into())
+    }
+
     /// Rebuild the body skeleton + skin weights in place after a saved marker
     /// edit. Re-reads the GLB (which restores `<stem>.body-landmarks.json`) and
     /// re-uploads only the buffers that depend on the skeleton/weights; GPU
@@ -647,10 +702,13 @@ impl GpuRenderer {
             .write_buffer(&self.weight_heat_buffer, 0, bytemuck::cast_slice(&words));
         self.cached_weight_heat = None;
         // 部件指定会改变支点及参与烘焙的网格，即使顶点和索引完全不变。
-        (self.face_snap, self.preview_geometry) = super::expression_mesh::capture(&loaded);
-        self.face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
-        self.expression_gpu = None;
-        self.annotation_overlay.clear_face_preview();
+        if loaded.part_signature != self.part_signature || loaded.classifications.iter().map(|c| c.kind)
+            .ne(self.classifications.iter().map(|c| c.kind)) {
+            (self.face_snap, self.preview_geometry) = super::expression_mesh::capture(&loaded);
+            self.face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
+            self.expression_gpu = None;
+            self.annotation_overlay.clear_face_preview();
+        }
         self.rig_bind = RigBind::build(&loaded.skeleton);
         self.skeleton = loaded.skeleton;
         self.body_mesh = loaded.body_mesh;

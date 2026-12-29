@@ -133,10 +133,12 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
     if app.preview_open {
         return Some(panel.child(face_panel::panel(app, cx)).into_any_element());
     }
+    app.init_body_editor();
     let header = drawer_header(app.correction.open, cx);
     Some(
         panel
             .child(header)
+            .when(!app.correction.open, |d| d.child(div().px_3().pb_2().flex_shrink_0().child(body_attachments::tabs(app, cx))))
             .child(drawer_body(app, cx))
             .child(drawer_footer(app, cx))
             .into_any_element(),
@@ -187,7 +189,7 @@ fn rail_button(kind: RailKind, cx: &Context<StudioPrototype>) -> Button {
                     this.correction.open = false;
                     this.preview_open = false;
                 }
-                RailKind::Preview => this.open_face_panel(this.preview_tab),
+                RailKind::Preview => { this.switch_binding_tab(true); this.open_face_panel(this.preview_tab); }
                 RailKind::Correction => {
                     this.correction.open = true;
                     this.preview_open = false;
@@ -236,11 +238,15 @@ fn drawer_header(correction: bool, cx: &Context<StudioPrototype>) -> AnyElement 
                 .py(px(2.))
                 .h(px(23.5))
                 .label("×")
-                .tooltip("收起标注，保留草稿")
+                .tooltip("收起标注")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.annotation_expanded = false;
-                    this.correction.open = false;
-                    this.preview_open = false;
+                    if this.annotation_busy() { return; }
+                    if this.annotation_dirty() && !this.correction.open {
+                        this.close_binding_prompt = true;
+                    } else {
+                        this.annotation_expanded = false;
+                        this.correction.open = false;
+                    }
                     cx.notify();
                 })),
         )
@@ -487,14 +493,6 @@ fn drawer_toolbar(
     };
     section("自动识别", Some("显示标注"), cx)
         .child(
-            Button::new("rebuild-saved-binding")
-                .xsmall()
-                .label("重算 ARP 骨架与蒙皮")
-                .tooltip("按已保存标注重算 ARP 变形骨与蒙皮校验（失败时明确报错，不回退旧流程）；请先保存标注和笔刷修改")
-                .disabled(blocked || !app.can_rebuild_binding())
-                .on_click(cx.listener(|this, _, _, cx| this.rebuild_binding(cx))),
-        )
-        .child(
             Button::new("detect-missing")
                 .xsmall()
                 .label("仅识别缺失")
@@ -506,22 +504,15 @@ fn drawer_toolbar(
                     }
                 })),
         )
-        .child(detection_row(
-            detection_controls(Target::Body, body_visible, blocked, cx),
-            status_badge(body, cx),
-        ))
-        .child(detection_row(
-            detection_controls(Target::Face, face_visible, blocked, cx),
-            status_badge(face, cx),
-        ))
-        .child(FingerDetails {
-            summary,
-            controls: detection_controls(Target::Fingers, fingers_visible, blocked, cx),
-            hands: [
-                hand_row(true, left, blocked, cx),
-                hand_row(false, right, blocked, cx),
-            ],
-        })
+        .when(app.binding_face_tab, |d| d.child(detection_row(
+            detection_controls(Target::Face, face_visible, blocked, cx), status_badge(face, cx),
+        )))
+        .when(!app.binding_face_tab, |d| d.child(detection_row(
+            detection_controls(Target::Body, body_visible, blocked, cx), status_badge(body, cx),
+        )).child(FingerDetails {
+            summary, controls: detection_controls(Target::Fingers, fingers_visible, blocked, cx),
+            hands: [hand_row(true, left, blocked, cx), hand_row(false, right, blocked, cx)],
+        }))
         .into_any_element()
 }
 
@@ -531,7 +522,7 @@ fn drawer_body(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEleme
     } else {
         annotation_content(app, cx)
     };
-    if let Some(binding) = correction::finger_binding(app, cx) {
+    if (app.correction.open || !app.binding_face_tab) && let Some(binding) = correction::finger_binding(app, cx) {
         children.insert(usize::from(!app.correction.open), binding);
     }
     let busy = app.annotation_busy();
@@ -553,10 +544,15 @@ fn drawer_body(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEleme
         .pt(px(4.))
         .px(px(12.))
         .pb(px(12.))
-        .overflow_y_scrollbar()
+        .id(("binding-drawer", usize::from(app.binding_face_tab)))
+        .track_scroll(&app.drawer_scroll[usize::from(app.binding_face_tab)])
+        .overflow_y_scroll()
         .children(children)
         .into_any_element()
 }
+
+use gpui_kit::prelude::FluentBuilder;
+mod body_attachments;
 
 fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Vec<AnyElement> {
     let state = app.annotation_state();
@@ -565,6 +561,21 @@ fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> V
         cx,
         [state.show_body, state.show_face, state.show_fingers],
     )];
+    if app.binding_face_tab {
+        children.push(
+            section("面部部件绑定", None, cx)
+                .children(annotation_groups::part_groups(app, cx))
+                .into_any_element(),
+        );
+    } else {
+        children.extend(body_attachments::panel(app, cx));
+        children.push(Button::new("rebuild-saved-binding").xsmall()
+            .label("重算 ARP 骨架与蒙皮")
+            .tooltip("按已保存的身体标注重算，请先保存身体修改和权重笔刷")
+            .disabled(!app.can_rebuild_binding())
+            .on_click(cx.listener(|this, _, _, cx| this.rebuild_binding(cx))).into_any_element());
+        return children;
+    }
     if !state.locators.is_empty() {
         children.push(
             section("面部特殊标注", None, cx)
@@ -576,15 +587,19 @@ fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> V
     if state.face_status.starts_with("面部标注读取失败") {
         children.push(inspector_note(cx, state.face_status.clone(), true));
     }
-    children.push(
-        section("面部部件绑定", None, cx)
-            .children(annotation_groups::part_groups(app, cx))
-            .into_any_element(),
-    );
     children
 }
 
 fn drawer_footer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyElement {
+    if app.close_binding_prompt {
+        return div().flex().flex_col().p_3().gap_2().child("放弃两页未保存的修改？")
+            .child(Button::new("keep-editing").small().label("继续编辑").on_click(cx.listener(|s,_,_,cx| {
+                s.close_binding_prompt = false; cx.notify();
+            })))
+            .child(Button::new("discard-tabs").small().label("放弃修改并收起").on_click(cx.listener(|s,_,_,cx| {
+                s.discard_binding_tabs(cx);
+            }))).into_any_element();
+    }
     let busy = app.annotation_busy();
     let blocked = busy || app.bake_rx.is_some();
     div()
@@ -628,7 +643,7 @@ fn drawer_footer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEle
                 } else {
                     "保存"
                 })
-                .disabled(blocked || !app.annotation_dirty())
+                .disabled(blocked || !app.binding_dirty(app.binding_face_tab))
                 .on_click(cx.listener(|this, _, _, cx| this.annotation_save(cx))),
         )
         .into_any_element()

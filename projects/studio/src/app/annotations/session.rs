@@ -42,7 +42,7 @@ impl StudioPrototype {
             && !self.weight_brush.save.dirty()
             && self.shared_rig.get().is_some_and(|rig| !rig.loading_shapes)
             && self.annotation_saved.is_some()
-            && !self.annotation_dirty()
+            && !self.binding_face_tab && !self.binding_dirty(false)
             && self.annotation_overlay.lock().is_ok_and(|s| s.loaded)
     }
 
@@ -58,7 +58,7 @@ impl StudioPrototype {
             let result = crate::regen::request_body_reload(&command_tx)
                 .map(|_| "已按保存的标注更新骨架与权重".into())
                 .map_err(|err| format!("更新绑定失败：{err:#}"));
-            let _ = tx.send(super::AnnotationJobEvent::Done(result));
+            let _ = tx.send(super::AnnotationJobEvent::Done(false, result));
         });
         cx.notify();
     }

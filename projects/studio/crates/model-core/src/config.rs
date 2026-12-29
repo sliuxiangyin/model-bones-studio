@@ -15,8 +15,8 @@ pub const HEIGHT: u32 = 1280;
 /// SHA Skeleton 1.2 joint count (60 bones: 55 deform + 5 control).
 ///
 /// 1.2 相对 1.1 只做加法：每只手补 15 根指骨（5 指 × 3 节），骨名与层级冻结在
-/// `BoneName` 里。`character.wgsl` 硬编码 `array<mat4x4<f32>, 60>`，本模块的
-/// 单测会在两者漂移时报错。
+/// `BoneName` 里。运行时关节调色板容量见 [`RUNTIME_JOINT_CAPACITY`]，各 shader 的
+/// `array<mat4x4<f32>, ...>` 单测会在漂移时报错。
 pub const JOINT_COUNT: usize = 60;
 
 /// 运行时视口骨架的关节容量：ARP 变形骨（68）+ 非身体部件旧骨闭包（如 9）上限 128。
@@ -461,17 +461,23 @@ mod tests {
 
     #[test]
     fn joint_count_matches_shader_array() {
-        let shader = include_str!("character.wgsl");
         let expected = format!("array<mat4x4<f32>, {}>", super::RUNTIME_JOINT_CAPACITY);
-        assert!(
-            shader.contains(&expected),
-            "character.wgsl must declare `{expected}` so the joint palette matches RUNTIME_JOINT_CAPACITY"
-        );
-        let octa = include_str!("../../viewport-render/src/bone_octa.wgsl");
-        assert!(
-            octa.contains(&expected),
-            "bone_octa.wgsl must declare `{expected}` so the skeleton overlay matches RUNTIME_JOINT_CAPACITY"
-        );
+        for (label, shader) in [
+            ("model-core/src/character.wgsl", include_str!("character.wgsl")),
+            (
+                "viewport-render/src/character.wgsl",
+                include_str!("../../viewport-render/src/character.wgsl"),
+            ),
+            (
+                "viewport-render/src/bone_octa.wgsl",
+                include_str!("../../viewport-render/src/bone_octa.wgsl"),
+            ),
+        ] {
+            assert!(
+                shader.contains(&expected),
+                "{label} must declare `{expected}` so the joint palette matches RUNTIME_JOINT_CAPACITY"
+            );
+        }
     }
 
     #[test]

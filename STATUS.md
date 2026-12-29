@@ -1,5 +1,27 @@
 # 项目功能状态（唯一事实源）
 
+## 2026-12-29 · 标注顶部双页与分页保存（覆盖下方旧版交互）
+
+身体绑定管理身体、双手、身体部件与 ARP 重算。面部绑定管理面部、特殊标注与面部部件。切页保留草稿，底部保存、取消和仅识别缺失按页执行，身体部件不再单独确认。仅改衣鞋走局部更新，面部部件刷新不调用身体重算，涉及身体主体范围变化时中止提示。两页共享撤销栈，保存或取消会重置撤销历史。应用 87 通过、20 忽略，隔离模型 --check 通过。截图见 workspace/tests/arp-tabs-scope-01/{body,face}.png。双页交替编辑与部件改派仍需完整实机交互验收。
+
+## 2026-12-29 · ARP 骨盆主控与胸部联动（阶段 4 部分）
+
+COG 对应 c_root_master.x，按 root.x 尾端旋转，移动后重解四肢，root 整体移动独立复位。nren 后台原版 `pose-body.json` 新增下蹲、转身、胸旋、组合 4 帧，272 组变形骨矩阵及 183,452 个同权重身体顶点样本通过，新增动作最大顶点误差 0.00006397 骨架局部单位。尚缺连续组合、非默认缩放、跨模型及交互目视验收。
+
+## 2026-12-29 · ARP 默认四肢 IK 平移与旋转（阶段 4 部分）
+
+视口手脚平移和旋转触发双段求解，脚 IK 局部旋转按水平控制轴计算。肩部旋转后重新求解原手部目标。nren-12_preview 77 关节，Blender 5.2.3 + 原版 ARP 采样 42 帧（28 平移、12 旋转、2 抬肩转腕），210 组变形骨对照通过。同权重 1,926,246 个身体顶点样本最大偏差 0.00008963 骨架局部单位。夹具 `assets/arp/ik_translation_fixture.json`。眼牙独显转头 GPU 回归通过。尚未验收独立权重、跨模型、完整躯干联动、IK/FK、自动拉伸及交互目视效果。
+
+## 2026-12-29 · ARP 3.8 标注部件双 Tab 与即时绑定
+
+标注工具下方按身体／面部切换，面部复用原组件，特殊标注独立保留。身体按源节点勾选，支持展开分片、半选、混合方式、搜索变形骨，不再默认填头骨。确认走 BindAttachments，临时角色验证后仅更新所选和撤选部件的关节、权重，不重置表情预览。隔离样本 5 件 55,351 顶点即时求解与重开一致，未选及清空回归通过。已截图，尚未逐项实测 UI 点击和 GPU 动态随动。全工作区回归遇到 bind_voxels_fixture 三角形越界及两个库文档测试报错，未调整判定。
+
+## 2026-12-29 · ARP 3.8 首批运行时挂件与阶段 4.1 依赖采样（部分）
+
+- 标注工具栏下新增身体操作面板，按已有 Cloth/Shoe 自动预选，未知对象无需分类。单独保存草稿及确认方案，重开生效。运行时仅对选中挂件应用逐部件 HEAT_MAP、身体表面插值或刚性挂接。保留上次可用方案。当前按节点名与 primitive 标识，重复键拒绝应用。尚未对照原版多对象顺序、实时重绑、动作观感或界面截图，不改 FaceIt 及最终导出行为。
+- 隔离 `workspace/tests/arp-attachment-02` 的 nren 副本，ARP 67 项通过，另单跑真实模型测试通过。两鞋分别用刚性指定测试骨和表面传递，衣服与双袖用自动绑定，逐顶点验证未选对象不变、撤选后恢复。测试骨仅用于检测写入。清空选择后的 studio-check --check、Studio 构建、索引检查通过，根目录三份报告哈希保持一致。
+- `projects/studio/tools/arp_pose_dependencies.py` 使用隔离 dump，生成 `workspace/tests/arp-audit-1229/pose-deps.json`。原版对齐后、绑定前 344 骨、68 变形骨、262 条约束、134 个驱动器。36 个 custom_shape_scale 驱动器被标为无效。尚未完成求值依赖闭包、动态矩阵及逐帧验收，继续使用既有动作控制器。
+
 ## 2026-12-29 · ARP 身体移植 3.6 运行时视口/控制器/权重刷/CLI 切 ARP（3.6 删除待确认，3.7 保持未勾选）
 
 - **运行时骨架（新增 `crates/model-core/src/arp/runtime.rs`）**：`attach_runtime_rig` 复用 `body_source::bind_body`（新增 `BoundBody { export, preparation }`，`export_body` 委托它）得到 ARP 变形骨与 HEAT_MAP top4 权重；ARP 骨按父先子后拓扑重排（`DeformRig::from_edit` 原始顺序里 `foot.l` 在 `leg_stretch.l` 前，`compute_joint_matrices` 与 GPU 上传需拓扑序），`root.x` 固定下标 0；非身体部件非零权槽引用的旧 SHA 骨按旧下标升序追加为 legacy 闭包（零权槽忽略，祖先爬到旧 `head` 停止，旧 `head` 挂 ARP `head.x`，全部 `deform=false` 使权重刷只允许 ARP 变形骨）；主体 GPU 顶点槽与 `SkinWeights` 调色板同步重映射，正常骨 `root.x=0`。容量从 60 扩到 `RUNTIME_JOINT_CAPACITY = 128`（`config.rs`、`character.wgsl`、`bone_octa.wgsl`、`JointsUniform`、`PoseState::rest` 共 27 个文件同步），`config.rs` 保留 60 骨 `BoneName`/`JOINT_COUNT` 作为 FaceIt/legacy/导出冻结契约。

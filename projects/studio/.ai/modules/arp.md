@@ -1,5 +1,7 @@
 # ARP
 
+`crates/model-core/src/arp/attachments.rs` 管理挂件计划、原绑定保留、逐部件权重计算与运行时写入。`tools/arp_pose_dependencies.py` 仅在后台原版对照时采集对齐后的姿态依赖。
+
 Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变形骨+蒙皮+导出）。清单与边界看 [ARP 身体移植清单 V1.0](../../../../蓝图/ARP身体移植清单-V1.0.md)，逐函数执行清单见 [ARP 身体移植 TODO](../../../../蓝图/ARP身体移植TODO.md)。
 
 首查 `crates/model-core/src/arp/datas.rs` 中的 `get`（`BodyDatas::get`）。
@@ -7,6 +9,7 @@ Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变�
 | 文件 | 职责 |
 |---|---|
 | `crates/model-core/src/arp/mod.rs` | 模块入口 |
+| `crates/model-core/src/arp/attachments.rs` | 挂件草稿、确认配置、运行时绑定与测试 |
 | `crates/model-core/src/arp/datas.rs` | 原版身体数据表 109 项（嵌入 `assets/arp/body_datas.json` 只读快照） |
 | `crates/model-core/src/arp/template.rs` | human.blend 模板 339 骨快照（嵌入 `assets/arp/human_template.json`，含 `initial_dimensions`、每骨 `bbone_segments` 与 `bbone` 属性） |
 | `crates/model-core/src/arp/math.rs` | Blender 骨骼 roll 与朝向数学（`vec_roll_to_mat3_normalized`、`ebone_roll_to_vector`、`signed_angle`） |

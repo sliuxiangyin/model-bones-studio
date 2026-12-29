@@ -190,6 +190,15 @@ pub enum RenderCommand {
         flash: u32,
         colored: bool,
     },
+    RefreshFaceParts {
+        path: std::path::PathBuf,
+        reply: mpsc::SyncSender<Result<String, String>>,
+    },
+    BindAttachments {
+        path: std::path::PathBuf,
+        plan: model_core::arp::attachments::Plan,
+        reply: mpsc::SyncSender<Result<String, String>>,
+    },
     /// Rebuild body skeleton + skin weights from the on-disk sidecars.
     ReloadBody {
         reply: mpsc::SyncSender<Result<String, String>>,
@@ -477,6 +486,25 @@ pub fn spawn_renderer(
                         });
                         last_pose = None;
                     }
+                    RenderCommand::RefreshFaceParts { path, reply } => {
+                        let result = if path.canonicalize().is_ok_and(|p| Some(p) == model_path.canonicalize().ok()) {
+                            renderer.refresh_face_parts(&path).map(|()| {
+                                publish_rig(&renderer, &shared_rig);
+                                last_overlay = None;
+                                "已更新面部部件".to_string()
+                            }).map_err(|err| format!("刷新面部部件失败：{err:#}"))
+                        } else { Err("模型已切换".into()) };
+                        let _ = reply.send(result);
+                    }
+                    RenderCommand::BindAttachments { path, plan, reply } => {
+                        let result = if path.canonicalize().is_ok_and(|p| Some(p) == model_path.canonicalize().ok()) {
+                            renderer.bind_attachments(&path, &plan).map_err(|e| format!("绑定失败：{e:#}"))
+                        } else {
+                            Err("模型已切换，请重新选择部件".into())
+                        };
+                        let _ = reply.send(result);
+                        last_pose = None;
+                    }
                     RenderCommand::ReloadBody { reply } => {
                         let result = renderer
                             .reload_body(&model_path)
@@ -497,11 +525,7 @@ pub fn spawn_renderer(
                                         publish_rig(&renderer, &shared_rig);
                                         // The candidates came from the sidecar, so the drawer
                                         // has to show the new ones after a rebuild.
-                                        publish_annotations(
-                                            &renderer,
-                                            &model_path,
-                                            &annotation_overlay,
-                                        );
+                                        publication::publish_page(&renderer, &model_path, &annotation_overlay, true);
                                         Ok(note)
                                     }
                                 }

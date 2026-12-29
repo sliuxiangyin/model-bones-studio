@@ -60,6 +60,8 @@ pub(crate) fn request_body_reload(command_tx: &mpsc::Sender<RenderCommand>) -> R
 
 #[derive(Default)]
 pub(crate) struct Draft {
+    pub face_page: bool,
+    pub attachments: Option<model_core::arp::attachments::Plan>,
     pub body_detected: bool,
     pub notes: crate::app::hand_editor::Notes,
     pub face: Option<faceit_landmarks::FaceItLandmarks>,
@@ -222,7 +224,7 @@ pub(crate) fn save_and_rebuild(
     mut status: impl FnMut(String),
 ) -> Result<String> {
     ensure!(
-        body_dirty || face_dirty || draft.parts.is_some() || draft.notes.dirty,
+        body_dirty || face_dirty || draft.parts.is_some() || draft.notes.dirty || draft.attachments.is_some(),
         "没有需要保存的标注更改"
     );
     // Reject a stale draft before snapshotting: even a rollback rewrites sidecars.
@@ -256,6 +258,7 @@ pub(crate) fn save_and_rebuild(
         } else {
             body_signature.to_owned()
         };
+        ensure!(!draft.face_page || next == body_signature, "面部部件调整涉及身体主体，已撤销写入，请保留身体主体范围");
         if draft.notes.dirty
             || (next != body_signature && draft.notes.sides.iter().any(|v| !v.is_empty()))
         {
@@ -265,7 +268,7 @@ pub(crate) fn save_and_rebuild(
                 .notes
                 .save(model, &next)
                 .with_context(|| format!("保存手部草稿 {}", path.display()))?;
-            if !body_dirty && !face_dirty && !sides_dirty && draft.parts.is_none() {
+            if !body_dirty && !face_dirty && !sides_dirty && draft.parts.is_none() && draft.attachments.is_none() {
                 return Ok("已保存待补草稿，未生成不完整指链".into());
             }
         }
@@ -278,12 +281,26 @@ pub(crate) fn save_and_rebuild(
             status("写回面部标注".into());
             save_face(model, points, draft.face, &mut snapshot)?;
         }
-        if body_dirty || draft.parts.is_some() {
+        if draft.face_page && draft.parts.is_some() {
+            status("更新面部部件".into());
+            let (reply, rx) = mpsc::sync_channel(1);
+            command_tx.send(RenderCommand::RefreshFaceParts { path: model.to_owned(), reply })
+                .map_err(|_| anyhow!("渲染线程已退出"))?;
+            rx.recv().context("刷新面部部件失败")?.map_err(|e| anyhow!(e))?;
+        } else if body_dirty || draft.parts.is_some() {
             status("重算身体骨架与蒙皮权重".into());
             reload_attempted = true;
             request_body_reload(command_tx).context("保存后重载渲染器失败")?;
         }
         let mut saved = Vec::new();
+        if let Some(plan) = draft.attachments {
+            status("正在绑定身体部件…".into());
+            let (reply, rx) = mpsc::sync_channel(1);
+            command_tx.send(RenderCommand::BindAttachments { path: model.to_owned(), plan, reply })
+                .map_err(|_| anyhow!("身体部件绑定线程不可用"))?;
+            rx.recv().context("身体部件绑定线程已断开")?.map_err(|e| anyhow!(e))?;
+            saved.push("身体部件");
+        }
         if body_dirty { saved.push("身体标注"); }
         if draft.parts.is_some() { saved.push("部件指定"); }
         if face_dirty { saved.push("面部标注"); }

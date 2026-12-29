@@ -23,6 +23,13 @@ pub struct PoseState {
     /// (rest pose) is all ones. Only the root scale controller writes it;
     /// children inherit it through the joint hierarchy.
     pub scales: Vec<f32>,
+    // Control relative to the evaluated wrist/ankle. The control can move
+    // beyond the limb even when auto_stretch is off. Keep this with undo.
+    ik_offsets: Vec<(usize, Vec3, Quat)>,
+    pub(super) limb_lengths: Vec<f32>,
+    pub(super) stretch_controls: Vec<(usize, f32, bool)>,
+    // c_root_master channel in c_traj space, separate from the global move.
+    pub(super) cog: (Vec3, Quat),
 }
 
 impl PoseState {
@@ -31,10 +38,25 @@ impl PoseState {
             angles: vec![[0.0; 3]; bone_count],
             translations: vec![Vec3::ZERO; bone_count],
             scales: vec![1.0; bone_count],
+            ik_offsets: Vec::new(),
+            limb_lengths: vec![1.0; bone_count],
+            stretch_controls: Vec::new(),
+            cog: (Vec3::ZERO, Quat::IDENTITY),
         }
     }
 
+    pub(super) fn ik_offset(&self, index: usize) -> (Vec3, Mat3) {
+        self.ik_offsets.iter().find(|entry| entry.0 == index)
+            .map_or((Vec3::ZERO, Mat3::IDENTITY), |&(_, p, q)| (p, Mat3::from_quat(q)))
+    }
+
+    pub(super) fn set_ik_offset(&mut self, index: usize, p: Vec3, r: Mat3) {
+        self.ik_offsets.retain(|entry| entry.0 != index);
+        self.ik_offsets.push((index, p, Quat::from_mat3(&r).normalize()));
+    }
+
     pub fn reset_bone(&mut self, index: usize) {
+        self.ik_offsets.retain(|entry| entry.0 != index);
         if let Some(angles) = self.angles.get_mut(index) {
             *angles = [0.0; 3];
         }
@@ -47,6 +69,10 @@ impl PoseState {
     }
 
     pub fn reset_all(&mut self) {
+        self.ik_offsets.clear();
+        self.limb_lengths.fill(1.0);
+        self.stretch_controls.clear();
+        self.cog = (Vec3::ZERO, Quat::IDENTITY);
         for angles in &mut self.angles {
             *angles = [0.0; 3];
         }
@@ -341,7 +367,12 @@ pub fn compute_joint_matrices(bind: &RigBind, pose: &PoseState) -> Vec<Mat4> {
     for index in 0..n {
         let rotation = pose.rotation_quat(index);
         let scale = pose.scale(index);
-        let local = bind.bind_local[index] * Mat4::from_quat(rotation);
+        let mut local = bind.bind_local[index] * Mat4::from_quat(rotation);
+        // ARP STRETCH_TO (NO_VOLUME): advance child origins along parent Y,
+        // without passing a nonuniform scale into child rotation bases.
+        if let Some(parent) = bind.parent_index[index] {
+            local.w_axis.y *= pose.limb_lengths.get(parent).copied().unwrap_or(1.0);
+        }
         // Uniform root scale: applied inside the bone's local frame so
         // children inherit it through `parent_world`. Rest pose keeps 1.0 and
         // therefore produces the exact same matrices as before.
@@ -359,7 +390,9 @@ pub fn compute_joint_matrices(bind: &RigBind, pose: &PoseState) -> Vec<Mat4> {
         // 髁突前移就靠它——纯旋转会让下巴向后缩而不是向前下张开。
         let translation = Mat4::from_translation(pose.translation(index));
         world[index] = translation * parent_world * local;
-        joints.push(world[index] * bind.bind_inverse[index]);
+        let mut deform = world[index];
+        deform.y_axis *= pose.limb_lengths.get(index).copied().unwrap_or(1.0);
+        joints.push(deform * bind.bind_inverse[index]);
     }
     joints
 }

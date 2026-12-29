@@ -99,15 +99,15 @@ pub struct ControllerDef {
 
 pub static CONTROLLERS: [ControllerDef; 27] = [
     ControllerDef { id: "root", label: "root", group: ControllerGroup::Body, kind: ControllerKind::Ellipse, side: ControllerSide::Center, bone: "root.x", anchor_bone: "root.x", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: true, ik_chain: None },
-    ControllerDef { id: "cog", label: "骨盆 · COG", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_01.x", anchor_bone: "spine_01.x", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: None },
+    ControllerDef { id: "cog", label: "骨盆 · COG", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "root.x", anchor_bone: "root.x", anchor_t: 1.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "spine_01", label: "腰 · spine_01", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_02.x", anchor_bone: "spine_02.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
     ControllerDef { id: "spine_02", label: "背 · spine_02", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_03.x", anchor_bone: "spine_03.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
     ControllerDef { id: "chest", label: "胸 · chest", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_03.x", anchor_bone: "spine_03.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
     ControllerDef { id: "head", label: "头 · head", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "head.x", anchor_bone: "head.x", anchor_t: 0.45, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
-    ControllerDef { id: "hand_l", label: "手 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "hand.l", anchor_bone: "hand.l", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["arm_stretch.l", "forearm_stretch.l", "hand.l"]) },
-    ControllerDef { id: "hand_r", label: "手 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "hand.r", anchor_bone: "hand.r", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["arm_stretch.r", "forearm_stretch.r", "hand.r"]) },
-    ControllerDef { id: "foot_l", label: "脚 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "foot.l", anchor_bone: "foot.l", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_stretch.l", "leg_stretch.l", "foot.l"]) },
-    ControllerDef { id: "foot_r", label: "脚 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "foot.r", anchor_bone: "foot.r", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_stretch.r", "leg_stretch.r", "foot.r"]) },
+    ControllerDef { id: "hand_l", label: "手 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "hand.l", anchor_bone: "hand.l", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["c_arm_twist_offset.l", "forearm_stretch.l", "hand.l"]) },
+    ControllerDef { id: "hand_r", label: "手 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "hand.r", anchor_bone: "hand.r", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["c_arm_twist_offset.r", "forearm_stretch.r", "hand.r"]) },
+    ControllerDef { id: "foot_l", label: "脚 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "foot.l", anchor_bone: "foot.l", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_twist.l", "leg_stretch.l", "foot.l"]) },
+    ControllerDef { id: "foot_r", label: "脚 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "foot.r", anchor_bone: "foot.r", anchor_t: 0.5, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["thigh_twist.r", "leg_stretch.r", "foot.r"]) },
     ControllerDef { id: "jaw", label: "下颌 · jaw", group: ControllerGroup::Face, kind: ControllerKind::Arc, side: ControllerSide::Center, bone: "jaw", anchor_bone: "jaw", anchor_t: 1.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "eye_l", label: "眼 · L", group: ControllerGroup::Face, kind: ControllerKind::Gaze, side: ControllerSide::Left, bone: "eye_l", anchor_bone: "eye_l", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
     ControllerDef { id: "eye_r", label: "眼 · R", group: ControllerGroup::Face, kind: ControllerKind::Gaze, side: ControllerSide::Right, bone: "eye_r", anchor_bone: "eye_r", anchor_t: 0.0, can_rotate: false, can_move: true, can_scale: false, ik_chain: None },
@@ -682,9 +682,37 @@ pub fn solve_two_bone_ik(
     }
     let n = to_target / distance;
     let min_reach = ((l1 - l2).abs() + 0.01 * (l1 + l2)).min(l1 + l2 - 0.02 * (l1 + l2));
-    let d = distance.clamp(min_reach.max(1e-3), (l1 + l2 - 0.005 * (l1 + l2)).max(min_reach + 1e-3));
+    let arm = chain[0].starts_with("c_arm_twist_offset.");
+    let leg = chain[0].starts_with("thigh_twist.");
+    let arp = arm || leg;
+    let d = if arp {
+        distance.clamp((l1 - l2).abs(), l1 + l2)
+    } else {
+        distance.clamp(min_reach.max(1e-3), (l1 + l2 - 0.005 * (l1 + l2)).max(min_reach + 1e-3))
+    };
     let reach = s + n * d;
-    let mut pole = e - s;
+    let end_rotation = bind.world_rotation(end, pose);
+    // ARP _align_arm_limbs / _align_leg_limbs: default auto roll, two segments,
+    // ik_pole_distance = 1. Child Of_local references root master or foot IK.
+    let mut pole = if arp {
+        let a = bind.bone_head(root);
+        let b = bind.bone_head(mid);
+        let c = bind.bone_head(end);
+        let axis = (c - a).normalize_or_zero();
+        let offset = b - (a + c) * 0.5;
+        let bend = (offset - axis * offset.dot(axis)).normalize_or_zero();
+        let pole_rest = b + bend * l1;
+        if bend == Vec3::ZERO {
+            default_pole
+        } else if leg {
+            let rest_axis = Mat3::from_mat4(joints[end]).transpose() * end_rotation;
+            target + end_rotation * pose.ik_offset(end).1 * rest_axis.transpose() * (pole_rest - c) - s
+        } else {
+            bind.bone_index("root.x").map_or(pole_rest, |i| joints[i].transform_point3(pole_rest)) - s
+        }
+    } else {
+        e - s
+    };
     pole -= n * pole.dot(n);
     if pole.length() < 1e-4 || !pole.is_finite() {
         pole = default_pole - n * default_pole.dot(n);
@@ -697,6 +725,19 @@ pub fn solve_two_bone_ik(
     let sin_alpha = (1.0 - cos_alpha * cos_alpha).max(0.0).sqrt();
     let elbow_target = s + n * (l1 * cos_alpha) + u * (l1 * sin_alpha);
 
+    if arp {
+        let upper = bind.bone_head(mid) - bind.bone_head(root);
+        let lower = bind.bone_head(end) - bind.bone_head(mid);
+        if let Some([(x, y), (tx, ty)]) = arp_ik::solve_plane(upper, lower, distance) {
+            let joint = s + n * x + u * y;
+            let tip = s + n * tx + u * ty;
+            if arp_ik::apply_segments(
+                bind, pose, [root, mid, end], [s, joint, tip], arm, u.cross(n), target - tip,
+            ) {
+                return;
+            }
+        }
+    }
     let from = (e - s).normalize_or_zero();
     let to = (elbow_target - s).normalize_or_zero();
     if from.length() > 0.5 && to.length() > 0.5 {
@@ -712,14 +753,22 @@ pub fn solve_two_bone_ik(
         let q2 = Quat::from_rotation_arc(from2, to2);
         pose.apply_world_delta(bind, mid, Mat3::from_quat(q2));
     }
+    // Translating an IK control keeps its wrist/ankle orientation.
+    if arp {
+        let delta = end_rotation * bind.world_rotation(end, pose).transpose();
+        pose.apply_world_delta(bind, end, delta);
+    }
 }
 
-/// Current world position (SHA) of an IK chain's end joint (wrist / ankle).
+/// Current world position (SHA) of the IK control, including unreachable offsets.
 pub fn ik_end_position(bind: &RigBind, pose: &PoseState, chain: [&str; 3]) -> Option<Vec3> {
     let end = bind.bone_index(chain[2])?;
     let joints = compute_joint_matrices(bind, pose);
-    Some(joints[end].transform_point3(bind.bone_head(end)))
+    Some(joints[end].transform_point3(bind.bone_head(end))
+        + bind.world_rotation(end, pose) * pose.ik_offset(end).0)
 }
+
+mod arp_ik;
 
 #[cfg(test)]
 mod tests;

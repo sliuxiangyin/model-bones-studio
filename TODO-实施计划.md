@@ -1,5 +1,9 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+## ARP 身体挂件与默认人形动作 · 2026-12-29
+
+按[阶段 3.8 与阶段 4](蓝图/ARP身体移植TODO.md)实施。先核实选择边界及原版依赖，再对照绑定与动态求值。识别失败可手选，无需分类。冻结 FaceIt 功能、操作和数据，暂不涉及最终导出。
+
 ## ARP 身体移植 3.1 · 对象级绑定 · 2026-12-28
 
 新增 `arp::bind_objects`（`BindObject`/`BindModifier`/`BindScene`/`BindState`/`BindPrefs`）：`add_armature_modifiers` 逐行移植 `remove_current`、`rig_add`/`rig` 创建与空 object 补写、`rig` 新建 `use_deform_preserve_volume`/editmode/on_cage、按 50 次上限将 `rig`/`rig_add`/MIRROR 移到栈顶；`bind_finalize` 移植 `rig_add` 隐藏、代理骨架删除与空目标回填 `rig_original`、清空选择/激活 rig/pose_position；`bind_parent` 移植 `parent_bound_objects` 的 `parent_set(OBJECT, keep_transform)` 与关闭时 VHDS 清父级。后台夹具 `projects/studio/tools/arp_bind_objects_fixture.py` 生成 `assets/arp/bind_objects_fixture.json`（14 用例：modifier 顺序与属性、finalize 代理骨、parenting 矩阵、串联流程），`arp::bind_objects_fixture` 全部通过（矩阵容差 1e-4）；夹具确认 Blender 的 `parent_set` 将 `parent_inverse` 设为 `inv(rig.matrix_world)` 并保持旧世界矩阵，删除代理骨会清空其他对象 modifier.object 引用。验证：`model-core` 298 通过 0 失败 44 忽略；`studio arp_rig` 5 通过。未做：`bind_set_collec`、`restore_scale_fix`、`_unbind_to_rig` 与其余每对象绑定步。

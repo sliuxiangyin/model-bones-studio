@@ -61,12 +61,32 @@ pub(super) fn publish_annotations(
     model_path: &std::path::Path,
     annotation_overlay: &Arc<Mutex<AnnotationOverlayState>>,
 ) {
+    publish_page(renderer, model_path, annotation_overlay, false);
+}
+
+pub(super) fn publish_page(
+    renderer: &GpuRenderer,
+    model_path: &std::path::Path,
+    annotation_overlay: &Arc<Mutex<AnnotationOverlayState>>,
+    keep_face: bool,
+) {
     let Ok(mut state) = annotation_overlay.lock() else {
         return;
     };
     let body = model_core::annotation::body_annotation_points(&renderer.landmarks);
     let revision = state.revision.wrapping_add(1);
-    let (face, face_available, face_status) =
+    let (face, face_available, face_status) = if keep_face {
+        (
+            state
+                .points
+                .iter()
+                .filter(|p| p.set == model_core::annotation::AnnotationSet::Face)
+                .cloned()
+                .collect(),
+            state.face_available,
+            state.face_status.clone(),
+        )
+    } else {
         match model_core::face::faceit::load_document(model_path) {
             Ok(Some(set)) => {
                 let mut points = model_core::annotation::face_annotation_points(&set);
@@ -87,7 +107,8 @@ pub(super) fn publish_annotations(
                 "未找到面部标注 sidecar（<模型名>_faceit_landmarks.json）".to_string(),
             ),
             Err(error) => (Vec::new(), false, format!("面部标注读取失败：{error:#}")),
-        };
+        }
+    };
     let mut points = body;
     points.extend(face);
     let keep = (state.show_body, state.show_face, state.visible);
@@ -117,6 +138,15 @@ pub(super) fn publish_annotations(
             None => "未加入蒙皮骨骼表",
         };
         finger_issues[side].push((name, head, tail, reason));
+    }
+    if keep_face {
+        state.points = points;
+        state.weighted_fingers = weighted_fingers;
+        state.finger_issues = finger_issues;
+        state.body_signature =
+            crate::loader::body_annotation_signature(&renderer.body_mesh.positions);
+        state.revision = revision;
+        return;
     }
     *state = AnnotationOverlayState {
         show_body: keep.0,

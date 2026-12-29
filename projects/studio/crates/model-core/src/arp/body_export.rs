@@ -176,7 +176,7 @@ pub fn bind_body_export(
 }
 
 /// 每顶点取权重最高的 4 个骨骼并归一化；无有效权重回退根骨。
-fn top4_rows(
+pub(super) fn top4_rows(
     memberships: &[Vec<(usize, f32)>],
     group_bone: &[usize],
     root: usize,

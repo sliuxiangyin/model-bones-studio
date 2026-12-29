@@ -1,5 +1,5 @@
 //! Separate process: no changes to the selected model, assets or sidecars.
-use anyhow::Result;
+use anyhow::{Context, Result};
 use model_core::{
     config::RUNTIME_JOINT_CAPACITY,
     loader,
@@ -127,5 +127,86 @@ fn inspect_switch_pose_reload_and_restore() -> Result<()> {
             == stretch
     );
     assert!(frame(&mut renderer, &rest, chest, 4)? == normal);
+    Ok(())
+}
+
+/// The legacy face/teeth joints sit above index 60 in the runtime palette.
+/// Moving one of them must change the GPU-skinned image; with the old
+/// `array<mat4x4<f32>, 60>` shader the matrix was silently dropped and teeth,
+/// eyes and other head attachments stayed frozen while `head.x` turned.
+#[test]
+#[ignore = "requires a GPU adapter and bundled character"]
+fn legacy_face_joint_above_60_drives_gpu_skinning() -> Result<()> {
+    let path = runtime::test_model_path()?;
+    let mut model = loader::load_glb(&path)?;
+    model_core::arp::runtime::attach_runtime_rig(&path, &mut model)?;
+    let names: Vec<String> = model
+        .skeleton
+        .bones
+        .iter()
+        .map(|bone| bone.name.clone())
+        .collect();
+    let head = names
+        .iter()
+        .position(|name| name == "head.x")
+        .context("runtime skeleton lacks head.x")?;
+    let eye = names
+        .iter()
+        .position(|name| name == model_core::config::BoneName::EyeL.as_str())
+        .context("runtime skeleton lacks eye_l")?;
+    use model_core::face::PartKind;
+    let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+    for (part, class) in model.parts.iter().zip(&model.classifications) {
+        let group = match class.kind {
+            PartKind::Eyeball | PartKind::EyeLeft | PartKind::EyeRight => 0,
+            PartKind::TeethUpper => 1,
+            PartKind::TeethLower => 2,
+            _ => continue,
+        };
+        groups[group].push((part.node.clone(), part.primitive));
+    }
+    eprintln!("runtime {} joints, eye index {eye}", names.len());
+    assert!(
+        eye >= 60,
+        "legacy eye_l expected above the old 60-joint shader limit, got {eye}"
+    );
+    assert!(names.len() <= RUNTIME_JOINT_CAPACITY);
+    let pivot = model.skeleton.bones[head].head;
+    let center = glam::Vec3::new(pivot.x, pivot.z, -pivot.y);
+    let model_radius = model.radius;
+    drop(model);
+
+    let mut renderer = pollster::block_on(GpuRenderer::new_with_size(&path, 512, 512))?;
+    let rest = PoseState::rest(RUNTIME_JOINT_CAPACITY);
+    let framing = Some((center, model_radius * 0.45));
+    let base = renderer.render_raw(camera(), &rest, framing)?.color;
+
+    let mut eye_posed = rest.clone();
+    eye_posed.set_translation(eye, glam::Vec3::X * (0.12 * model_radius));
+    let eye_moved = renderer.render_raw(camera(), &eye_posed, framing)?.color;
+    let eye_changed = base
+        .chunks_exact(4)
+        .zip(eye_moved.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        eye_changed > 100,
+        "moving legacy eye_l (joint {eye}) did not change GPU skinning: {eye_changed} pixels"
+    );
+
+    let mut head_posed = rest.clone();
+    head_posed.add_axis_delta(head, 0, 30.0);
+    for (label, parts) in ["eyes", "upper teeth", "lower teeth"].into_iter().zip(groups) {
+        assert!(!parts.is_empty(), "missing {label} in fixture");
+        renderer.set_visible_parts(&|node, primitive| {
+            parts.iter().any(|(n, p)| n == node && *p == primitive)
+        });
+        let before = renderer.render_raw(camera(), &rest, framing)?.color;
+        let after = renderer.render_raw(camera(), &head_posed, framing)?.color;
+        let changed = before.chunks_exact(4).zip(after.chunks_exact(4))
+            .filter(|(a, b)| a != b).count();
+        eprintln!("{label}: {changed} pixels");
+        assert!(changed > 100, "{label} did not follow head.x: {changed} pixels");
+    }
     Ok(())
 }

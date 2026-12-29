@@ -224,6 +224,18 @@ pub fn bind_body(input: &Path, character: &LoadedCharacter) -> Result<BoundBody>
     })
 }
 
+/// 挂件只复用由主体求得的骨架，不以挂件轮廓重新定位骨骼。
+pub(super) fn attachment_rig(input: &Path, c: &LoadedCharacter) -> Result<(EditRig, f32)> {
+    let pose = pose_input_for(input, &c.landmarks, c.hands.as_ref());
+    let prepared = run_pipeline(
+        &manual_markers(&pose, &c.landmarks),
+        &c.body_mesh.positions,
+        &c.body_mesh.triangles,
+        two_hands(&pose),
+    )?;
+    Ok((prepared.rig, prepared.options.rig_scale))
+}
+
 /// 由已加载角色与输入模型路径生成 GLB 身体导出契约。
 pub fn export_body(input: &Path, character: &LoadedCharacter) -> Result<BodyExport> {
     Ok(bind_body(input, character)?.export)

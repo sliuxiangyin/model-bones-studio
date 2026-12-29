@@ -242,8 +242,12 @@ impl StudioPrototype {
                                 pose.angles[index] = [0.0; 3];
                             }
                         }
+                    } else if matches!(def.id, "root" | "cog") {
+                        pose.reset_arp_body(&rig.bind, def.id, true);
                     } else if let Some(index) = rig.bind.bone_index(def.bone) {
+                        let before = pose.clone();
                         pose.angles[index] = [0.0; 3];
+                        pose.update_arp_rotation(&rig.bind, &before, index);
                     }
                 }
             }
@@ -261,10 +265,7 @@ impl StudioPrototype {
                                 }
                             }
                         } else {
-                            let bone = if def.id == "root" { "root.x" } else { "spine_01.x" };
-                            if let Some(index) = rig.bind.bone_index(bone) {
-                                pose.translations[index] = Vec3::ZERO;
-                            }
+                            pose.reset_arp_body(&rig.bind, def.id, false);
                         }
                     }
                 } else {

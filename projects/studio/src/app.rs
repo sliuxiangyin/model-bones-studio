@@ -295,6 +295,14 @@ pub(crate) struct StudioPrototype {
     pub(crate) part_menu_open: Option<(String, usize)>,
     /// 部件确认：选了但还没写回 sidecar 的类别。
     pub(crate) part_pending: parts::Draft,
+    pub(crate) body_attachments: std::cell::RefCell<Option<model_core::arp::attachments::Editor>>,
+    pub(crate) binding_face_tab: bool,
+    pub(crate) binding_search: Entity<InputState>,
+    pub(crate) binding_query: String,
+    pub(crate) binding_scroll: gpui_kit::ScrollHandle,
+    pub(crate) drawer_scroll: [gpui_kit::ScrollHandle; 2],
+    pub(crate) close_binding_prompt: bool,
+    pub(crate) binding_eyes: [bool; 3],
     /// 标注面板里展开的部件分组（主体/眼球/上牙/下牙/舌头）。
     pub(crate) part_groups_open: HashSet<PartKind>,
     pub(crate) sculpt_camera: Option<CameraState>,

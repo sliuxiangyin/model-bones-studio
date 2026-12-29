@@ -17,6 +17,7 @@
 | `crates/model-core/src/rig/pose/state.rs` | 姿态状态、绑定矩阵、关节求值和 CPU 蒙皮 |
 | `crates/model-core/src/rig/pose/controllers.rs` | 控制器定义、分组、屏幕布局和命中 |
 | `crates/model-core/src/rig/pose/controllers/hit.rs` | 弧线、控制器与操作轴命中判定 |
-| `crates/model-core/src/rig/pose/controllers/tests.rs` | 姿态控制器回归测试 |
+| `crates/model-core/src/rig/pose/controllers/arp_ik.rs` | ARP 默认双段 IK 平移的肩部跟踪、扭转和变形骨旋转 |
+| `crates/model-core/src/rig/pose/controllers/tests.rs` | 姿态控制器回归测试，含原版 ARP 四肢平移矩阵对照 |
 | `crates/model-core/src/rig/pose/body_probes.rs` | 身体姿态语义探针 |
 | `crates/viewport-render/src/backend/controllers.rs` | 控制器叠加绘制实例装配 |

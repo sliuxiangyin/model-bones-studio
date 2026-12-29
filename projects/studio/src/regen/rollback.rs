@@ -157,6 +157,33 @@ mod tests {
     }
 
     #[test]
+    fn attachments_only_skip_body_reload_and_preserve_markers() -> Result<()> {
+        let dir = fixture("attachments-only")?;
+        let model = dir.join("fixture.glb");
+        let body = body_path(&model)?;
+        write(&body, b"unchanged")?;
+        let draft = Draft {
+            attachments: Some(model_core::arp::attachments::Plan {
+                signature: "sample".into(), selected: Default::default(),
+            }),
+            ..Default::default()
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::scope(|scope| -> Result<()> {
+            let worker = scope.spawn(|| save_and_rebuild(&model, &[], "01", false, false, draft, None, &tx, |_| {}));
+            let RenderCommand::BindAttachments { path, reply, .. } = rx.recv_timeout(Duration::from_secs(5))? else {
+                panic!("expected attachment-only command")
+            };
+            assert_eq!(path, model);
+            reply.send(Ok(String::new())).unwrap();
+            assert!(worker.join().unwrap()?.contains("身体部件"));
+            assert!(rx.try_recv().is_err());
+            assert_eq!(fs::read(&body)?, b"unchanged");
+            Ok(())
+        })
+    }
+
+    #[test]
     fn reload_failure_restores_body_backup_and_deleted_notes_before_retry() -> Result<()> {
         let dir = fixture("reload")?;
         let model = dir.join("fixture.glb");

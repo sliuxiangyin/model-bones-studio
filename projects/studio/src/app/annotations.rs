@@ -10,6 +10,7 @@ pub(crate) use face_panel::{CtrlGroup, ExprCategory, FacePanelTab, preview_chann
 pub(crate) use playback::FacePlayer;
 pub(crate) use control_editor::{ClipAction,DragKind,RigEdit};
 mod session;
+mod binding_tabs;
 mod movement;
 mod locators;
 use session::Completion;
@@ -30,7 +31,7 @@ pub(crate) enum AnnotationJobEvent {
     TrackDone(String),
     FacePreview(face_preview::PreviewResult),
     Progress(String),
-    Done(Result<String, String>),
+    Done(bool, Result<String, String>),
 }
 
 /// In-flight marker drag. The plane passes through the marker position at drag
@@ -171,8 +172,7 @@ impl StudioPrototype {
     }
 
     pub(crate) fn annotation_dirty(&self) -> bool {
-        !self.part_pending.is_empty() || self.hand_notes.dirty || self.annotation_overlay.lock()
-            .is_ok_and(|state| self.changed_groups(&state.points).contains(&true))
+        self.binding_dirty(false) || self.binding_dirty(true)
     }
 
     pub(crate) fn begin_adjustment(&mut self) {
@@ -183,10 +183,12 @@ impl StudioPrototype {
         self.annotation_saved = baseline.loaded.then_some(baseline.points);
         self.drag_origin = None;
         self.pending_pick = None;
+        self.close_binding_prompt = false;
+        self.binding_eyes = [true; 3];
         if let Ok(mut state) = self.annotation_overlay.lock() {
-            state.show_body = true;
-            state.show_fingers = true;
-            state.show_face = true;
+            state.show_body = !self.binding_face_tab;
+            state.show_fingers = !self.binding_face_tab;
+            state.show_face = self.binding_face_tab;
             state.touch();
         }
         self.sync_annotation_state();
@@ -239,8 +241,10 @@ impl StudioPrototype {
             cx.notify();
             return;
         }
-        self.complete_annotations(Completion::Discarded);
-        self.annotation_note = "已取消本轮更改，恢复到上次保存的标注".into();
+        self.cancel_annotation_drag();
+        if self.finish_page(self.binding_face_tab, false) {
+            self.annotation_note = "已取消当前页的修改".into();
+        }
         cx.notify();
     }
 
@@ -570,14 +574,20 @@ impl StudioPrototype {
         }
         let state = self.annotation_state();
         let [body, face_changed, left, right] = self.changed_groups(&state.points);
-        let body_changed = body || left || right;
-        let parts = self.part_save_plan();
-        if parts.is_none() && !self.part_pending.is_empty() {
+        let face = self.binding_face_tab || self.preview_open;
+        let body_changed = !face && (body || left || right);
+        let face_changed = face && face_changed;
+        let parts = face.then(|| self.part_save_plan()).flatten();
+        let attachments = (!face).then(|| self.pending_attachments()).flatten();
+        if let Some(plan) = &attachments && let Err(error) = self.validate_attachments(plan) {
+            self.annotation_note = format!("{error:#}"); cx.notify(); return;
+        }
+        if face && parts.is_none() && !self.part_pending.is_empty() {
             self.annotation_note = "绑定尚未就绪，请稍后再保存".into();
             cx.notify();
             return;
         }
-        if !body_changed && !face_changed && parts.is_none() && !self.hand_notes.dirty {
+        if !body_changed && !face_changed && parts.is_none() && attachments.is_none() && (face || !self.hand_notes.dirty) {
             self.annotation_note = "没有需要保存的更改".into();
             cx.notify();
             return;
@@ -590,11 +600,15 @@ impl StudioPrototype {
                 return;
             }
         };
-        let points = state.points.clone();
+        let original = state.points.clone();
+        let mut points = self.annotation_saved.clone().unwrap_or_default();
+        binding_tabs::merge_page(&mut points, &original, face);
         let draft = crate::regen::Draft {
-            body_detected: self.body_detected,
-            face: self.face_draft.clone(),
-            notes: self.hand_notes.clone(),
+            face_page: face,
+            attachments,
+            body_detected: !face && self.body_detected,
+            face: if face { self.face_draft.clone() } else { None },
+            notes: if face { Default::default() } else { self.hand_notes.clone() },
             parts,
             baseline: self.annotation_saved.clone().unwrap_or_default(),
         };
@@ -621,16 +635,22 @@ impl StudioPrototype {
                 },
             );
             let event = match result {
-                Ok(message) => AnnotationJobEvent::Done(Ok(message)),
+                Ok(message) => {
+                    if face && let Ok(mut state) = overlay.lock() {
+                        state.points = original;
+                        state.touch();
+                    }
+                    AnnotationJobEvent::Done(face, Ok(message))
+                },
                 Err(error) => {
                     let draft_status = if let Ok(mut state) = overlay.lock() {
-                        state.points = points;
+                        state.points = original;
                         state.touch();
                         "草稿已保留"
                     } else {
                         "标注状态锁异常，无法还原内存草稿"
                     };
-                    AnnotationJobEvent::Done(Err(format!(
+                    AnnotationJobEvent::Done(face, Err(format!(
                         "保存失败：{error:#}，{draft_status}"
                     )))
                 }
@@ -645,6 +665,7 @@ impl StudioPrototype {
             return false;
         };
         let mut done: Option<Result<String, String>> = None;
+        let mut face = false;
         let mut changed = false;
         loop {
             match rx.try_recv() {
@@ -679,7 +700,8 @@ impl StudioPrototype {
                     self.annotation_note = message;
                     changed = true;
                 }
-                Ok(AnnotationJobEvent::Done(result)) => {
+                Ok(AnnotationJobEvent::Done(saved_face, result)) => {
+                    face = saved_face;
                     done = Some(result);
                     break;
                 }
@@ -705,7 +727,12 @@ impl StudioPrototype {
                 changed = true;
                 match result {
                     Ok(message) => {
-                        self.complete_annotations(Completion::Saved);
+                        self.finish_page(face, true);
+                        if face {
+                            self.annotation_note = message.clone();
+                            self.status = message;
+                            return true;
+                        }
                         let mut results = self.annotation_statuses();
                         let state = self.annotation_state();
                         for side in 0..2 {

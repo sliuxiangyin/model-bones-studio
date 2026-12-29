@@ -290,6 +290,9 @@ impl StudioPrototype {
         let sides = std::array::from_fn(|i| {
             self.hand_notes.sides[i].is_empty() && !has_hand(&state.points, i == 0)
         });
+        let (body, face, sides) = if self.binding_face_tab {
+            (false, face, [false; 2])
+        } else { (body, false, sides) };
         if body || face || sides.contains(&true) {
             self.start_detection(Job::Local { body, face, sides }, cx);
         } else {

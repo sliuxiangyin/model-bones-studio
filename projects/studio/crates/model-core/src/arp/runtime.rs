@@ -89,6 +89,15 @@ fn topo_order(export: &BodyExport) -> Result<(Vec<usize>, Vec<usize>)> {
 
 /// 把 ARP 变形骨架 + 旧骨闭包挂到已加载角色上，替换骨架、GPU 顶点槽与权重。
 pub fn attach_runtime_rig(input: &Path, character: &mut LoadedCharacter) -> Result<RuntimeSummary> {
+    attach_with_plan(input, character, None)
+}
+
+/// 允许视口先在独立副本验证草稿，失败时不读回旧方案冒充成功。
+pub fn attach_with_plan(
+    input: &Path,
+    character: &mut LoadedCharacter,
+    plan: Option<&super::attachments::Plan>,
+) -> Result<RuntimeSummary> {
     let bound = bind_body(input, character)?;
     let export = bound.export;
     let preparation = bound.preparation;
@@ -291,6 +300,11 @@ pub fn attach_runtime_rig(input: &Path, character: &mut LoadedCharacter) -> Resu
     }
 
     // 生成运行时 SkinWeights：palette = 拓扑序 ARP 变形骨，per_vertex 与主体对齐。
+    if let Some(plan) = plan {
+        super::attachments::apply_plan(plan, input, character, &export, &remap)?;
+    } else {
+        super::attachments::apply(input, character, &export, &remap)?;
+    }
     let palette: Vec<String> = arp_names.clone();
     let per_vertex: Vec<[Influence; 4]> = export
         .joints
