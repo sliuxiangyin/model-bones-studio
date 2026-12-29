@@ -1,0 +1,9 @@
+[package]
+name = "studio-check"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# 只依赖无 GPU / 无 GUI 的领域层，避免校验路径链接 gpui / wgpu。
+anyhow = "1.0.105"
+model-core = { path = "../model-core" }

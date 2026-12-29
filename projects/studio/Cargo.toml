@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/model-core", "crates/viewport-render"]
+members = ["crates/model-core", "crates/viewport-render", "crates/studio-check"]
 resolver = "3"
 
 [package]

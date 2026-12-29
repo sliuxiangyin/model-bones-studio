@@ -115,11 +115,21 @@ cargo run --locked
 
 项目固定 Rust 1.100.0。资源由 `crates/model-core/src/runtime.rs` 按 exe 相对路径解析：发布包从 exe 同级的 `runtime/` 与 `assets/` 读取；源码运行时自动向上查找工作区，不需要 `CARGO_MANIFEST_DIR`。
 
+### 无界面检查（headless）
+
+只跑 `--check` / `--check-binding` 时用独立的 `studio-check`：它只依赖 `model-core`（约 66 个 crate），不编译、不链接 gpui / wgpu / MediaPipe。
+
+```powershell
+cargo run --locked -p studio-check -- --input artifacts/e2e_run1.glb --check
+```
+
+参数与 `studio` 的检查路径一致（支持 `--body-node`、`--binding`、`--smplx-template`、`--check-binding`），报告同样写入 `artifacts/arp-body-runtime-report.txt`。原 `cargo run --locked -- --input ... --check` 保留不变。
+
 ### 编译加速
 
 构建配置集中在 `Cargo.toml` 与 `.cargo/config.toml`，改依赖后首次全量编译会变慢，日常增量不受影响。
 
-- `.cargo/config.toml` 为 `x86_64-pc-windows-msvc` 加了 `-C link-arg=-fuse-ld=lld`，用工具链自带的 `rust-lld` 替换 `link.exe`。改 `rustflags` 或升级 Rust 工具链会触发一次全量重编。
+- `.cargo/config.toml` 为 `x86_64-pc-windows-msvc` 设置 `linker = "rust-lld"`，用工具链自带的 rust-lld 替换 `link.exe`（不能用 rustflags 的 `-C link-arg=-fuse-ld=lld`，那会被 link.exe 以 LNK4044 忽略）。修改链接器配置会触发一次全量重编。
 - `[profile.dev.package."*"] opt-level = 2`（原为 3），仅 `image/png/fdeflate/miniz_oxide/flate2/zune-jpeg/zune-core` 维持 3，保住 8K 贴图解码速度。`model-core` 与 `viewport-render` 保持 2，本包保持 opt-level 0 + `line-tables-only`。
 - `crates/model-core/build.rs` 在三个线程里并行编译 bullet hull、Eigen heat_solver、dualcon 三个 C++ 库（`cc` 仍为串行单文件）。
 - `[profile.release]` 使用 `codegen-units = 64`、`strip = "symbols"`、`debug = 0`、`lto = false`，缩短发布构建；实测全量 release 7m21s，产物约 55 MB（较旧配置 53.9 MB 略增约 2%）。需要极致运行性能时再把 `codegen-units` 调回 16。
