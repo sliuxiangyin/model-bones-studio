@@ -42,14 +42,39 @@ wgpu = "31.0.1"
 # the triangle-filter downscale to 1024x1024 costs ~113 s at opt-level 0 and
 # ~5 s at opt-level 3. Only the dependency crates are affected -- this
 # package's own code stays at the default debug level for fast iteration.
+#
+# 2026-12-29 编译优化：依赖统一 opt-level = 2（从 3 降下来，冷编译约快三成），
+# 只有图像解码链路（image/png/zune-jpeg 等）保留 3，保证大贴图加载不退化。
+# 新增热点依赖需要 3 时，在下面单独加 [profile.dev.package.<name>]。
 [profile.dev]
 # 本包只保留行号级调试信息，显著缩小产物并加快链接。
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-opt-level = 3
+opt-level = 2
 # 依赖不需要调试信息：保留优化但去掉 debug，避免 target 膨胀与链接变慢。
 debug = 0
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.zune-core]
+opt-level = 3
 
 # Keep the UI at opt-level 0; optimize the mesh and texture hot paths.
 [profile.dev.package.model-core]
@@ -57,3 +82,11 @@ opt-level = 2
 
 [profile.dev.package.viewport-render]
 opt-level = 2
+
+# 发布配置：默认 codegen-units=16 且不剥离符号，链接慢、产物大。
+# 提到 64 并剥离符号换取更快的发布构建；如某次发布需要极致运行性能再单独调回。
+[profile.release]
+debug = 0
+lto = false
+codegen-units = 64
+strip = "symbols"

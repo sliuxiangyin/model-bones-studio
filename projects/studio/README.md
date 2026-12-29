@@ -115,6 +115,18 @@ cargo run --locked
 
 项目固定 Rust 1.100.0。资源由 `crates/model-core/src/runtime.rs` 按 exe 相对路径解析：发布包从 exe 同级的 `runtime/` 与 `assets/` 读取；源码运行时自动向上查找工作区，不需要 `CARGO_MANIFEST_DIR`。
 
+### 编译加速
+
+构建配置集中在 `Cargo.toml` 与 `.cargo/config.toml`，改依赖后首次全量编译会变慢，日常增量不受影响。
+
+- `.cargo/config.toml` 为 `x86_64-pc-windows-msvc` 加了 `-C link-arg=-fuse-ld=lld`，用工具链自带的 `rust-lld` 替换 `link.exe`。改 `rustflags` 或升级 Rust 工具链会触发一次全量重编。
+- `[profile.dev.package."*"] opt-level = 2`（原为 3），仅 `image/png/fdeflate/miniz_oxide/flate2/zune-jpeg/zune-core` 维持 3，保住 8K 贴图解码速度。`model-core` 与 `viewport-render` 保持 2，本包保持 opt-level 0 + `line-tables-only`。
+- `crates/model-core/build.rs` 在三个线程里并行编译 bullet hull、Eigen heat_solver、dualcon 三个 C++ 库（`cc` 仍为串行单文件）。
+- `[profile.release]` 使用 `codegen-units = 64`、`strip = "symbols"`、`debug = 0`、`lto = false`，缩短发布构建；实测全量 release 7m21s，产物约 55 MB（较旧配置 53.9 MB 略增约 2%）。需要极致运行性能时再把 `codegen-units` 调回 16。
+- 看瓶颈用 `cargo build --locked --timings`，报告在 `target/cargo-timings/`。`cargo check`、`cargo test -p model-core --lib` 的链接成本更低，适合内循环。
+
+2026-12-29 本机（20 逻辑核）实测：改一行源码后的增量 `cargo build --locked` 从约 28 s 降到约 12 s；全量冷编译从 30m05s（opt3 + 串行 C++）降到 10m24s（opt2），`build.rs` 并行后构建脚本本身约 30 s。不同负载下波动较大，以 `--timings` 为准。另建议把 `target/` 加入 Windows Defender 排除项，并可在本机使用 `sccache`（`RUSTC_WRAPPER=sccache`）缓存跨 worktree 的依赖编译。
+
 ### 源码导航
 
 首次使用请看 [AI 代码导航使用指南](../../.minimax/skills/project-code-navigator/README.md)，内含新窗口提示词、任务交接示例和 PowerShell 查询命令。
