@@ -232,7 +232,9 @@ impl Mesh {
         let (sx, sy) = (d[x] * inv_z, d[y] * inv_z);
         let mut nearest = None;
         self.line_candidates(p, d, r, |t| {
-            if front_only && (nearest.is_some() || cull.culled(t.a, t.b, t.c, p) || t.normal.dot(d) >= -1e-5) {
+            if front_only
+                && (nearest.is_some() || cull.culled(t.a, t.b, t.c, p) || t.normal.dot(d) >= -1e-5)
+            {
                 return;
             }
             let [a, b, c] = [t.a, t.b, t.c].map(|v| {
@@ -278,6 +280,23 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_sided_ray_returns_closest_hit_within_range() {
+        let vertices = [
+            Vec3::Z * 2.0,
+            Vec3::Z * 2.0 + Vec3::X,
+            Vec3::Z * 2.0 + Vec3::Y,
+            Vec3::Z,
+            Vec3::Z + Vec3::X,
+            Vec3::Z + Vec3::Y,
+        ];
+        let mesh = Mesh::new((&vertices, &[0, 2, 1, 3, 4, 5]));
+        let p = Vec3::new(0.25, 0.25, 0.0);
+        assert_eq!(mesh.watertight_hit(p, Vec3::Z, 3.0, false), Some(1.0));
+        assert_eq!(mesh.watertight_hit(p, Vec3::Z, 0.5, false), None);
+        assert!(!mesh.front_occluded(p, Vec3::Z * 1.5));
+    }
 
     #[test]
     fn front_occluded_skips_leaf_at_axis_aligned_degenerate_edge() {

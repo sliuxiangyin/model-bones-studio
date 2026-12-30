@@ -169,23 +169,10 @@ impl RefRig {
         self.bones[i].tail += offset;
     }
 
-    /// ARP `align_bone_x_axis`（原版 mathutils 为 f32，保持 f32 1:1）。
-    ///
-    /// 精度口径（2026-12-29）：`z_axis·new_x` 接近 ±1 时 `acos` 条件数约
-    /// `1/√(2(1-dot))`，f32 一个 ulp 的轴差即可放大成 3–4e-4 rad roll 差；
-    /// 轴向分量是同一 roll 旋转后的单位向量（分量差 ≤ 2|sin(Δroll/2)| ≤ |Δroll|），
-    /// 故真实样本对照的轴分量容差与 roll 同取 1e-3（位置/标记仍 5e-4）。
-    /// 不提升到 f64：本函数要复刻的就是 Blender mathutils 的 f32 语义。
+    /// 与 EditRig 共用 ARP 两次对轴时的浮点运算顺序。
     pub fn align_bone_x_axis(&mut self, i: usize, new_x_axis: Vec3) {
-        let (new_x, _) = normalized(new_x_axis.cross(self.y_axis(i)));
-        let angle = self.z_axis(i).dot(new_x).clamp(-1.0, 1.0).acos();
-        self.add_roll(i, angle);
-        let dot1 = self.z_axis(i).dot(new_x);
-        self.add_roll(i, -angle * 2.0);
-        let dot2 = self.z_axis(i).dot(new_x);
-        if dot1 > dot2 {
-            self.add_roll(i, angle * 2.0);
-        }
+        let bone = &mut self.bones[i];
+        bone.roll = super::math::aligned_x_roll(bone.tail - bone.head, bone.roll, new_x_axis);
     }
 
     /// ARP `align_bone_z_axis`（f32 精度口径同 `align_bone_x_axis`）。
@@ -291,6 +278,21 @@ mod tests {
         assert_eq!(names.len(), 19);
         assert!(names.contains(&"index3_ref.l"));
         assert!(names.contains(&"thumb1_ref.l"));
+    }
+
+    #[test]
+    fn arm_roll_matches_both_blender_alignment_passes() {
+        // Blender 5.2.3, ARP 3.78.46. Seven decimal places lose one template ULP.
+        let mut rig = RefRig::from_template();
+        let arm = rig.index_of("arm_ref.l").unwrap();
+        let target = Vec3::new(-0.32248536, -0.7582394, 0.5666358);
+        rig.set_head(arm, Vec3::new(0.17506066, 0.029532457, 1.4960744));
+        rig.set_tail(arm, Vec3::new(0.32687303, 0.023832869, 1.2896158));
+        assert_eq!(rig.roll(arm), 0.34444323);
+        rig.align_bone_x_axis(arm, target);
+        assert_eq!(rig.roll(arm), 0.8388559);
+        rig.align_bone_x_axis(arm, target);
+        assert_eq!(rig.roll(arm), 0.8392371);
     }
 
     #[test]

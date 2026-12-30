@@ -9,5 +9,6 @@ pub mod asset;
 pub mod camera;
 pub mod cli;
 pub mod image_io;
+pub mod preflight;
 pub mod render;
 pub mod scene;

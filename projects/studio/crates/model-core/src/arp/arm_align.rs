@@ -138,8 +138,6 @@ fn align_ref_rolls(rig: &mut EditRig, opts: &ArmAlignOptions) {
         rig.calculate_roll_tangent(fi, kind);
         if let Some(ai) = rig.index_of(&format!("arm_ref{side}")) {
             let fx = rig.x_axis(fi);
-            let x = super::math::normalized(fx.cross(rig.y_axis(ai))).0;
-            eprintln!("ROLL {side} {} {:?} {:?} {:?} {:?} {}", rig.bone(ai).roll,fx,rig.y_axis(ai),rig.z_axis(ai),x,(x*rig.z_axis(ai)).as_dvec3().element_sum());
             rig.align_bone_x_axis(ai, fx);
         }
         if side.ends_with(".r") {

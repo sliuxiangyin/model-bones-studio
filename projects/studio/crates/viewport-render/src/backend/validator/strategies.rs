@@ -197,6 +197,12 @@ fn petite_strategies() -> Result<()> {
         };
         assert_eq!(masks.len(), reference.len());
         assert_eq!(masks[..8], reference[..8]);
+        if std::env::var_os("STUDIO_REGION_EXPORT").is_some() {
+            let mut data = fingerprint.to_le_bytes().to_vec();
+            for v in &m.v { data.extend(v.start.to_le_bytes()); }
+            data.extend_from_slice(bytemuck::cast_slice(&m.w));
+            std::fs::write(dir.join("region-rows.bin"), data)?;
+        }
         let mut stats = BTreeMap::<String, Stats>::new();
         let mut hair_count = 0;
         let mut rigid = 0;

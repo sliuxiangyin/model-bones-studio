@@ -42,7 +42,10 @@ pub struct GpuAsset {
 /// 每帧的 uniform 缓冲、绑定组、颜色与深度目标属于帧内资源，不计入。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GpuResourceStats {
-    pub assets: usize,
+    /// 逻辑引用：场景里登记的资产 ID 数。
+    pub logical_assets: usize,
+    /// 物理分配：唯一上传到 GPU 的解码资源数。
+    pub physical_assets: usize,
     pub vertex_buffers: usize,
     pub index_buffers: usize,
     pub textures: usize,
@@ -54,7 +57,8 @@ pub struct GpuResourceStats {
 impl GpuResourceStats {
     /// 逐项相加，用于汇总多个资产。
     pub fn accumulate(&mut self, other: &Self) {
-        self.assets += other.assets;
+        self.logical_assets += other.logical_assets;
+        self.physical_assets += other.physical_assets;
         self.vertex_buffers += other.vertex_buffers;
         self.index_buffers += other.index_buffers;
         self.textures += other.textures;
@@ -67,7 +71,7 @@ impl GpuResourceStats {
 /// 上传一个资产。空图元与空图像按原样保留空位，保证下标对齐。
 pub fn upload_asset(context: &GpuContext, asset: &AssetData) -> Result<GpuAsset> {
     let mut stats = GpuResourceStats {
-        assets: 1,
+        physical_assets: 1,
         ..GpuResourceStats::default()
     };
     let mut meshes = Vec::with_capacity(asset.meshes.len());
@@ -273,7 +277,8 @@ mod tests {
     fn stats_accumulate_item_by_item() {
         let mut total = GpuResourceStats::default();
         total.accumulate(&GpuResourceStats {
-            assets: 1,
+            logical_assets: 1,
+            physical_assets: 1,
             vertex_buffers: 2,
             index_buffers: 1,
             textures: 3,
@@ -282,7 +287,8 @@ mod tests {
             texture_bytes: 4096,
         });
         total.accumulate(&GpuResourceStats {
-            assets: 1,
+            logical_assets: 0,
+            physical_assets: 1,
             vertex_buffers: 1,
             index_buffers: 0,
             textures: 0,
@@ -290,7 +296,8 @@ mod tests {
             indices: 0,
             texture_bytes: 0,
         });
-        assert_eq!(total.assets, 2);
+        assert_eq!(total.logical_assets, 1);
+        assert_eq!(total.physical_assets, 2);
         assert_eq!(total.vertex_buffers, 3);
         assert_eq!(total.index_buffers, 1);
         assert_eq!(total.textures, 3);

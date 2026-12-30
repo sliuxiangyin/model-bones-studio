@@ -5,7 +5,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, anyhow, ensure};
@@ -19,6 +19,81 @@ use super::gltf_read::{PrimitiveOutcome, read_image, read_primitive};
 /// P1 已实现的扩展。glTF 核心特性之外没有实现任何扩展，
 /// 因此出现在 `extensionsRequired` 里的扩展一律拒绝加载。
 const IMPLEMENTED_EXTENSIONS: &[&str] = &[];
+
+/// 收集 glTF 文档声明的外部输入文件（外部缓冲与外部贴图）的解析路径。
+///
+/// 文档无法打开时返回空列表，由调用方的正常加载流程报告具体错误。
+pub fn declared_external_inputs(path: &Path) -> Vec<PathBuf> {
+    let Ok(gltf) = gltf::Gltf::open(path) else {
+        return Vec::new();
+    };
+    let base = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    collect_external_inputs(&gltf.document, base)
+}
+
+fn collect_external_inputs(document: &gltf::Document, base: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for buffer in document.buffers() {
+        if let gltf::buffer::Source::Uri(uri) = buffer.source()
+            && let Some(path) = resolve_uri(uri, base)
+        {
+            paths.push(path);
+        }
+    }
+    for image in document.images() {
+        if let gltf::image::Source::Uri { uri, .. } = image.source()
+            && let Some(path) = resolve_uri(uri, base)
+        {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+fn resolve_uri(uri: &str, base: &Path) -> Option<PathBuf> {
+    if uri.is_empty() || uri.starts_with("data:") {
+        return None;
+    }
+    let decoded = percent_decode(uri);
+    let path = Path::new(&decoded);
+    Some(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    })
+}
+
+fn percent_decode(uri: &str) -> String {
+    let bytes = uri.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+        {
+            out.push(high * 16 + low);
+            index += 3;
+            continue;
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
 
 /// 读取一个静态 glTF 或 GLB 资产。
 pub fn load_asset(path: &Path) -> Result<AssetData> {
@@ -68,6 +143,7 @@ impl<'a> Loader<'a> {
             "资产 {} 的场景 #{scene_index} 不含可绘制的三角形图元（空模型）",
             self.display
         );
+        let external_inputs = collect_external_inputs(self.document, self.base);
         Ok(AssetData {
             source: path.to_path_buf(),
             scene_index,
@@ -78,6 +154,7 @@ impl<'a> Loader<'a> {
             materials,
             images,
             bounds,
+            external_inputs,
             unsupported: std::mem::take(&mut self.unsupported),
             skipped: std::mem::take(&mut self.skipped),
             stats,

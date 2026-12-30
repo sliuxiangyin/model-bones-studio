@@ -52,6 +52,31 @@ fn normalized_uses_shared_reciprocal_for_roll() {
     assert_eq!(normalized(Vec3::ZERO), (Vec3::ZERO, 0.0));
 }
 
+/// Python mathutils vector operations keep float components but accumulate in double.
+pub(super) fn aligned_x_roll(direction: Vec3, roll: f32, target: Vec3) -> f32 {
+    let matrix = |angle| vec_roll_to_mat3(direction, angle);
+    let cross = target.cross(mat3_col(&matrix(roll), 1));
+    let squared = (cross * cross).as_dvec3().element_sum();
+    if squared <= 1e-35 {
+        return roll;
+    }
+    let axis = cross * (squared.sqrt().recip() as f32);
+    let score = |angle| {
+        (mat3_col(&matrix(angle), 2) * axis)
+            .as_dvec3()
+            .element_sum()
+    };
+    // Python evaluates each increment in double, then writes an EditBone float.
+    let angle = score(roll).clamp(-1.0, 1.0).acos();
+    let positive = (f64::from(roll) + angle) as f32;
+    let negative = (f64::from(positive) - 2.0 * angle) as f32;
+    if score(positive) > score(negative) {
+        (f64::from(negative) + 2.0 * angle) as f32
+    } else {
+        negative
+    }
+}
+
 /// `angle_v3v3`：两向量夹角；任一为零向量时返回 0。
 pub fn angle_between(a: Vec3, b: Vec3) -> f32 {
     let denom = a.length() * b.length();

@@ -27,7 +27,7 @@ pub(super) const COLLAPSED_WIDTH: f32 = 26.0;
 pub(super) const RAIL_HEIGHT: f32 = 2.0 * 28.0;
 const RAIL_ROW_HEIGHT: f32 = 28.0;
 /// Annotation rail: 标注 / 面部预览 / 校正, three rows (84 px).
-const FACE_RAIL_HEIGHT: f32 = 3.0 * RAIL_ROW_HEIGHT;
+const FACE_RAIL_HEIGHT: f32 = 4.0 * RAIL_ROW_HEIGHT + 3.0;
 
 pub(super) fn rail_top(height: f32) -> f32 {
     152.0_f32.min((height - RAIL_HEIGHT).max(0.0))
@@ -133,6 +133,9 @@ pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Op
     if app.preview_open {
         return Some(panel.child(face_panel::panel(app, cx)).into_any_element());
     }
+    if app.validator_open {
+        return Some(panel.child(validator::drawer(app, cx)).into_any_element());
+    }
     app.init_body_editor();
     let header = drawer_header(app.correction.open, cx);
     Some(
@@ -150,6 +153,7 @@ enum RailKind {
     Annotation,
     Preview,
     Correction,
+    Validator,
 }
 
 fn rail_bar(cx: &Context<StudioPrototype>) -> AnyElement {
@@ -162,11 +166,13 @@ fn rail_bar(cx: &Context<StudioPrototype>) -> AnyElement {
         .child(rail_button(RailKind::Preview, cx))
         .child(div().w(px(18.)).h(px(1.)).bg(palette::border()))
         .child(rail_button(RailKind::Correction, cx))
+        .child(rail_button(RailKind::Validator, cx))
         .into_any_element()
 }
 
 fn rail_button(kind: RailKind, cx: &Context<StudioPrototype>) -> Button {
     let (id, icon, label) = match kind {
+        RailKind::Validator => ("expand-validator", IconName::Search, "蒙皮质量检测"),
         RailKind::Annotation => ("expand-annotations", IconName::Crosshair, "标注"),
         RailKind::Preview => ("expand-face-panel", IconName::Eye, "面部预览"),
         RailKind::Correction => ("expand-correction", IconName::SlidersHorizontal, "校正"),
@@ -184,8 +190,9 @@ fn rail_button(kind: RailKind, cx: &Context<StudioPrototype>) -> Button {
         .tooltip_placement(Placement::Right)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.annotation_expanded = true;
+            this.validator_open = matches!(kind, RailKind::Validator);
             match kind {
-                RailKind::Annotation => {
+                RailKind::Annotation | RailKind::Validator => {
                     this.correction.open = false;
                     this.preview_open = false;
                 }
@@ -569,7 +576,6 @@ fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> V
                 .into_any_element(),
         );
     } else {
-        children.push(validator::panel(app, cx));
         children.extend(body_attachments::panel(app, cx));
         return children;
     }

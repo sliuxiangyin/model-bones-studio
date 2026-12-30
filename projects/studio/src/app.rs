@@ -337,6 +337,7 @@ pub(crate) struct StudioPrototype {
     body_detected: bool,
     history: history::EditHistory,
     pub(crate) annotation_expanded: bool,
+    pub(crate) validator_open: bool,
     pub(crate) correction: correction::CorrectionState,
     /// Face-preview drawer (four tabs) is showing instead of annotation/correction.
     pub(crate) preview_open: bool,

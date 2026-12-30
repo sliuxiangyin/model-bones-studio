@@ -44,7 +44,7 @@
 | `src/app/correction.rs` | 诊断、分组识别后校正、拖动辅助、草稿与撤销、真实网格测试 |
 | `crates/model-core/src/correction.rs` | 尺度归一化、面部贴肤与唇眼保护 |
 | `crates/model-core/src/correction/body.rs` | 躯干多截面、肩髋和肢体指链局部居中、四指掌面测厚与拇指独立截面 |
-| `crates/model-core/src/correction/mesh.rs` | BVH 三角面近邻与截面求交 |
+| `crates/model-core/src/correction/mesh.rs` | BVH 三角面近邻与截面求交，`watertight_hit` 支持 ARP 双面最近命中与热扩散正面遮挡 |
 | `crates/model-core/src/correction/quality.rs` | 中轴顺序、折弯、重合与左右骨段差异 |
 | `crates/model-core/src/correction/tests.rs` | 居中、贴肤、多层歧义与结构回归 |
 | `src/ui/annotation_groups.rs` | 按对象计数与展示、来源选择、更换及解除，含 nren 主体单行回归 |

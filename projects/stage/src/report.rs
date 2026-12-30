@@ -391,12 +391,14 @@ fn push_reloads(out: &mut String, reloads: &[ReloadRecord]) {
     out.push(']');
 }
 
-/// 资产级 GPU 资源汇总。
+/// 资产级 GPU 资源汇总：assets 保留为物理分配数，同时单列逻辑引用与物理分配。
 fn push_gpu(out: &mut String, gpu: &GpuResourceStats) {
     let _ = write!(
         out,
-        ",\"gpu\":{{\"assets\":{},\"vertex_buffers\":{},\"index_buffers\":{},\"textures\":{},\"vertices\":{},\"indices\":{},\"texture_bytes\":{}}}",
-        gpu.assets,
+        ",\"gpu\":{{\"assets\":{},\"logical_assets\":{},\"physical_assets\":{},\"vertex_buffers\":{},\"index_buffers\":{},\"textures\":{},\"vertices\":{},\"indices\":{},\"texture_bytes\":{}}}",
+        gpu.physical_assets,
+        gpu.logical_assets,
+        gpu.physical_assets,
         gpu.vertex_buffers,
         gpu.index_buffers,
         gpu.textures,

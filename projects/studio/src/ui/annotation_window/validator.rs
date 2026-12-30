@@ -1,6 +1,43 @@
 use super::*;
 
-pub(super) fn panel(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyElement {
+pub(super) fn drawer(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_h_0()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .p_2()
+                .flex_shrink_0()
+                .child(div().flex_1().child("蒙皮质量检测"))
+                .child(
+                    Button::new("close-validator")
+                        .small()
+                        .ghost()
+                        .label("关闭")
+                        .on_click(cx.listener(|app, _, _, cx| {
+                            app.shared_rig.validation_preview(None);
+                            app.validator_open = false;
+                            app.annotation_expanded = false;
+                            cx.notify();
+                        })),
+                ),
+        )
+        .child(
+            div()
+                .id("validator-report")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(panel(app, cx)),
+        )
+        .into_any_element()
+}
+
+fn panel(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyElement {
     let (busy, lines, n, selected) = app.shared_rig.validation_status();
     let blocked = app.detection_blocked() || app.shared_rig.get().is_none();
     let mut panel = div()
@@ -16,7 +53,7 @@ pub(super) fn panel(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Any
                 .label(if busy {
                     "正在检测多姿态…"
                 } else {
-                    "蒙皮质量检测"
+                    "开始多姿态检测"
                 })
                 .disabled(busy || blocked)
                 .on_click(cx.listener(|app, _, _, cx| {

@@ -1,5 +1,7 @@
 # 按问题选入口
 
+上臂 Roll 和关节静止轴误差见 [ARP](modules/arp.md) 的 `aligned_x_roll`，射线命中见 [标注](modules/annotation.md) 的 `watertight_hit`。
+
 Skin Validator 蒙皮质量检测从[标注](modules/annotation.md)的 `validator::panel` 到[视口](modules/viewport.md)的 `crates/viewport-render/src/backend/validator.rs`，仅手动触发。
 
 身体挂件选择与绑定见 [标注](modules/annotation.md) 的 `body_attachments::panel` 和 [ARP](modules/arp.md) 的 `attachments::resolve`、`body_source::bind_selected` 和 `attachments::stage`。

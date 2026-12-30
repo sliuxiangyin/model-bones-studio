@@ -241,15 +241,8 @@ impl EditRig {
 
     /// ARP `align_bone_x_axis`（与 `ref_rig` 相同的迭代两段角度搜索）。
     pub fn align_bone_x_axis(&mut self, i: usize, new_x_axis: Vec3) {
-        let (new_x, _) = normalized(new_x_axis.cross(self.y_axis(i)));
-        let angle = self.z_axis(i).dot(new_x).clamp(-1.0, 1.0).acos();
-        self.bones[i].roll += angle;
-        let dot1 = self.z_axis(i).dot(new_x);
-        self.bones[i].roll += -angle * 2.0;
-        let dot2 = self.z_axis(i).dot(new_x);
-        if dot1 > dot2 {
-            self.bones[i].roll += angle * 2.0;
-        }
+        let bone = &mut self.bones[i];
+        bone.roll = super::math::aligned_x_roll(bone.tail - bone.head, bone.roll, new_x_axis);
     }
 
     /// ARP `align_bone_z_axis`。

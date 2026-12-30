@@ -4,9 +4,23 @@
 
 沿用 ABC 的 A 组固定矩阵和面集合。工作目录指向 validator-abc/C，设置 STUDIO_TEST_INPAINT=1 跑 petite_strategies 忽略测试，同进程先 C 后 D。需本地 projects/studio/tools/validator_inpaint.py 及 validator-abc/deps 的 NumPy、SciPy、libigl。后续定位短裤负值、上衣新增报警，扩展穿插深度和跨模型复核。
 
+## 2026-12-31 ARP 两次对轴复验
+
+用 `ARP_TRACE_ROLL` 对照原版模板、首次匹配和编辑骨重算。双面最近射线与统一逆缩放恢复 Petite 肩肘腕输入，模板 `arm_ref.l` 原值为 0.3444432318210602，七位小数快照损失一个浮点刻度。`aligned_x_roll` 保留单精度乘积、双精度累加与逐次单精度写回。`arp_ik_vertex_replay` 两角色均通过。接下来核对 nren 左手余量及更新后保持体积路径。
+
 ## 2026-12-31 ARP 左肘静止轴复核
 
 使用同一份 Petite 输入分别运行 `arp_reference_axes_replay` 与 `arp_ik_vertex_replay`，对比左手组最大误差 0.001034 与 0.103935 mm。下一步从参考骨头尾坐标开始，逐步对照 Blender 的切线 Roll、轴矩阵及 `align_bone_x_axis` 两次方向评分。单换双精度累加会引入 nren 和导出夹具回归，已撤回。复测须包括两个角色、骨架生成与导出。
+
+## 2026-12-31 · Stage P1 R1 总控复验与 P1 R2 整改单
+
+对照 [P1 交付报告](projects/stage/docs/P1-交付报告.md)。基线 7f824f1 加未跟踪 Stage，P0 副本摘要一致。复验证据 `workspace/tests/stage/P1/review0113/`。按报告 A13 命令改用新目录，父绕 Y 90°、子平移 (1,2,0) 得世界 (1,2,-1)，空场景正常。4 个正例、3 个负例退出码符合预期。4 资产 5 实例，8 套顶点及索引缓冲，4 纹理。反序和损坏重载相对 base.png 均差 0 像素。椅 B 移至 (1.5,0,-1) 及移除分别差 25629、17568 像素，椅 A 位置不变。P0 全图 58101 像素一致。stable 格式、锁定构建、96/96 测试、差异检查通过。索引更新 27 文件 353 函数 453 符号，check 退出 1，validator-abc 2406、mesh-encoder-1230 185，Stage 无诊断。外部问题继续单列。
+
+**只派 P1 R2**。写域为 Stage CLI、main、资产输入路径记录、场景 GPU 资源及统计、相关测试、导航和报告。先留起点副本，使用独立新测试目录，禁止覆盖真实输入、上轮证据或修改其他项目。不得进入 P2。
+
+1. P1-R1-01（阻塞）`src/main.rs` 第 78、118、166 行及其他写入入口。仅用一次性副本复现，`--headless --size 320x180 --asset test=<副本.glb> --instance obj=test --output <副本.glb>` 退出 0，glTF 文件头变 PNG。另测 `--headless --size 32x18 --output overlap.png --report overlap.png` 退出 0，结果只有 JSON。所有写入前统一检查输出两两冲突及与输入的冲突，覆盖资产、重载、inspect、compare、外部 bin 和贴图。按实际文件身份及规范化路径处理等价写法和未创建的输出。冲突明确非零退出，任何原文件字节不变，不先写其他输出。补 CLI 成功和失败回归。
+2. P1-R1-02 `src/render/scene_render.rs` 的 SceneResources::insert 每 ID 调用 upload_asset。基于 A13 追加 `--asset another=<同一 chair-a.glb> --instance third=another`，顶点和索引缓冲各从 8 增至 9，纹理从 4 增至 5，多占 4194304 字节。保持逻辑 ID 独立，对同一已解码资源复用 GPU 上传，分开报告逻辑引用和物理分配。相同文件两个 ID 应保持 8/8/4，移除一个后另一个可绘制。不同路径的独立副本不能按内容合并。补回归。
+3. 修正报告摘要与第 10、11 节索引口径矛盾。删除授权如有请注明实际来源，本窗口未签发该批准。不动其他目录。复跑 A11–A14、P0、07 并交付 P1-R2 报告，附差异、退出码、图像及资源统计。KayKit 授权未核实前仅本地测试，不随交付对外分发。
 
 ## 2026-12-30 · Stage P0 R2 复验与 P1 派工
 

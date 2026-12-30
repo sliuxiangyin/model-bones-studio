@@ -13,4 +13,4 @@ pub use data::{
     AlphaMode, AssetData, AssetStats, DrawItem, ImageData, MaterialData, MeshData, NodeData,
     PrimitiveData,
 };
-pub use gltf_load::load_asset;
+pub use gltf_load::{declared_external_inputs, load_asset};

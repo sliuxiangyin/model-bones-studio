@@ -448,6 +448,7 @@ pub(super) fn read_with_partition(
         &body_ranges,
         &mut vertices,
         &mut weights,
+        None,
     )?;
     let head_shell = body_ranges
         .first()

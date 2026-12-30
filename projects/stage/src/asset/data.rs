@@ -130,6 +130,8 @@ pub struct AssetData {
     pub images: Vec<ImageData>,
     /// 资产根空间的包围盒，按实际几何求得。
     pub bounds: Aabb,
+    /// 本次读取声明的外部输入文件：外部缓冲与外部贴图，按资产目录解析后的路径。
+    pub external_inputs: Vec<PathBuf>,
     /// 资产里存在但 P1 未实现的特性。
     pub unsupported: Vec<String>,
     /// 资产里存在但本次没有解码或绘制的内容。
@@ -211,6 +213,7 @@ mod tests {
             materials: Vec::new(),
             images: Vec::new(),
             bounds: Aabb::empty(),
+            external_inputs: Vec::new(),
             unsupported: Vec::new(),
             skipped: Vec::new(),
             stats: AssetStats::default(),

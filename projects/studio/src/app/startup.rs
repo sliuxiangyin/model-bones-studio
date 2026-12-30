@@ -169,7 +169,10 @@ impl StudioPrototype {
                         // 权重涂抹：取回渲染线程应用的增量，合并进当前这一笔。
                         changed |= view.poll_weight_brush();
                         changed |= view.shared_rig.validation_changed();
-                        if !view.annotation_expanded || view.binding_face_tab || !view.annotation_adjust_active || view.correction.open || view.preview_open {
+                        if !view.annotation_expanded || !view.annotation_adjust_active || view.correction.open || view.preview_open || view.hand_editor_active() {
+                            view.validator_open = false;
+                        }
+                        if !view.validator_open {
                             view.shared_rig.validation_preview(None);
                         }
                         changed |= view.native_viewport.poll_context();
@@ -592,6 +595,7 @@ impl StudioPrototype {
             weight_brush: weight_brush::WeightBrushState::with_channel(weight_brush_channel),
             weight_sliders: Vec::new(),
             annotation_expanded: false,
+            validator_open: false,
             correction: Default::default(),
             preview_open: false,
             preview_tab: Default::default(),

@@ -15,6 +15,59 @@ fn painted_round_trip() -> Result<()> {
     }
     Ok(())
 }
+#[test]
+#[ignore = "需要含手绘层的隔离工程"]
+fn painted_reload() -> Result<()> {
+    let input = std::path::PathBuf::from(std::env::var("MODEL_BONES_TEST_MODEL")?);
+    let path = model_core::project::data_path(
+        &input,
+        model_core::project::Group::Skin,
+        model_core::project::files::PAINTED_WEIGHTS,
+    )?;
+    let bytes = fs::read(&path)?;
+    let record = loader::partition::Editor::open(&input, true)?
+        .unwrap()
+        .record;
+    let (mut loaded, _, _) = loader::load_partition_candidate(&input, record.clone())?;
+    model_core::arp::runtime::attach_runtime_rig(&input, &mut loaded)?;
+    let data: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let rows = data["vertices"].as_object().unwrap();
+    assert!(!rows.is_empty());
+    let body: Vec<_> = loaded
+        .parts
+        .iter()
+        .filter(|p| p.is_body)
+        .flat_map(|p| &loaded.vertices[p.vertex_start..p.vertex_start + p.vertex_count])
+        .collect();
+    for (key, value) in rows {
+        let i: usize = key.parse()?;
+        let v = body[i];
+        assert_eq!(
+            (v.joints, v.weights),
+            serde_json::from_value(value.clone())?
+        );
+        assert!(!loaded.full_skin.contains_key(&i));
+    }
+    eprintln!("verified {} painted rows", rows.len());
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../workspace/tests/paint-repro");
+    if fixture.is_dir() && path.canonicalize()?.starts_with(fixture.canonicalize()?) {
+        record.publish(&input, &[], &[], &[])?;
+        let mut reopened = loader::load_glb(&input)?;
+        model_core::arp::runtime::attach_runtime_rig(&input, &mut reopened)?;
+        for key in rows.keys() {
+            let i: usize = key.parse()?;
+            assert_eq!(
+                loaded.weights.per_vertex[i].map(|v| (v.bone, v.weight)),
+                reopened.weights.per_vertex[i].map(|v| (v.bone, v.weight))
+            );
+        }
+        eprintln!("published and reopened");
+    }
+    assert_eq!(fs::read(path)?, bytes);
+    eprintln!("loaded {} bones", loaded.skeleton.bones.len());
+    Ok(())
+}
 fn exercise(root: &Path, tmp: &Path, name: &str) -> Result<()> {
     let input = tmp.join(name);
     fs::copy(root.join(name), &input)?;

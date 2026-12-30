@@ -243,6 +243,7 @@ pub fn attach_with_plan(
     }
 
     // 重映射主体 GPU 顶点槽（body 顶点顺序与 export.joints 对齐）。
+    let mut body_ranges = Vec::new();
     let mut body_base = 0usize;
     let mut body_vertices = 0usize;
     for part in character.parts.iter().filter(|part| part.is_body) {
@@ -265,6 +266,7 @@ pub fn attach_with_plan(
                 vertex.weights[slot] = export.weights[row][slot];
             }
         }
+        body_ranges.push((u32::try_from(part.vertex_start)?, part.vertex_count, body_base));
         body_base += part.vertex_count;
         body_vertices += part.vertex_count;
     }
@@ -348,6 +350,15 @@ pub fn attach_with_plan(
         for (joint, _) in row { *joint = remap[*joint]; }
     }
     character.weights = weights;
+    crate::loader::painted::apply(
+        input,
+        &character.body_mesh,
+        &character.skeleton,
+        &body_ranges,
+        &mut character.vertices,
+        &mut character.weights,
+        Some(&mut character.full_skin),
+    )?;
 
     Ok(RuntimeSummary {
         preparation,

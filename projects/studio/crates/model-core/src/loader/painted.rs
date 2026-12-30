@@ -62,23 +62,41 @@ fn read(path: &Path, mesh: &BodyMesh, rig: &DraftSkeleton) -> Result<Layer> {
         });
     }
     let layer: Layer = serde_json::from_slice(&fs::read(path)?)?;
+    ensure!(layer.version == 1, "不支持的手绘权重版本 {}", layer.version);
     ensure!(
-        layer.version == 1 && layer.topology == signature && layer.bones == bones,
-        "模型拓扑或骨架不匹配，请移开旧权重文件"
+        layer.topology == signature,
+        "手绘层拓扑 {} 与当前主体 {} 不同，已保留原文件",
+        layer.topology,
+        signature
+    );
+    Ok(layer)
+}
+
+fn check_bones(layer: &Layer, mesh: &BodyMesh, rig: &DraftSkeleton) -> Result<()> {
+    ensure!(
+        layer
+            .bones
+            .iter()
+            .map(String::as_str)
+            .eq(rig.bones.iter().map(|b| b.name.as_str())),
+        "手绘层骨架不匹配，原 {} 骨，当前 {} 骨，已保留原文件",
+        layer.bones.len(),
+        rig.bones.len()
     );
     for (&index, slots) in &layer.vertices {
         validate(index, slots, mesh, rig)?;
     }
-    Ok(layer)
+    Ok(())
 }
 
-pub(super) fn apply(
+pub(crate) fn apply(
     input: &Path,
     mesh: &BodyMesh,
     rig: &DraftSkeleton,
     ranges: &[(u32, usize, usize)],
     vertices: &mut [Vertex],
     weights: &mut Arc<SkinWeights>,
+    mut arp_rows: Option<&mut super::FullSkin>,
 ) -> Result<()> {
     let path = crate::project::data_path(
         input,
@@ -90,6 +108,13 @@ pub(super) fn apply(
     }
     let layer =
         read(&path, mesh, rig).with_context(|| format!("读取手绘权重 {} 失败", path.display()))?;
+    // v1 保存完整骨序。ARP 运行时根骨固定在第零槽，基础骨架先加载。
+    let arp_layer = layer.bones.first().is_some_and(|name| name == "root.x");
+    if arp_layer != arp_rows.is_some() {
+        return Ok(());
+    }
+    check_bones(&layer, mesh, rig)
+        .with_context(|| format!("读取手绘权重 {} 失败", path.display()))?;
     let weights = Arc::get_mut(weights).context("手绘层应在发布蒙皮前应用")?;
     let palette: Vec<_> = rig
         .bones
@@ -102,6 +127,10 @@ pub(super) fn apply(
             .find(|&&(_, len, start)| index >= start && index - start < len)
             .context("主体顶点映射缺失")?;
         let vertex = &mut vertices[gpu as usize + (index - base)];
+        if let Some(rows) = arp_rows.as_deref_mut() {
+            // 四槽手绘值覆盖此主体顶点的自动多权重，挂件键在主体范围之外。
+            rows.remove(&index);
+        }
         vertex.joints = joints;
         vertex.weights = values;
         let row = &mut weights.per_vertex[index];
@@ -134,6 +163,7 @@ pub fn save(
     )?;
     let mut layer =
         read(&path, mesh, rig).with_context(|| format!("校验 {} 失败", path.display()))?;
+    check_bones(&layer, mesh, rig)?;
     for (&index, &slots) in edits {
         validate(index, &slots, mesh, rig)?;
         layer.vertices.insert(index, slots);

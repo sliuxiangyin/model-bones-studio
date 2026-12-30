@@ -3,7 +3,10 @@
 //! 渲染层只读快照与资产，不改场景，也不写盘。绘制顺序默认按实例 ID 升序，
 //! 反转顺序只改变遍历次序；不透明物体靠深度测试遮挡，结果不随顺序改变。
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use anyhow::{Result, anyhow};
 use glam::Mat4;
@@ -48,14 +51,33 @@ pub struct RenderStats {
     pub triangles: u64,
 }
 
-/// 已上传到 GPU 的资产：CPU 数据、GPU 资源与纹理绑定组。
-pub struct LoadedAsset {
-    pub data: Arc<AssetData>,
-    pub gpu: GpuAsset,
+/// 一次实际 GPU 上传的产物：缓冲、纹理与把纹理绑定到管线的绑定组。
+struct GpuAllocation {
+    gpu: GpuAsset,
     texture_groups: Vec<wgpu::BindGroup>,
 }
 
+/// 已登记的资产：逻辑 ID 指向已解码数据与共享的 GPU 物理分配。
+pub struct LoadedAsset {
+    pub data: Arc<AssetData>,
+    allocation: Arc<GpuAllocation>,
+}
+
+impl LoadedAsset {
+    /// 该逻辑资产引用的 GPU 网格与纹理。
+    pub fn gpu(&self) -> &GpuAsset {
+        &self.allocation.gpu
+    }
+
+    fn texture_group(&self, index: usize) -> &wgpu::BindGroup {
+        &self.allocation.texture_groups[index]
+    }
+}
+
 /// 场景用到的全部 GPU 资产，按资产 ID 索引。
+///
+/// 不同资产 ID 引用同一份已解码资源（同一个 `Arc<AssetData>`，例如同一规范化路径
+/// 经缓存只解码一次）时复用同一次 GPU 上传；不同路径的独立副本即使字节相同也各自上传。
 #[derive(Default)]
 pub struct SceneResources {
     assets: BTreeMap<AssetId, LoadedAsset>,
@@ -66,7 +88,7 @@ impl SceneResources {
         Self::default()
     }
 
-    /// 上传并登记一个资产；同 ID 再次登记会替换旧资源。
+    /// 登记一个资产；同一已解码资源复用物理分配，同 ID 再次登记会替换旧引用。
     pub fn insert(
         &mut self,
         context: &GpuContext,
@@ -74,20 +96,27 @@ impl SceneResources {
         id: AssetId,
         data: Arc<AssetData>,
     ) -> Result<()> {
-        let gpu = upload_asset(context, &data)?;
-        let texture_groups = gpu
-            .textures
-            .iter()
-            .map(|texture| pipeline.texture_bind_group(context, &texture.view))
-            .collect();
-        self.assets.insert(
-            id,
-            LoadedAsset {
-                data,
-                gpu,
-                texture_groups,
-            },
-        );
+        let shared = self
+            .assets
+            .values()
+            .find(|asset| Arc::ptr_eq(&asset.data, &data))
+            .map(|asset| Arc::clone(&asset.allocation));
+        let allocation = match shared {
+            Some(allocation) => allocation,
+            None => {
+                let gpu = upload_asset(context, &data)?;
+                let texture_groups = gpu
+                    .textures
+                    .iter()
+                    .map(|texture| pipeline.texture_bind_group(context, &texture.view))
+                    .collect();
+                Arc::new(GpuAllocation {
+                    gpu,
+                    texture_groups,
+                })
+            }
+        };
+        self.assets.insert(id, LoadedAsset { data, allocation });
         Ok(())
     }
 
@@ -103,12 +132,20 @@ impl SceneResources {
         self.assets.is_empty()
     }
 
-    /// 资产级 GPU 资源汇总。
+    /// 资产级 GPU 资源汇总：逻辑引用按 ID 计数，物理分配只累计唯一上传的分配。
     pub fn gpu_stats(&self) -> GpuResourceStats {
-        let mut total = GpuResourceStats::default();
+        let mut total = GpuResourceStats {
+            logical_assets: self.assets.len(),
+            ..GpuResourceStats::default()
+        };
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
         for asset in self.assets.values() {
-            total.accumulate(&asset.gpu.stats);
+            let key = Arc::as_ptr(&asset.allocation) as usize;
+            if seen.insert(key) {
+                total.accumulate(&asset.allocation.gpu.stats);
+            }
         }
+        total.logical_assets = self.assets.len();
         total
     }
 }
@@ -151,7 +188,7 @@ fn collect_draws<'a>(
             )
         })?;
         for item in loaded.data.draw_items() {
-            let primitive = &loaded.gpu.meshes[item.mesh][item.primitive];
+            let primitive = &loaded.gpu().meshes[item.mesh][item.primitive];
             let material = primitive
                 .material
                 .and_then(|index| loaded.data.materials.get(index));
@@ -162,7 +199,7 @@ fn collect_draws<'a>(
                 use_texture: texture.is_some(),
                 texture_group: texture.map_or_else(
                     || pipeline.white_bind_group(),
-                    |index| &loaded.texture_groups[index],
+                    |index| loaded.texture_group(index),
                 ),
                 vertex_buffer: &primitive.vertex_buffer,
                 index_buffer: primitive.index_buffer.as_ref(),

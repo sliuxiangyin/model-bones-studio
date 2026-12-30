@@ -4,15 +4,21 @@
 
 mod report;
 
-use std::{path::PathBuf, process::ExitCode, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, ensure};
 use glam::Vec3;
 use stage::{
-    asset::{AssetCache, AssetData},
+    asset::{AssetCache, AssetData, declared_external_inputs},
     camera::{Camera, default_view_direction, frame_bounds},
     cli::{self, Command, InspectArgs, SceneArgs, SceneOp},
-    image_io, render,
+    image_io,
+    preflight::{self, IoPath},
+    render,
     scene::{Aabb, AssetId, InstanceId, Scene, SceneSnapshot, Transform, instance},
 };
 
@@ -45,9 +51,64 @@ fn main() -> ExitCode {
     }
 }
 
+/// 清屏模式只有一个输出，预检输出路径本身。
+fn preflight_clear(args: &cli::ClearArgs) -> Result<()> {
+    preflight::check_io(&[], &[IoPath::new("--output", &args.output)])
+}
+
+/// 记下一个资产及其声明的外部 bin、贴图输入。
+fn push_asset_inputs(label: String, path: &Path, inputs: &mut Vec<IoPath>) {
+    inputs.push(IoPath::new(label, path));
+    for external in declared_external_inputs(path) {
+        inputs.push(IoPath::new(
+            format!("外部资源 {}", external.display()),
+            external,
+        ));
+    }
+}
+
+/// 资产检查模式：输入为被检查资产及其外部资源，输出为可选的 JSON 报告。
+fn preflight_inspect(args: &InspectArgs) -> Result<()> {
+    let mut inputs = Vec::new();
+    push_asset_inputs(
+        format!("--inspect {}", args.path.display()),
+        &args.path,
+        &mut inputs,
+    );
+    let mut outputs = Vec::new();
+    if let Some(path) = &args.report {
+        outputs.push(IoPath::new("--report", path));
+    }
+    preflight::check_io(&inputs, &outputs)
+}
+
+/// 场景模式：输入为全部资产、重载、外部资源与比较图，输出为 PNG 与可选报告。
+fn preflight_scene(args: &SceneArgs) -> Result<()> {
+    let mut inputs = Vec::new();
+    for op in &args.ops {
+        match op {
+            SceneOp::RegisterAsset { id, path } => {
+                push_asset_inputs(format!("--asset {id}"), path, &mut inputs);
+            }
+            SceneOp::ReloadAsset { id, path } => {
+                push_asset_inputs(format!("--reload {id}"), path, &mut inputs);
+            }
+            _ => {}
+        }
+    }
+    if let Some(path) = &args.compare {
+        inputs.push(IoPath::new("--compare", path));
+    }
+    let mut outputs = vec![IoPath::new("--output", &args.output)];
+    if let Some(path) = &args.report {
+        outputs.push(IoPath::new("--report", path));
+    }
+    preflight::check_io(&inputs, &outputs)
+}
+
 /// 执行一次无头清屏验证：先校验输出路径，再渲染、落盘、独立解码校验。
 fn run_clear(args: &cli::ClearArgs) -> Result<()> {
-    image_io::validate_output_path(&args.output)?;
+    preflight_clear(args)?;
     let context = render::create_context()?;
     let frame = render::render_clear(&context, args.width, args.height, render::CLEAR_COLOR)?;
     let png = image_io::encode_png(frame.width, frame.height, &frame.rgba)?;
@@ -66,11 +127,11 @@ fn run_clear(args: &cli::ClearArgs) -> Result<()> {
 
 /// 只解码一个资产并打印结构与未实现特性。
 fn run_inspect(args: &InspectArgs) -> Result<()> {
+    preflight_inspect(args)?;
     let mut cache = AssetCache::new();
     let data = cache.load(&args.path)?;
     print_asset(&args.path.display().to_string(), &data);
     if let Some(path) = &args.report {
-        image_io::validate_output_path(path)?;
         let json = report::inspect_report_json(&report::InspectReport {
             path: &args.path,
             data: &data,
@@ -83,7 +144,7 @@ fn run_inspect(args: &InspectArgs) -> Result<()> {
 
 /// 一次场景绘制：装配场景、上传资产、绘制、落盘并写报告。
 fn run_scene(args: &SceneArgs) -> Result<()> {
-    image_io::validate_output_path(&args.output)?;
+    preflight_scene(args)?;
     let (build, cache) = build_scene(&args.ops)?;
     let snapshot = build.scene.snapshot()?;
     let camera = resolve_camera(args, &snapshot)?;
@@ -146,7 +207,6 @@ fn run_scene(args: &SceneArgs) -> Result<()> {
         })
         .collect();
     if let Some(path) = &args.report {
-        image_io::validate_output_path(path)?;
         let json = report::scene_report_json(&report::SceneReport {
             backend: &context.info,
             width: frame.width,
@@ -403,8 +463,9 @@ fn print_scene_summary(
     );
     let gpu = resources.gpu_stats();
     println!(
-        "gpu: assets={} vertex_buffers={} index_buffers={} textures={} vertices={} indices={} texture_bytes={}",
-        gpu.assets,
+        "gpu: logical_assets={} physical_assets={} vertex_buffers={} index_buffers={} textures={} vertices={} indices={} texture_bytes={}",
+        gpu.logical_assets,
+        gpu.physical_assets,
         gpu.vertex_buffers,
         gpu.index_buffers,
         gpu.textures,
