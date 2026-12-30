@@ -1,5 +1,7 @@
 # 资源与模型
 
+ARP 身体绑定由 `body_source::bind_body` 调 `body_export::bind_voxel_body`，Sharp 深度 7，`poly_mesh::quad_triangles` 与最近面查询共用翻转规则。挂件 Auto 仍走 `bind_body_export`。合缝仅测试编译，未接入生产。Petite 抬臂检查见 `audit_arm_skin`，对照输入见 `dump_bind_input`。
+
 `crates/model-core/src/loader/dental.rs` 的 `resolve` 对有 `extras.dental.arches` 的合并口腔校验牙弓范围、三角面和剩余舌体，生成 `FaceRegion` 供定位与烘焙共用。显式分组优先。`dental_fixture` 使用 `DENTAL_FIXTURE` 指定测试资产。
 
 FaceIt 次级网格默认 AUTO，`FaceOptions.auto_weights` 随 `PreviewGeometry` 进入 `map_baked_sets`，`expression_asset.rs` 对睫毛、眉毛和面部毛发校验模式。桌面与 `grouped_eye_roundtrip` 共用入口。
@@ -36,10 +38,11 @@ FaceIt 经典凸包入口为 `crates/model-core/src/loader/jaw_hull.rs` 的 `cla
 | `crates/model-core/src/loader/binding_cache.rs` | 默认求解、独立策略与绕缓存计时、最终权重输入签名 |
 | `crates/model-core/src/loader/binding_cache/storage.rs` | 固定宽度记录、数据有效性与校验、原子发布 |
 | `crates/model-core/src/loader/binding_cache/tests.rs` | 缓存失效与异常路径回归 |
-| `crates/model-core/src/loader/textures.rs` | 实际引用的底色层映射、尺寸与有界解码 |
+| `crates/model-core/src/loader/textures.rs` | 实际引用的底色层映射、尺寸与有界解码，cached_layers 按工程缓存 RGBA8 并校验源图与像素 |
 | `crates/model-core/src/loader/part_sidecar_tests.rs` | 部件确认 sidecar 往返测试：同名节点隔离、人工覆盖、签名作废、空表删除 |
 | `crates/model-core/src/loader/part_rules_tests.rs` | 未确认部件不加面部骨、不校正眼球枢轴、不驱动面部权重规则的回归测试（含真实资产不变量） |
 | `src/glb_info.rs` | GLB 容器与结构摘要（不加载模型即可诊断导出） |
+| `crates/model-core/src/arp/body_source/seams.rs` | ARP 临时绑定网格接缝配对和原顶点映射 |
 | `crates/model-core/src/export.rs` | 导出静止网格与 ARP 蒙皮 GLB：`export_glb`/`export_checked`/`build_with_pages`/测试辅助 `write_scene_for_test` |
 | `crates/model-core/src/export/glb.rs` | GLB 写出核心：`Buffers`、`GlbScene`、ARP/旧骨皮肤行、mesh node `extras.sourceNode`、形态键缓冲与 glTF 装配、report 字段（`boneCount`/`arpBoneCount`/`legacyBoneCount`/`skinName`/`missingBones`） |
 | `crates/model-core/src/export/skin.rs` | 皮肤规划 `plan`/`LegacyBones`：ARP 骨世界矩阵（Rx(-90°)·T(head)·W(roll)）、非身体部件引用的旧 SHA 骨祖先闭包 `legacy_map`、节点 local/逆绑定矩阵/extras.deform、骨名冲突检查 |

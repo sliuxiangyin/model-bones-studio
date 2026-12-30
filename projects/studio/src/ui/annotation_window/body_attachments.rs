@@ -522,6 +522,7 @@ mod tests {
         );
         assert_eq!(rows.len(), 2);
         let mut plan = Plan {
+            voxel_resolution: 7,
             signature: String::new(),
             selected: Default::default(),
         };

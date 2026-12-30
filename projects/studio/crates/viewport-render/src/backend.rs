@@ -162,11 +162,14 @@ struct CameraUniform {
     view: [[f32; 4]; 4],
 }
 
-/// Joint-matrix palette uploaded every frame: 26 SHA-space matrices.
+mod volume;
+
+/// Keep matrices first for the bone overlay. Zero rotations select legacy LBS.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct JointsUniform {
+pub(crate) struct JointsUniform {
     matrices: [[[f32; 4]; 4]; RUNTIME_JOINT_CAPACITY],
+    rotations: [[f32; 4]; RUNTIME_JOINT_CAPACITY],
 }
 
 /// Per-shape morph weights, uploaded only when they change.
@@ -239,10 +242,12 @@ pub struct GpuRenderer {
     /// Bind data (B/L matrices) for joint evaluation.
     rig_bind: RigBind,
     joints_buffer: wgpu::Buffer,
+    joints_layout: wgpu::BindGroupLayout,
+    pub(crate) full_skin: full_skin::PreviewSkin,
     joints_group: wgpu::BindGroup,
     /// Kept alive: the texture view/sampler are referenced by `texture_group`,
     /// but the owning texture must outlive the bind group.
-    _texture_array: wgpu::Texture,
+    _texture_array: shared_color::SharedColor,
     light: illumination::DeferredLight,
     streaming: progressive::Stream,
     texture_group: wgpu::BindGroup,
@@ -480,12 +485,15 @@ mod gizmo_overlay;
 mod gizmo_overlay_shapes;
 mod init;
 mod progressive;
+mod shared_color;
 mod raw;
 mod reload;
 mod resources;
 pub mod sculpt;
 mod partition_view;
+pub(crate) mod full_skin;
 mod skin_view;
+pub(crate) mod validator;
 mod text;
 mod weight_brush;
 pub(crate) use progressive::Model;

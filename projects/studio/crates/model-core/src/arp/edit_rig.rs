@@ -28,6 +28,7 @@ pub struct EditBone {
     pub reference: bool,
 }
 
+#[derive(Clone)]
 pub struct EditRig {
     bones: Vec<EditBone>,
     lookup: HashMap<String, usize>,

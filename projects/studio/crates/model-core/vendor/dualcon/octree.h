@@ -148,7 +148,7 @@ struct LeafNode /* TODO: remove this attribute once everything is fixed */ {
   unsigned short in_process : 1;
 
   /* bitfield */
-  char signs;
+  unsigned char signs;  // All eight bits are corner flags, including bit 7.
 
   int minimizer_index;
 

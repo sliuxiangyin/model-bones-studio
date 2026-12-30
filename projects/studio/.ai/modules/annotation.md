@@ -8,10 +8,12 @@
 
 点位拖动从 app 查起，覆盖层看后端，保存与重算看 regen。视口抽屉与原生裁切共用 drawer_rect。
 
-| `src/app/detection_draft.rs` | 分组预览、单侧候选合并；changed_groups 对比保存基线，统一身体、面部、左右手状态与保存判断。主动重算入口见 annotations/session.rs 的 rebuild_binding |
+| `src/app/detection_draft.rs` | 分组预览、单侧候选合并；changed_groups 双向对比保存基线，merge_face 区分仅补缺失和主动重识别。首次识别与模型打开共用 model-core 的 saved_face，binding_tabs.rs 的 install_saved_face 同步视口与基线。身体标注变更保存后由 src/regen.rs 调用 request_body_reload |
 | `src/app/hand_editor.rs` | 单手取景会话（常驻 worker 复用渲染器）、框选和逐点补录 |
 | `src/ui/hand_editor.rs` | 抽屉内局部图、框选及点位预览 |
+| `src/ui/annotation_window/validator.rs` | 身体绑定手动蒙皮质量检测、结果与预览恢复 |
 | `src/ui/annotation_window/body_attachments.rs` | 身体操作面板，手动选择挂件与绑定方式 |
+| `src/app/startup_groups.rs` | 启动时按工程标注分组判断是否补识别，保护异常数据和手指草稿 |
 | `src/app/auto_detect.rs` | 启动补缺和抽屉内三项独立识别调度，`prepare_face_controls` 串联草稿识别、面骨和网格预览 |
 
 | 文件 | 职责 |
@@ -48,7 +50,7 @@
 | `src/ui/annotation_groups.rs` | 按对象计数与展示、来源选择、更换及解除，含 nren 主体单行回归 |
 | `src/ui/face_locators.rs` | 面部特殊标注列表，选中闪烁和恢复自动 |
 | `src/app/annotations/locators.rs` | 101/111 双眼、102 下颌、106/107 牙齿和可选 112 颈前点的视口标注派生与提交。复用部件草稿，独立于求解输入行 |
-| `src/face/annotate.rs` | `head_framing` 以正式头部顶点取景，几何与标注依次重试，`anchors_from_frame` 使用命中帧回投影 |
+| `src/face/annotate.rs` | `head_framing` 以正式头部顶点取景，几何与标注依次重试，`anchors_from_frame` 使用命中帧回投影，`face_session` 在两个有界工作线程内按会话独立推理并后台释放检测器 |
 | `src/regen.rs` | 先核验部件草稿对应模型，再备份、写入标注并重算，失败回滚 |
 | `src/annotation_tests.rs` | 真实资源标注、GPU 与保存集成测试 |
 | `crates/model-core/src/loader/hand_markers.rs` | 双手关节标注、手部缓存缺失时保留已编辑点 |

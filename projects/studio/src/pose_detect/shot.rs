@@ -11,7 +11,7 @@ use glam::Vec3;
 
 use crate::config::RUNTIME_JOINT_CAPACITY;
 use crate::face_shot::FaceFrame;
-use crate::loader::{LoadedCharacter, MeshPart, load_glb};
+use crate::loader::{LoadedCharacter, MeshPart};
 use crate::pose::PoseState;
 use crate::render::backend::GpuRenderer;
 use crate::render::camera::CameraState;
@@ -52,9 +52,7 @@ pub fn render_body_frame(
 }
 
 pub(super) fn body_shot(model_path: &Path, options: &BodyShotOptions) -> Result<(FaceFrame, LoadedCharacter)> {
-    let loaded = load_glb(model_path)
-        .with_context(|| format!("failed to load {}", model_path.display()))?;
-    let mut renderer = pollster::block_on(GpuRenderer::new_with_size(
+    let (mut renderer, loaded) = pollster::block_on(GpuRenderer::for_body_detection(
         model_path,
         options.width,
         options.height,

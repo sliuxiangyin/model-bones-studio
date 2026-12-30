@@ -1,5 +1,5 @@
 //! 三角形最近点查询（供 Data Transfer POLYINTERP_NEAREST 使用）：
-//! 面三角化与 Blender `mesh.calc_loop_triangles` 一致（四边形固定对角线 0-2）。
+//! 最近面与体素骨热共用 Blender 四边形翻转判定。
 
 use anyhow::{Result, ensure};
 use glam::Vec3;
@@ -99,7 +99,16 @@ fn tri_bounds(verts: &[Vec3], tri: &[u32; 3]) -> (Vec3, Vec3) {
 
 impl TriNearest {
     pub fn new(vertices: &[Vec3], faces: &[Vec<u32>]) -> Result<Self> {
-        let tris = triangulate_faces(faces);
+        let mut tris = triangulate_faces(faces);
+        let mut offset = 0;
+        for face in faces {
+            if face.len() == 4 {
+                let [a, b] = super::poly_mesh::quad_triangles(vertices, face);
+                tris[offset].verts = a;
+                tris[offset + 1].verts = b;
+            }
+            offset += face.len().saturating_sub(2);
+        }
         ensure!(tris.is_empty() || vertices.iter().all(|p| p.is_finite()), "最近面查询坐标无效");
         ensure!(
             faces.iter().flatten().all(|&i| (i as usize) < vertices.len()),

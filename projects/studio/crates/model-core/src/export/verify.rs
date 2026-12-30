@@ -1,6 +1,7 @@
 //! Test-only comparison of the reopened Studio package and serialized GLB.
 //! 3.5 起身体骨架/蒙皮为 ARP，非身体部件保留旧 SHA 关节引用；不再用旧 SHA 姿态验证。
 use super::*;
+use crate::face::morph::MORPH_NORMAL_OFFSET;
 
 fn node_worlds(doc: &gltf::Gltf) -> Vec<Mat4> {
     let count = doc.nodes().count();

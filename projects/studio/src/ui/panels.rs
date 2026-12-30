@@ -472,7 +472,7 @@ pub(crate) fn viewport_panel(
         ).into_any_element()
 }
 
-pub(crate) fn status_bar(app: &StudioPrototype, render_status: String, status: String) -> AnyElement {
+pub(crate) fn status_bar(app: &StudioPrototype, render_status: String, status: String, cx: &mut Context<StudioPrototype>) -> AnyElement {
     let label = app
         .annotation_overlay
         .lock()
@@ -482,7 +482,8 @@ pub(crate) fn status_bar(app: &StudioPrototype, render_status: String, status: S
         .w_full()
         .flex()
         .items_center()
-        .gap(px(14.))
+        .gap_3()
+        .flex_shrink_0()
         .h(px(STATUS_BAR_HEIGHT))
         .px_3()
         .bg(palette::menubar())
@@ -494,21 +495,17 @@ pub(crate) fn status_bar(app: &StudioPrototype, render_status: String, status: S
         .child(div().flex_1().min_w_0().truncate().child(status))
         // The open/load round reports here: the file name while the render
         // thread works, then the result of the load.
-        .children(app.stream_note().or_else(|| (!app.model_note.is_empty()).then(||app.model_note.clone())).map(|note| {
-            div()
-                .flex_shrink_0()
+        .children(app.stream_note().or_else(|| {
+            (!app.model_note.is_empty() && app.model_note != app.status && !app.bottom.running)
+                .then(|| app.model_note.clone())
+        }).map(|note| {
+            div().max_w(px(180.)).truncate()
                 .text_color(palette::accent())
                 .child(note)
         }))
         .children(label.map(|text| {
             div().flex_shrink_0().text_color(palette::fg()).child(text)
         }))
-        // Auto-detection progress sits at the right end of the status bar.
-        .children(app.auto_detect_progress.as_ref().map(|text| {
-            div()
-                .flex_shrink_0()
-                .text_color(palette::accent())
-                .child(text.clone())
-        }))
+        .child(super::bottom::status(&app.bottom, cx))
         .into_any_element()
 }

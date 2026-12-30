@@ -358,6 +358,71 @@ pub fn annotate_face_with_hair(
     annotate_face_with_renderer(character, model, with_hair, &mut renderer, &loaded)
 }
 
+use std::sync::{Mutex, OnceLock, mpsc};
+
+type FaceReply = Result<Option<FaceAnchors>>;
+type FaceSession = (mpsc::Sender<FaceFrame>, mpsc::Receiver<FaceReply>);
+type FaceJob = Box<dyn FnOnce() + Send>;
+
+// Keep construction, all framing retries and destruction on one worker per session.
+// The native destructor can block for tens of seconds after inference.
+fn face_session(character: &Path, model: &Path) -> Result<FaceSession> {
+    use model_core::arp::binding_store::timing;
+    use std::time::Instant;
+    static WORKERS: OnceLock<mpsc::SyncSender<FaceJob>> = OnceLock::new();
+    let workers = WORKERS.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<FaceJob>(0);
+        let jobs = std::sync::Arc::new(Mutex::new(rx));
+        for _ in 0..2 {
+            let jobs = jobs.clone();
+            std::thread::spawn(move || loop {
+                let job = jobs.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                let Ok(job) = job else { break };
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+            });
+        }
+        tx
+    });
+    let (frames, rx) = mpsc::channel::<FaceFrame>();
+    let (tx, results) = mpsc::channel();
+    let path = character.to_owned();
+    let model = model.to_owned();
+    let queued = Instant::now();
+    workers.send(Box::new(move || {
+        timing(&path, "面部检测 / 排队", queued.elapsed());
+        let Some(first) = rx.recv().ok() else { return };
+        let start = Instant::now();
+        let create = || -> Result<_> {
+            FaceLandmarker::builder(ModelSource::path(&model))
+                .num_faces(NonZeroU32::MIN)
+                .min_face_detection_confidence(Confidence::new(0.5)?)
+                .build().context("failed to create the MediaPipe face landmarker")
+        };
+        let mut detector = match create() {
+            Ok(detector) => detector,
+            Err(e) => { let _ = tx.send(Err(e)); return; }
+        };
+        timing(&path, "面部检测 / 初始化", start.elapsed());
+        for frame in std::iter::once(first).chain(rx) {
+            let start = Instant::now();
+            let reply = (|| -> FaceReply {
+                let size = Size { width: frame.width, height: frame.height };
+                let image = Image::from_rgba(size, &frame.color)
+                    .context("failed to hand the rendered frame to MediaPipe")?;
+                let result = detector.detect(&image).context("MediaPipe face landmark inference failed")?;
+                result.landmarks.first().map(|points| anchors_from_frame(&frame, points)).transpose()
+            })();
+            timing(&path, "面部检测 / 推理与回投", start.elapsed());
+            let retry = matches!(reply, Ok(None));
+            if tx.send(reply).is_err() || !retry { break; }
+        }
+        let start = Instant::now();
+        drop(detector);
+        timing(&path, "面部检测 / 后台释放", start.elapsed());
+    })).map_err(|_| anyhow::anyhow!("无法启动面部检测"))?;
+    Ok((frames, results))
+}
+
 /// 与 `annotate_face_with_hair` 相同，但复用调用方的离屏渲染器与已加载角色快照。
 ///
 /// `--arp-e2e` 全链路只创建一个 wgpu instance；`loaded` 必须是已写入身体标注后的
@@ -382,11 +447,7 @@ pub(crate) fn annotate_face_with_renderer(
     let head = head_framing(loaded);
     let geometry = geometry_framing(loaded, with_hair);
     let landmarks = landmark_framing(loaded, &crate::loader::body_landmark_sources(character));
-    let mut landmarker = FaceLandmarker::builder(ModelSource::path(model))
-        .num_faces(NonZeroU32::new(1).expect("1 is not zero"))
-        .min_face_detection_confidence(Confidence::new(0.5)?)
-        .build()
-        .context("failed to create the MediaPipe face landmarker")?;
+    let (frames, results) = face_session(character, model)?;
     let mut shots: Vec<_> = [head, geometry, landmarks]
         .into_iter()
         .flatten()
@@ -400,17 +461,9 @@ pub(crate) fn annotate_face_with_renderer(
         options.frame_center = shot.map(|(center, _)| center);
         options.frame_radius = shot.map(|(_, radius)| radius);
         let frame = render_face_frame_with(renderer, character, &options, None)?;
-        let size = Size {
-            width: frame.width,
-            height: frame.height,
-        };
-        let image = Image::from_rgba(size, &frame.color)
-            .context("failed to hand the rendered frame to MediaPipe")?;
-        let result = landmarker
-            .detect(&image)
-            .context("MediaPipe face landmark inference failed")?;
-        if let Some(points) = result.landmarks.first() {
-            return anchors_from_frame(&frame, points);
+        frames.send(frame).map_err(|_| anyhow::anyhow!("面部检测线程已退出"))?;
+        if let Some(anchors) = results.recv().context("面部检测未返回结果")?? {
+            return Ok(anchors);
         }
     }
     bail!("MediaPipe 未识别到人脸，请检查头部分区、模型朝向及五官是否被遮挡")

@@ -261,6 +261,55 @@ pub fn face_annotation_points(set: &FaceItLandmarks) -> Vec<AnnotationPoint> {
         .collect()
 }
 
+/// Count distinct usable base landmarks. Lip helpers are outside the FaceIt table.
+pub fn face_count(points: &[AnnotationPoint]) -> usize {
+    let mut seen = [false; crate::face::faceit::LANDMARK_COUNT];
+    for p in points {
+        if p.set == AnnotationSet::Face && p.valid && p.position.is_finite() && p.index < seen.len() {
+            seen[p.index] = true;
+        }
+    }
+    seen.into_iter().filter(|valid| *valid).count()
+}
+
+/// Shared by model open and the first automatic detection, including lip helpers.
+pub fn saved_face(model: &std::path::Path) -> (Vec<AnnotationPoint>, bool, String) {
+    match crate::face::faceit::load_document(model) {
+        Ok(Some(set)) => {
+            let mut points = face_annotation_points(&set);
+            let count = face_count(&points);
+            let total = crate::face::faceit::LANDMARK_COUNT;
+            let mut status = if count == total {
+                format!("面部已识别 · {count} 点")
+            } else {
+                format!("面部待处理 · {count}/{total} 点")
+            };
+            match lip_sides::append(model, &mut points) {
+                Ok(()) if points.len() > set.landmarks.len() => status.push_str(" + 2 个下唇侧点"),
+                Ok(()) => {}
+                Err(e) => status.push_str(&format!(" · 下唇侧点待处理 {e:#}")),
+            }
+            (points, true, status)
+        }
+        Ok(None) => (Vec::new(), false, "未找到面部标注".into()),
+        Err(e) => (Vec::new(), false, format!("面部标注读取失败：{e:#}")),
+    }
+}
+
+#[test]
+#[ignore = "requires a model with complete saved FaceIt annotations in an isolated workdir"]
+fn saved_face_roundtrip_fixture() -> anyhow::Result<()> {
+    let model = crate::runtime::test_model_path()?;
+    let (points, available, status) = saved_face(&model);
+    assert!(available, "{status}");
+    assert_eq!(face_count(&points), crate::face::faceit::LANDMARK_COUNT);
+    assert_eq!(points.iter().filter(|p| lip_sides::is_side(p)).count(), 2);
+    let (again, _, _) = saved_face(&model);
+    assert_eq!(points, again);
+    eprintln!("{status}");
+    Ok(())
+}
+
 /// Body marker chains mirrored from the draft-skeleton topology.
 pub fn body_connections() -> &'static [(&'static str, &'static str)] {
     &[

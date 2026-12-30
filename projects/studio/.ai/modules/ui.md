@@ -11,6 +11,7 @@
 | `src/ui/annotation_label.rs` | 底栏选中标注的中英文名称与角色左右侧 |
 | `src/ui/mod.rs` | 界面子模块入口 |
 | `src/ui/shell.rs` | 主窗口 Render 装配与布局 |
+| `src/ui/bottom.rs` | 全宽底部 Console、分隔条、任务状态、性能计时、过滤与复制。隔离测试同时设置 `MBS_LOAD_PROFILE=1` 和 `MBS_PROFILE_OPEN_ONCE=1` 可在任务结束后自动退出 |
 | `src/ui/partition.rs` | 身体分区工作区状态、投影、重绘和识别，面板入口转发到 partition/panel.rs，围栏与平移查 partition/interaction.rs |
 | `src/ui/partition/history.rs` | 分区撤销、重做和历史上限，独立于绘制及拾取 |
 | `src/ui/partition/panel.rs` | 分区面板与预览控件组装 |

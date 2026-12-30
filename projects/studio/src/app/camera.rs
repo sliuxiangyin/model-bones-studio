@@ -138,7 +138,8 @@ impl StudioPrototype {
         let area_h = (window_size.height
             - px(TOP_BAR_HEIGHT)
             - px(VIEWPORT_TOOLBAR_HEIGHT)
-            - px(STATUS_BAR_HEIGHT))
+            - px(STATUS_BAR_HEIGHT)
+            - px(self.bottom.height(window)))
         .max(px(1.))
         .as_f32();
         let x0 = 0.0;

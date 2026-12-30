@@ -8,7 +8,7 @@ use std::sync::{
 };
 use std::thread;
 
-type Textures = (wgpu::Texture, wgpu::BindGroup, DeferredLight);
+pub(super) type Textures = (super::shared_color::SharedColor, wgpu::BindGroup, DeferredLight);
 type Shapes = (
     Option<Arc<Mutex<sculpt::StudioSculpt>>>,
     Option<MorphRuntime>,
@@ -66,6 +66,11 @@ pub(super) struct TextureJob {
     layout: wgpu::BindGroupLayout,
     mips: resources::MipChain,
 }
+fn texture_cache(path: &Path) -> Option<PathBuf> {
+    use model_core::project::{Group, data_dir};
+    data_dir(path, Group::Cache).ok().map(|dir| dir.join("textures"))
+}
+
 impl TextureJob {
     pub(super) fn new(
         device: &wgpu::Device,
@@ -96,6 +101,7 @@ impl TextureJob {
                     &self.queue,
                     &self.layout,
                     source,
+                    texture_cache(path).as_deref(),
                     parts,
                     vertices,
                     &self.mips,
@@ -130,20 +136,17 @@ impl TextureJob {
         self,
         file: gltf::Gltf,
         ids: Vec<u32>,
+        cache: Option<&Path>,
         parts: &[model_core::loader::MeshPart],
         stop: &AtomicBool,
     ) -> Result<Textures> {
-        let limit = self
-            .device
-            .limits()
-            .max_texture_dimension_2d
-            .min(crate::loader::TEXTURE_SIZE);
+        let limit = resources::texture_cap(self.device.limits().max_texture_dimension_2d, ids.len(), true);
         let (size, pixels) =
-            crate::loader::base_color_layers_until(&file, &ids, 1 << limit.ilog2(), || {
+            model_core::loader::cached_layers(&file, &ids, limit, cache, || {
                 stop.load(Ordering::Acquire)
             })?;
         let material =
-            super::material::views(&self.device, &self.queue, Some((&file, parts)), &|| {
+            super::material::views(&self.device, &self.queue, Some((&file, parts, cache)), &|| {
                 stop.load(Ordering::Acquire)
             })?;
         drop(file);
@@ -197,6 +200,8 @@ impl GpuRenderer {
         let (tx, rx) = mpsc::channel();
         self.streaming.rx = Some(rx);
         if self.streaming.textures {
+            let texture_path = path.clone();
+            let started = std::time::Instant::now();
             let parts = model.parts.clone();
             let job = TextureJob::new(
                 &self.device,
@@ -213,7 +218,13 @@ impl GpuRenderer {
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
-                let result = job.finish(file, images, &parts, &stop);
+                let cache = texture_cache(&texture_path);
+                let result = job.finish(file, images, cache.as_deref(), &parts, &stop);
+                if !stop.load(Ordering::Acquire) {
+                    model_core::arp::binding_store::timing(
+                        &texture_path, "后台贴图排队与加载", started.elapsed(),
+                    );
+                }
                 let _ = send.send(Update::Textures(result));
             });
         }

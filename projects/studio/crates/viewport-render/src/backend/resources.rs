@@ -232,23 +232,53 @@ impl MipChain {
 }
 
 /// Decode only referenced base-colour images, using the mesh loader’s binary chunk.
+// Budget the whole RGBA8 array including mipmaps. Offscreen captures can
+// coexist with the progressive viewport and need less texture detail.
+pub(super) fn texture_cap(limit: u32, layers: usize, progressive: bool) -> u32 {
+    let budget = if progressive { 256u64 } else { 96u64 } * 1024 * 1024;
+    let mut edge = 1u32 << limit.max(1).min(crate::loader::TEXTURE_SIZE).ilog2();
+    if !progressive {
+        edge = edge.min(2048);
+    }
+    while edge > 1 && u64::from(edge).pow(2) * 16 * layers.max(1) as u64 > budget * 3 {
+        edge /= 2;
+    }
+    edge
+}
+
+#[test]
+fn array_budget_includes_all_layers_and_mips() {
+    assert_eq!(texture_cap(32768, 1, true), 4096);
+    assert_eq!(texture_cap(32768, 9, true), 2048);
+    assert_eq!(texture_cap(32768, 9, false), 1024);
+    assert_eq!(texture_cap(1024, 1, true), 1024);
+    assert_eq!(texture_cap(32768, 256, true), 256);
+}
+
+pub(super) fn checked_buffer(device: &wgpu::Device, desc: &wgpu::BufferDescriptor<'_>) -> Result<wgpu::Buffer> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let buffer = device.create_buffer(desc);
+    if pollster::block_on(scope.pop()).is_some() {
+        anyhow::bail!("GPU 显存不足，无法创建 {}（{} MiB），请关闭占用显存的应用后重试", desc.label.unwrap_or("buffer"), desc.size.div_ceil(1024 * 1024));
+    }
+    Ok(buffer)
+}
+
 pub(super) fn create_texture_resources(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
     source: (gltf::Gltf, Vec<u32>),
+    cache: Option<&std::path::Path>,
     parts: &[model_core::loader::MeshPart],
     vertices: &[Vertex],
     mip_chain: &MipChain,
-) -> Result<(wgpu::Texture, wgpu::BindGroup, DeferredLight)> {
+) -> Result<super::progressive::Textures> {
     let mut load_tick = crate::backend::LoadTick::start();
-    let limit = device
-        .limits()
-        .max_texture_dimension_2d
-        .min(crate::loader::TEXTURE_SIZE);
+    let limit = texture_cap(device.limits().max_texture_dimension_2d, source.1.len(), false);
     let (texture_size, texture_pixels) =
-        crate::loader::base_color_layers(&source.0, &source.1, 1 << limit.ilog2())?;
-    let material = super::material::views(device, queue, Some((&source.0, parts)), &|| false)?;
+        model_core::loader::cached_layers(&source.0, &source.1, limit, cache, || false)?;
+    let material = super::material::views(device, queue, Some((&source.0, parts, cache)), &|| false)?;
     drop(source);
     load_tick.mark("decode+resize");
     upload_layers(
@@ -272,7 +302,7 @@ pub(super) fn upload_layers(
     texture_size: u32,
     texture_pixels: Vec<Vec<u8>>,
     material: [wgpu::TextureView; 4],
-) -> Result<(wgpu::Texture, wgpu::BindGroup, DeferredLight)> {
+) -> Result<super::progressive::Textures> {
     let mut load_tick = crate::backend::LoadTick::start();
     let texture_layers = texture_pixels.len() as u32;
     anyhow::ensure!(
@@ -290,7 +320,33 @@ pub(super) fn upload_layers(
     if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
         println!("[load] {texture_layers} layers at {texture_size}px");
     }
+    let Some(texture_array) = super::shared_color::acquire(device, texture_size, &texture_pixels, || {
+        upload_color(device, queue, mip_chain, texture_size, &texture_pixels)
+    })? else {
+        anyhow::ensure!(texture_size > 256, "GPU 显存不足，无法创建 {texture_layers} 层 {texture_size}px 贴图数组");
+        let next = texture_size / 2;
+        eprintln!("[GPU] 显存不足，基础色贴图降级 {texture_size} → {next}px");
+        let smaller = texture_pixels.into_iter().map(|pixels| {
+            let image = image::RgbaImage::from_raw(texture_size, texture_size, pixels)
+                .context("基础色贴图尺寸无效")?;
+            Ok(image::imageops::resize(&image, next, next, image::imageops::FilterType::Triangle).into_raw())
+        }).collect::<Result<Vec<_>>>()?;
+        return upload_layers(device, queue, layout, vertices, mip_chain, next, smaller, material);
+    };
+    load_tick.mark("base colour + mips");
+    finish_layers(device, queue, layout, texture_size, texture_pixels, material, texture_array)
+}
+
+fn upload_color(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mip_chain: &MipChain,
+    texture_size: u32,
+    texture_pixels: &[Vec<u8>],
+) -> Result<Option<wgpu::Texture>> {
+    let texture_layers = texture_pixels.len() as u32;
     let mip_levels = mip_level_count(texture_size);
+    let allocation = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let texture_array = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("character-preview-base-color-array"),
         size: wgpu::Extent3d {
@@ -308,7 +364,12 @@ pub(super) fn upload_layers(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    if pollster::block_on(allocation.pop()).is_some() {
+        return Ok(None);
+    }
+    let mut pending = 0;
     for (layer, pixels) in texture_pixels.iter().enumerate() {
+        let upload = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture_array,
@@ -332,10 +393,30 @@ pub(super) fn upload_layers(
                 depth_or_array_layers: 1,
             },
         );
+        pending += pixels.len();
+        // Retire staging buffers before queuing another large batch.
+        if pending >= 32 * 1024 * 1024 {
+            queue.submit([]);
+            device.poll(wgpu::PollType::wait_indefinitely())?;
+            pending = 0;
+        }
+        anyhow::ensure!(pollster::block_on(upload.pop()).is_none(), "GPU 显存不足，上传第 {} 层贴图失败", layer + 1);
     }
-    // Illumination map: the baked light of a "baked" base-colour export,
-    // divided back out so the studio modes can show a readable albedo.
-    load_tick.mark("upload enqueue");
+    mip_chain.generate(device, queue, &texture_array, texture_layers, mip_levels);
+    Ok(Some(texture_array))
+}
+
+fn finish_layers(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    texture_size: u32,
+    texture_pixels: Vec<Vec<u8>>,
+    material: [wgpu::TextureView; 4],
+    texture_array: super::shared_color::SharedColor,
+) -> Result<super::progressive::Textures> {
+    let mut load_tick = crate::backend::LoadTick::start();
+    let texture_layers = texture_pixels.len() as u32;
     let illumination = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("character-preview-illumination-array"),
         size: wgpu::Extent3d {
@@ -370,14 +451,12 @@ pub(super) fn upload_layers(
         anisotropy_clamp: 16,
         ..Default::default()
     });
-    let texture_view = texture_array.create_view(&wgpu::TextureViewDescriptor {
+    let texture_view = texture_array.texture.create_view(&wgpu::TextureViewDescriptor {
         label: Some("character-preview-texture-array-view"),
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     });
-    // Sampling a mipped texture removes the shimmering the old single-level
-    // array caused, so the chain is generated for every model.
-    mip_chain.generate(device, queue, &texture_array, texture_layers, mip_levels);
+    // Each renderer binds its own mutable illumination alongside the shared colour.
     let texture_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("character-preview-texture-group"),
         layout,
@@ -412,7 +491,7 @@ pub(super) fn upload_layers(
             },
         ],
     });
-    load_tick.mark("mip submit");
+    load_tick.mark("material bindings");
     let light = DeferredLight::new(illumination, queue, texture_pixels, texture_size);
     load_tick.mark("preview samples");
     Ok((texture_array, texture_group, light))
@@ -452,7 +531,7 @@ fn native_vs_upscaled() -> Result<()> {
         super::material::views(
             &gpu.device,
             &gpu.queue,
-            Some((&file, &loaded.parts)),
+            Some((&file, &loaded.parts, None)),
             &|| false,
         )?,
     )?;

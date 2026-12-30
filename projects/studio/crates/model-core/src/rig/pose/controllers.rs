@@ -97,12 +97,15 @@ pub struct ControllerDef {
     pub ik_chain: Option<[&'static str; 3]>,
 }
 
-pub static CONTROLLERS: [ControllerDef; 27] = [
+pub static CONTROLLERS: [ControllerDef; 30] = [
     ControllerDef { id: "root", label: "root", group: ControllerGroup::Body, kind: ControllerKind::Ellipse, side: ControllerSide::Center, bone: "root.x", anchor_bone: "root.x", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: true, ik_chain: None },
     ControllerDef { id: "cog", label: "骨盆 · COG", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "root.x", anchor_bone: "root.x", anchor_t: 1.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: None },
-    ControllerDef { id: "spine_01", label: "腰 · spine_01", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_02.x", anchor_bone: "spine_02.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
-    ControllerDef { id: "spine_02", label: "背 · spine_02", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_03.x", anchor_bone: "spine_03.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "spine_01", label: "腰 · spine_01", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_01.x", anchor_bone: "spine_01.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "spine_02", label: "背 · spine_02", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_02.x", anchor_bone: "spine_02.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
     ControllerDef { id: "chest", label: "胸 · chest", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "spine_03.x", anchor_bone: "spine_03.x", anchor_t: 0.0, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "neck", label: "颈 · neck", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "neck.x", anchor_bone: "neck.x", anchor_t: 0.35, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "shoulder_l", label: "肩 · 左", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Left, bone: "shoulder.l", anchor_bone: "shoulder.l", anchor_t: 0.75, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
+    ControllerDef { id: "shoulder_r", label: "肩 · 右", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Right, bone: "shoulder.r", anchor_bone: "shoulder.r", anchor_t: 0.75, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
     ControllerDef { id: "head", label: "头 · head", group: ControllerGroup::Body, kind: ControllerKind::Ring, side: ControllerSide::Center, bone: "head.x", anchor_bone: "head.x", anchor_t: 0.45, can_rotate: true, can_move: false, can_scale: false, ik_chain: None },
     ControllerDef { id: "hand_l", label: "手 IK · 左", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Left, bone: "hand.l", anchor_bone: "hand.l", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["c_arm_twist_offset.l", "forearm_stretch.l", "hand.l"]) },
     ControllerDef { id: "hand_r", label: "手 IK · 右", group: ControllerGroup::Body, kind: ControllerKind::Box, side: ControllerSide::Right, bone: "hand.r", anchor_bone: "hand.r", anchor_t: 0.0, can_rotate: true, can_move: true, can_scale: false, ik_chain: Some(["c_arm_twist_offset.r", "forearm_stretch.r", "hand.r"]) },
@@ -614,36 +617,28 @@ pub fn apply_finger_controllers(bind: &RigBind, pose: &mut PoseState, values: &C
         for finger in 0..5 {
             let segments = FINGER_BONES[side][finger];
             let curl = clamp01(values.finger_curl[side][finger]);
+            // Studio's curl slider supplies independent FK angles. ARP's
+            // additional grasp/bend channels stay neutral until explicitly set.
+            let degrees = if finger == 0 { [15.0, 30.0, 35.0] } else { FIST_DEGREES };
+            let flex = degrees.map(|angle| angle * CURL_SIGN * curl);
+            let mut xyz = flex.map(|x| [x, 0.0, 0.0]);
             if finger == 0 {
                 let opposition = clamp01(values.thumb_opposition[side]);
-                let swing_sign = opposition_sign(bind, side == 0);
-                let thumb_angles = [
-                    [
-                        OPPOSITION_ABDUCT * CURL_SIGN * opposition + 15.0 * CURL_SIGN * curl,
-                        0.0,
-                        OPPOSITION_SWING * swing_sign * opposition,
-                    ],
-                    [
-                        OPPOSITION_FLEX[0] * CURL_SIGN * opposition + 30.0 * CURL_SIGN * curl,
-                        0.0,
-                        0.0,
-                    ],
-                    [
-                        OPPOSITION_FLEX[1] * CURL_SIGN * opposition + 35.0 * CURL_SIGN * curl,
-                        0.0,
-                        0.0,
-                    ],
-                ];
-                for (segment, angles) in segments.iter().zip(thumb_angles) {
-                    if let Some(index) = bind.bone_index(segment) {
-                        pose.angles[index] = angles;
-                    }
+                let extra = [OPPOSITION_ABDUCT, OPPOSITION_FLEX[0], OPPOSITION_FLEX[1]];
+                for (angles, degrees) in xyz.iter_mut().zip(extra) {
+                    angles[0] += degrees * CURL_SIGN * opposition;
                 }
-            } else {
-                for (segment, degree) in segments.iter().zip(FIST_DEGREES) {
-                    if let Some(index) = bind.bone_index(segment) {
-                        pose.angles[index] = [degree * CURL_SIGN * curl, 0.0, 0.0];
-                    }
+                xyz[0][2] = OPPOSITION_SWING * opposition_sign(bind, side == 0) * opposition;
+            }
+            if pose.solve_arp_finger_xyz(bind, (side, finger), xyz, 0.0, 0.0, 1.0) {
+                continue;
+            }
+            // Preserve partial chains without propagating invalid slider values.
+            for (segment, angles) in segments.iter().zip(xyz) {
+                if let Some(index) = bind.bone_index(segment)
+                    && angles.iter().all(|a| a.is_finite())
+                {
+                    pose.angles[index] = angles;
                 }
             }
         }
@@ -661,6 +656,13 @@ pub fn solve_two_bone_ik(
     chain: [&str; 3],
     target: Vec3,
     default_pole: Vec3,
+) {
+    solve_with_foot_parent(bind, pose, chain, target, default_pole, None);
+}
+
+fn solve_with_foot_parent(
+    bind: &RigBind, pose: &mut PoseState, chain: [&str; 3], target: Vec3,
+    default_pole: Vec3, foot_parent: Option<glam::Mat4>,
 ) {
     let (Some(root), Some(mid), Some(end)) = (
         bind.bone_index(chain[0]),
@@ -706,7 +708,11 @@ pub fn solve_two_bone_ik(
             default_pole
         } else if leg {
             let rest_axis = Mat3::from_mat4(joints[end]).transpose() * end_rotation;
-            target + end_rotation * pose.ik_offset(end).1 * rest_axis.transpose() * (pole_rest - c) - s
+            // c_leg_pole is parented to c_foot_ik, upstream of the roll cursor.
+            foot_parent.map_or_else(
+                || target + end_rotation * pose.ik_offset(end).1 * rest_axis.transpose() * (pole_rest - c),
+                |parent| parent.transform_point3(pole_rest),
+            ) - s
         } else {
             bind.bone_index("root.x").map_or(pole_rest, |i| joints[i].transform_point3(pole_rest)) - s
         }
@@ -774,6 +780,9 @@ pub fn ik_end_position(bind: &RigBind, pose: &PoseState, chain: [&str; 3]) -> Op
 }
 
 mod arp_ik;
+mod arp_finger;
+mod arp_foot;
+pub use arp_foot::{ArpFootPivot, ArpFootRoll};
 
 #[cfg(test)]
 mod tests;

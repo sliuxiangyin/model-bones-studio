@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) struct SkinView {
     pub(super) mode: u32,
+    validator: bool,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     group: Option<wgpu::BindGroup>,
@@ -115,6 +116,7 @@ impl SkinView {
                     },
                     count: None,
                 },
+                full_skin::entry(),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -138,6 +140,7 @@ impl SkinView {
         });
         Self {
             mode: 0,
+            validator: false,
             layout,
             pipeline,
             group: None,
@@ -151,6 +154,10 @@ impl SkinView {
 
 impl GpuRenderer {
     /// 0 selection tint, 1 selected weight, 2 dominant joint, 3 stretch, 4 off.
+    pub(crate) fn validator_overlay(&mut self, active: bool) {
+        self.skin.validator = active;
+    }
+
     pub fn set_skin_view(&mut self, mode: u32) {
         self.skin.mode = if matches!(mode, 2 | 3) && !self.supports_triangle_view() {
             4
@@ -176,6 +183,8 @@ impl GpuRenderer {
         } else {
             mode
         };
+        // Mode 5 reuses triangle drawing but highlights all four validator metrics on clothing too.
+        let mode = if self.skin.validator && mode == 3 { 5 } else { mode };
         if self.cached_weight_heat != Some((selected, mode)) {
             let uniform = WeightHeatUniform { selected, mode };
             self.queue
@@ -204,6 +213,10 @@ impl GpuRenderer {
                         wgpu::BindGroupEntry {
                             binding: 1,
                             resource: self.vertex_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: self.full_skin.buffer.as_entire_binding(),
                         },
                     ],
                 })

@@ -12,5 +12,6 @@ pub(crate) mod inspector;
 pub(crate) mod model_picker;
 pub(crate) mod palette;
 pub(crate) mod panels;
+pub(crate) mod bottom;
 pub(crate) mod shell;
 pub(crate) mod widgets;

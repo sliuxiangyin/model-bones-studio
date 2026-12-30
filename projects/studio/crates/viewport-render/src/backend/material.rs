@@ -1,6 +1,7 @@
 //! Linear normal XY / roughness / metallic maps. The base-colour array stays sRGB.
-use model_core::loader::{MeshPart, base_color_layers};
+use model_core::loader::{MeshPart, cached_layers};
 use std::collections::HashMap;
+use std::path::Path;
 use wgpu::{TextureFormat as Format, TextureViewDimension as Dim};
 
 pub(super) fn layout(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -81,9 +82,9 @@ fn write(q: &wgpu::Queue, t: &wgpu::Texture, z: u32, bytes: &[u8]) {
         size,
     );
 }
-fn map(file: &gltf::Gltf, id: Option<u32>, size: u32) -> Option<Vec<u8>> {
+fn map(file: &gltf::Gltf, id: Option<u32>, size: u32, cache: Option<&Path>) -> Option<Vec<u8>> {
     let id = id?;
-    match base_color_layers(file, &[id], size) {
+    match cached_layers(file, &[id], size, cache, || false) {
         Ok((edge, mut layers)) => {
             let bytes = layers.pop()?;
             if edge == size {
@@ -110,7 +111,7 @@ fn key(layer: u32, rough: f32, metal: f32) -> u32 {
 pub(super) fn views(
     device: &wgpu::Device,
     q: &wgpu::Queue,
-    source: Option<(&gltf::Gltf, &[MeshPart])>,
+    source: Option<(&gltf::Gltf, &[MeshPart], Option<&Path>)>,
     cancel: &dyn Fn() -> bool,
 ) -> anyhow::Result<[wgpu::TextureView; 4]> {
     let parts = source.map_or(&[][..], |s| s.1);
@@ -126,7 +127,7 @@ pub(super) fn views(
     );
     let mut indices = vec![key(0, 0.65, 0.); rows * 2048];
     let mut slots = HashMap::new();
-    if let Some((file, _)) = source {
+    if let Some((file, _, _cache)) = source {
         let nodes: Vec<_> = file.nodes().collect();
         for part in parts {
             let Some(prim) = nodes
@@ -177,11 +178,11 @@ pub(super) fn views(
     let maps = texture(device, Format::Rgba8Unorm, size, size, layers, false);
     let mut packed = [128u8, 128, 255, 255].repeat((size * size) as usize);
     write(q, &maps, 0, &packed);
-    if let Some((file, _)) = source {
+    if let Some((file, _, _cache)) = source {
         for ((n, m, s), layer) in slots {
             anyhow::ensure!(!cancel(), "material load cancelled");
-            let normal = map(file, n, size);
-            let mr = map(file, m, size);
+            let normal = map(file, n, size, _cache);
+            let mr = map(file, m, size, _cache);
             let scale = f32::from_bits(s);
             for (i, pixel) in packed.chunks_exact_mut(4).enumerate() {
                 let mut xy = [128, 128];

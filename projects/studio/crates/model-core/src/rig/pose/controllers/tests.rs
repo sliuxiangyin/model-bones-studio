@@ -1,6 +1,42 @@
 use super::*;
 use crate::skeleton::{DraftSkeleton, RigStatus, SkeletonBone};
 
+#[test]
+#[ignore = "requires an isolated annotated ARP model and ARP_HAND_MATRICES"]
+fn hand_controller_matrices() -> anyhow::Result<()> {
+    let output = std::env::var("ARP_HAND_MATRICES")?;
+    let path = crate::runtime::test_model_path()?;
+    let mut loaded = crate::loader::load_glb(&path)?;
+    crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?;
+    let bind = RigBind::build(&loaded.skeleton);
+    let mut cases = std::collections::BTreeMap::new();
+    for side in 0..2 {
+        for digit in 0..7 {
+            for step in 1..=4 {
+                let amount = step as f32 / 4.0;
+                let mut values = ControllerValues::default();
+                match digit {
+                    5 => values.finger_curl[side] = [amount; 5],
+                    6 => values.thumb_opposition[side] = amount,
+                    _ => values.finger_curl[side][digit] = amount,
+                }
+                let mut pose = PoseState::rest(bind.bone_count());
+                apply_finger_controllers(&bind, &mut pose, &values);
+                let matrices = compute_joint_matrices(&bind, &pose);
+                assert!(matrices.iter().all(|m| m.is_finite()));
+                let mut row = std::collections::BTreeMap::new();
+                for bone in &loaded.skeleton.bones {
+                    let m = matrices[bind.bone_index(&bone.name).unwrap()];
+                    row.insert(&bone.name, m.to_cols_array());
+                }
+                cases.insert(format!("{side}-{digit}-{step}"), row);
+            }
+        }
+    }
+    std::fs::write(output, serde_json::to_vec(&cases)?)?;
+    Ok(())
+}
+
 fn bone(name: &str, parent: Option<&str>, head: Vec3) -> SkeletonBone {
     SkeletonBone {
         name: name.to_string(),
@@ -33,8 +69,8 @@ fn controller_table_is_unique_and_split() {
     let mut ids: Vec<&str> = CONTROLLERS.iter().map(|def| def.id).collect();
     ids.sort_unstable();
     ids.dedup();
-    assert_eq!(ids.len(), 27);
-    assert_eq!(controllers_in_group(ControllerGroup::Body).count(), 10);
+    assert_eq!(ids.len(), 30);
+    assert_eq!(controllers_in_group(ControllerGroup::Body).count(), 13);
     assert_eq!(controllers_in_group(ControllerGroup::Face).count(), 7);
     assert_eq!(controllers_in_group(ControllerGroup::Hand).count(), 10);
     assert_eq!(
@@ -46,6 +82,9 @@ fn controller_table_is_unique_and_split() {
         Some((1, 0))
     );
     assert_eq!(finger_slot(controller_by_id("head").expect("head")), None);
+    assert_eq!(controller_by_id("spine_01").expect("spine_01").bone, "spine_01.x");
+    assert_eq!(controller_by_id("spine_02").expect("spine_02").bone, "spine_02.x");
+    assert_eq!(controller_by_id("chest").expect("chest").bone, "spine_03.x");
     for def in &CONTROLLERS {
         assert!(
             crate::config::BoneName::parse(def.bone).is_some() || def.bone.contains('.'),
@@ -338,6 +377,107 @@ fn arp_ik_translation_matches_blender() {
 }
 
 #[test]
+#[ignore = "requires isolated Petite workspace with combined dental regions"]
+fn combined_dental_follows_cog() -> anyhow::Result<()> {
+    let path = crate::runtime::test_model_path()?;
+    let mut loaded = crate::loader::load_glb(&path)?;
+    crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?;
+    let bind = RigBind::build(&loaded.skeleton);
+    let mut pose = PoseState::rest(bind.bone_count());
+    pose.apply_arp_cog(&bind, Vec3::new(0., 0.1, -0.25), Mat3::IDENTITY);
+    let mats = compute_joint_matrices(&bind, &pose);
+    let head = mats[bind.bone_index("head.x").unwrap()];
+    let mut count = 0;
+    let mut worst = 0f32;
+    for region in &loaded.face_options.regions {
+        let p = loaded.parts.iter().find(|p| p.source_node == region.node && p.primitive == region.primitive).unwrap();
+        let mut joints = std::collections::BTreeSet::new();
+        for &i in &region.vertices {
+            let v = &loaded.vertices[p.vertex_start + i as usize];
+            let a = crate::face_bones::glb_point_to_sha(Vec3::from_array(v.position));
+            let mut b = Vec3::ZERO;
+            for (j, w) in v.joints.into_iter().zip(v.weights) {
+                if w > 0. {
+                    joints.insert(&bind.names[j as usize]);
+                    b += mats[j as usize].transform_point3(a) * w;
+                }
+            }
+            worst = worst.max(b.distance(head.transform_point3(a)));
+            count += 1;
+        }
+        eprintln!("{} {:?} {}", region.kind, joints, region.vertices.len());
+    }
+    eprintln!("dental max deviation mm {}", worst * 1000.);
+    assert_eq!(count, 83691);
+    assert!(worst < 1e-5);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires isolated Petite-01-game workspace with hand landmarks"]
+fn audit_arm_skin() -> anyhow::Result<()> {
+    let path = crate::runtime::test_model_path()?;
+    let mut loaded = crate::loader::load_glb(&path)?;
+    crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?;
+    let bind = RigBind::build(&loaded.skeleton);
+    let part = loaded.parts.iter().find(|p| p.is_body).unwrap();
+    assert_eq!(part.vertex_count, 70241);
+    assert_eq!(loaded.full_skin.range(..part.vertex_count).count(), 5669);
+    assert_eq!(loaded.full_skin.values().map(Vec::len).max(), Some(8));
+    for (id, axis) in [("hand_l", Vec3::X), ("hand_r", -Vec3::X)] {
+        let mut pose = PoseState::rest(bind.bone_count());
+        let chain = controller_by_id(id).unwrap().ik_chain.unwrap();
+        let [a, b, c] = chain.map(|n| bind.bone_head(bind.bone_index(n).unwrap()));
+        let target = a + axis * (a.distance(b) + b.distance(c));
+        solve_two_bone_ik(&bind, &mut pose, chain, target, Vec3::Y);
+        let mats = compute_joint_matrices(&bind, &pose);
+        assert!(mats[bind.bone_index(chain[2]).unwrap()].transform_point3(c).distance(target) < 0.001);
+        let point = |i: u32| {
+            let v = &loaded.vertices[i as usize];
+            let p = crate::face_bones::glb_point_to_sha(Vec3::from_array(v.position));
+            let mut d = Vec3::ZERO;
+            if let Some(row) = loaded.full_skin.get(&(i as usize - part.vertex_start)) {
+                for &(j, w) in row { d += (mats[j].transform_point3(p) - p) * w; }
+            } else {
+                for (&j, &w) in v.joints.iter().zip(&v.weights) {
+                    if w > 0.0 { d += (mats[j as usize].transform_point3(p) - p) * w; }
+                }
+            }
+            assert!(d.is_finite());
+            (p, p + d)
+        };
+        let mut face = 0.0_f32;
+        let mut shoulder = 0.0_f32;
+        let indices = &loaded.indices[part.index_start..part.index_start + part.index_count];
+        for t in indices.chunks_exact(3) {
+            for i in 0..3 {
+                let (p, q) = point(t[i]);
+                let (r, s) = point(t[(i + 1) % 3]);
+                if p.z > a.z + 0.1 && p.x.abs() < 0.1 {
+                    face = face.max(p.distance(q));
+                }
+                if p.distance(a) < 0.14 {
+                    shoulder = shoulder.max(q.distance(s) - p.distance(r));
+                }
+            }
+        }
+        if let Some(dir) = std::env::var_os("ARP_POSE_AUDIT_DIR") {
+            let matrices: std::collections::BTreeMap<_, _> = bind.names.iter().zip(&mats)
+                .map(|(name, m)| (name, m.to_cols_array_2d())).collect();
+            let path = std::path::PathBuf::from(dir).join(format!("{id}.json"));
+            std::fs::write(path, serde_json::to_vec(&(a.to_array(), matrices))?)?;
+        }
+        eprintln!("{id} face={face} shoulder={shoulder}");
+        assert!(face <= 0.00001, "{id}: face moved by {face}");
+        // Blender ARP 3.78.46, untruncated PSEUDO_VOXELS Sharp 7.
+        // Fitted body + Sand track shorts + Sand crop top, selected together.
+        let expected = if id == "hand_l" { 0.0089272 } else { 0.0095413 };
+        assert!((shoulder - expected).abs() < 0.00001, "{id}: {shoulder}");
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires the nren-12_preview audit workspace with both hand annotations"]
 fn arp_ik_on_loaded_character() -> anyhow::Result<()> {
     let path = crate::runtime::test_model_path()?;
@@ -393,31 +533,176 @@ fn arp_ik_on_loaded_character() -> anyhow::Result<()> {
 // Compare the entire ARP deform palette on identical runtime vertices/weights.
 // This isolates pose differences from automatic weight assignment differences.
 #[test]
+#[ignore = "requires ARP_POSE_CAPTURE from pose-foot-ten.json and its dump.json"]
+fn arp_foot_roll_params_match_blender() -> anyhow::Result<()> {
+    use crate::arp::body_markers::BodyMarkers;
+    use crate::arp::body_source::default_options;
+    use crate::arp::foot_roll;
+    use crate::arp::pipeline::build_rig;
+    let capture_path = std::env::var("ARP_POSE_CAPTURE")?;
+    let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(&capture_path)?)?;
+    let dump: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        std::path::Path::new(&capture_path).with_file_name("dump.json"),
+    )?)?;
+    let mut markers = BodyMarkers::new();
+    for (name, value) in dump["auto_markers"].as_object().unwrap() {
+        markers.insert(name.clone(), Vec3::from_array(serde_json::from_value(value.clone())?));
+    }
+    let foot_dir = [
+        Vec3::from_array(serde_json::from_value(dump["foot_dir"]["left"].clone())?),
+        Vec3::from_array(serde_json::from_value(dump["foot_dir"]["right"].clone())?),
+    ];
+    let scale = dump["rig_scale"].as_f64().unwrap() as f32;
+    let options = default_options(true, scale);
+    let rig = build_rig(&markers, foot_dir, &options).unwrap();
+    let matrix = |v: &serde_json::Value| {
+        let mut rows: [[f32; 4]; 4] = serde_json::from_value(v.clone()).unwrap();
+        for row in &mut rows[..3] { row[3] *= scale; }
+        glam::Mat4::from_cols_array_2d(&rows).transpose()
+    };
+    for side in ["l", "r"] {
+        let generated = foot_roll::from_rig(&rig, scale, side).unwrap();
+        for (pivot, stem, bank) in [
+            (generated.banks[0], "foot_bank_01", true),
+            (generated.banks[1], "foot_bank_02", true),
+            (generated.heel, "foot_heel", false),
+            (generated.tip, "toes_end", false),
+        ] {
+            let name = format!("{stem}.{side}");
+            let b = &capture["bones"][&name];
+            let rest = matrix(&b["rest"]);
+            let c = &b["constraints"][0];
+            let limit = &b["constraints"][1];
+            let (src, dst, axis) = if bank {
+                ("z", "y", rest.y_axis.truncate())
+            } else {
+                ("x", "x", rest.x_axis.truncate())
+            };
+            let range = |node: &serde_json::Value, prefix: &str, suffix: &str| {
+                ["min", "max"].map(|k| node[format!("{prefix}{k}_{suffix}")].as_f64().unwrap() as f32)
+            };
+            let input = range(c, "from_", src);
+            let output = range(c, "to_", &format!("{dst}_rot"));
+            let limits = range(limit, "", dst);
+            let check = |field: &str, got: f32, want: f32| {
+                assert!((got - want).abs() < 1e-4, "{name} {field}: {got} vs {want}");
+            };
+            for k in 0..3 {
+                check(&format!("center{k}"), pivot.center[k], rest.w_axis[k]);
+                check(&format!("axis{k}"), pivot.axis[k], axis[k]);
+            }
+            for k in 0..2 {
+                check(&format!("input{k}"), pivot.input[k], input[k]);
+                check(&format!("output{k}"), pivot.output[k], output[k]);
+                check(&format!("limit{k}"), pivot.limits[k], limits[k]);
+            }
+            assert_eq!(pivot.extrapolate, c["use_motion_extrapolate"].as_bool().unwrap(), "{name} extrapolate");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires ARP_POSE_CAPTURE from arp_pose_dependencies.py and its matching model"]
 fn arp_ik_vertex_replay() -> anyhow::Result<()> {
+    replay_character(false)
+}
+
+#[test]
+#[ignore = "diagnostic only: isolate rest-axis differences using ARP_POSE_CAPTURE"]
+fn arp_reference_axes_replay() -> anyhow::Result<()> {
+    anyhow::ensure!(std::env::var_os("ARP_VOLUME_DIR").is_none(), "do not overwrite Studio matrices");
+    replay_character(true)
+}
+
+fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
     use glam::Mat4;
     let path = crate::runtime::test_model_path()?;
     let mut loaded = crate::loader::load_glb(&path)?;
     crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?;
-    let bind = RigBind::build(&loaded.skeleton);
-    let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(std::env::var("ARP_POSE_CAPTURE")?)?)?;
-    let cases: serde_json::Value = serde_json::from_slice(include_bytes!(
+    let capture_path = std::env::var("ARP_POSE_CAPTURE")?;
+    let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(&capture_path)?)?;
+    // Only rest bases and input channels belong here. The bundled translation
+    // fixture has another character's limb lengths and control origins.
+    let mut cases: serde_json::Value = serde_json::from_slice(include_bytes!(
         "../../../../../../../../assets/arp/ik_translation_fixture.json"
     ))?;
+    for id in ["hand_l", "hand_r", "foot_l", "foot_r"] {
+        let (limb, side) = id.split_once('_').unwrap();
+        let key = format!("c_{limb}_ik.{side}");
+        let basis = |name: &str| capture["bones"][name]["rest"].as_array().unwrap()[..3].to_vec();
+        let inputs = capture["inputs"][&key].as_array().unwrap();
+        assert_eq!(inputs.len(), if limb == "hand" { 11 } else { 10 });
+        cases[id]["control"] = basis(&key).into();
+        cases[id]["shoulder"] = basis(&format!("c_shoulder.{side}")).into();
+        for channel in ["inputs", "rotations", "shoulders"] {
+            cases[id][channel] = capture[channel][&key].clone();
+        }
+    }
     let scale = capture["world"][0][0].as_f64().unwrap() as f32;
+    // 脚部支点由 Studio 按 ARP 原版公式从骨架生成，Blender 采样只用于对照。
+    let dump: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        std::path::Path::new(&capture_path).with_file_name("dump.json"),
+    )?)?;
+    let mut markers = crate::arp::body_markers::BodyMarkers::new();
+    for (name, value) in dump["auto_markers"].as_object().unwrap() {
+        markers.insert(name.clone(), Vec3::from_array(serde_json::from_value(value.clone())?));
+    }
+    let foot_dir = [
+        Vec3::from_array(serde_json::from_value(dump["foot_dir"]["left"].clone())?),
+        Vec3::from_array(serde_json::from_value(dump["foot_dir"]["right"].clone())?),
+    ];
+    let options = crate::arp::body_source::default_options(true, scale);
+    let arp_rig = crate::arp::pipeline::build_rig(&markers, foot_dir, &options).unwrap();
+    let generated_rolls = [
+        crate::arp::foot_roll::from_rig(&arp_rig, scale, "l").unwrap(),
+        crate::arp::foot_roll::from_rig(&arp_rig, scale, "r").unwrap(),
+    ];
     let matrix = |v: &serde_json::Value| {
         let mut rows: [[f32; 4]; 4] = serde_json::from_value(v.clone()).unwrap();
         for row in &mut rows[..3] { row[3] *= scale; }
         Mat4::from_cols_array_2d(&rows).transpose()
     };
+    if reference_axes {
+        for bone in &mut std::sync::Arc::make_mut(&mut loaded.skeleton).bones {
+            let source = &capture["bones"][&bone.name];
+            if source["deform"] == true {
+                bone.axes = Mat3::from_mat4(matrix(&source["rest"]));
+            }
+        }
+    }
+    let bind = RigBind::build(&loaded.skeleton);
     let bones: Vec<_> = capture["bones"].as_object().unwrap().iter()
         .filter(|(_, b)| b["deform"] == true)
-        .map(|(name, b)| (bind.bone_index(name).unwrap(), name, matrix(&b["rest"]).inverse()))
+        .map(|(name, b)| {
+            let index = bind.bone_index(name).unwrap_or_else(|| panic!(
+                "missing ARP deform bone {name}, check MODEL_BONES_STUDIO_WORKDIR and hand annotations"
+            ));
+            let rest = matrix(&b["rest"]);
+            let offset = bind.bone_head(index).distance(rest.w_axis.truncate()) / scale;
+            assert!(offset < 0.0001,
+                "{name} rest offset {offset}, check MODEL_BONES_STUDIO_WORKDIR and ARP_POSE_CAPTURE");
+            (index, name, rest.inverse())
+        })
         .collect();
     assert_eq!(bones.len(), 68);
     let vertices: Vec<_> = loaded.parts.iter().filter(|part| part.is_body)
         .flat_map(|p| &loaded.vertices[p.vertex_start..p.vertex_start + p.vertex_count]).collect();
     assert!(!vertices.is_empty());
+    let samples: Vec<_> = vertices.iter().enumerate().map(|(body, vertex)| {
+        let p = crate::face_bones::glb_point_to_sha(Vec3::from_array(vertex.position));
+        let row = loaded.full_skin.get(&body).cloned().unwrap_or_else(|| {
+            vertex.joints.iter().zip(&vertex.weights)
+                .filter_map(|(&j, &w)| (w > 0.).then_some((j as usize, w))).collect()
+        });
+        (p, row)
+    }).collect();
+    eprintln!("{} body vertices, {} extended rows", samples.len(), loaded.full_skin.len());
+    for group in ["sequence_cases", "switch_cases", "thumb_cases", "twist_cases", "finger_cases"] {
+        if capture.get(group).is_some() {
+            super::arp_finger::replay(&bind, &bones, &samples, &capture, group, scale, matrix)?;
+        }
+    }
     if let Some(modes) = capture["mode_cases"].as_array() {
         assert_eq!(modes.len(), 16);
         let mut pose = PoseState::rest(bind.bone_count());
@@ -446,12 +731,10 @@ fn arp_ik_vertex_replay() -> anyhow::Result<()> {
                 worst[0] = worst[0].max(pos);
                 worst[1] = worst[1].max(rot);
             }
-            for vertex in &vertices {
-                let p = crate::face_bones::glb_point_to_sha(Vec3::from_array(vertex.position));
+            for (p, row) in &samples {
                 let mut delta = Vec3::ZERO;
-                for (&joint, &weight) in vertex.joints.iter().zip(&vertex.weights) {
-                    let j = joint as usize;
-                    if weight > 0.0 { delta += (actual[j].transform_point3(p) - reference[j].transform_point3(p)) * weight; }
+                for &(j, w) in row {
+                    delta += (actual[j].transform_point3(*p) - reference[j].transform_point3(*p)) * w;
                 }
                 assert!(delta.is_finite());
                 worst[2] = worst[2].max(delta.length() / scale);
@@ -461,21 +744,93 @@ fn arp_ik_vertex_replay() -> anyhow::Result<()> {
         assert!(worst[0] < 0.0001 && worst[1] < 0.001 && worst[2] < 0.0001);
     }
     if let Some(body) = capture["body_cases"].as_array() {
-        assert_eq!(body.len(), 4);
+        let mut labels: Vec<_> = body.iter().map(|c| c["label"].as_str().unwrap()).collect();
+        labels.sort_unstable();
+        let extended = labels.len() == 6;
+        if extended {
+            assert_eq!(labels, ["chest", "combined", "spine_01", "spine_02", "squat", "turn"]);
+        } else {
+            assert_eq!(labels, ["chest", "combined", "squat", "turn"]);
+        }
+        let upper = capture["upper_cases"].as_array();
+        if let Some(cases) = upper {
+            assert_eq!(cases.len(), 12);
+        }
         let mut worst = [0.0_f32; 3];
-        for case in body {
+        let mut foot_worst = [0.0_f32; 3];
+        let feet = capture["foot_cases"].as_array();
+        if let Some(cases) = feet { assert!([6, 10].contains(&cases.len())); }
+        let combos = capture["foot_combos"].as_array();
+        if let Some(items) = combos { assert_eq!(items.len(), 8); }
+        let mut combo_worst = [0.0_f32; 3];
+        for case in body.iter().chain(upper.into_iter().flatten()).chain(feet.into_iter().flatten())
+            .chain(combos.into_iter().flatten()) {
             let label = case["label"].as_str().unwrap();
             let frame = &capture["frames"][label];
-            let input = |key: &str| case[key].as_f64().unwrap() as f32;
+            let input = |key: &str| if case["inputs"].is_array() || case["control"].is_string() { 0.0 } else { case[key].as_f64().unwrap() as f32 };
             let mut pose = PoseState::rest(bind.bone_count());
+            let combo = case["cursor"].is_array();
+            let worst = if combo { &mut combo_worst } else if case["control"].is_string() { &mut foot_worst } else { &mut worst };
+            let check_stages = |side: &str, stages: [Mat4; 4]| {
+                let ik = format!("c_foot_ik.{side}");
+                let parent = matrix(&frame[&ik]) * matrix(&capture["bones"][&ik]["rest"]).inverse();
+                for (stem, stage) in ["foot_bank_01", "foot_bank_02", "foot_heel", "toes_end"].into_iter().zip(stages) {
+                    let name = format!("{stem}.{side}");
+                    let diff = parent * stage * matrix(&capture["bones"][&name]["rest"]) - matrix(&frame[&name]);
+                    assert!(diff.to_cols_array().iter().all(|v| v.abs() < 0.0001), "{label} {name} {diff:?}");
+                }
+            };
+            if let Some(control) = case["control"].as_str() {
+                let side = case["side"].as_str().unwrap();
+                let rig = generated_rolls[if side == "l" { 0 } else { 1 }];
+                let axis = case["axis"].as_u64().unwrap() as usize;
+                let amount = case["angle"].as_f64().unwrap() as f32;
+                let mut cursor = Vec3::ZERO;
+                let mut toe = Mat3::IDENTITY;
+                if control == format!("c_foot_roll_cursor.{side}") { cursor[axis] = amount; }
+                else {
+                    assert_eq!(control, format!("c_toes_ik.{side}"));
+                    toe = Mat3::from_axis_angle([Vec3::X, Vec3::Y, Vec3::Z][axis], amount);
+                }
+                check_stages(side, rig.stages(cursor).unwrap());
+                assert!(pose.solve_arp_foot_roll(&bind, &format!("foot_{side}"), &rig, cursor, toe));
+            }
             if input("shift") != 0.0 || input("turn") != 0.0 {
                 pose.apply_arp_cog(&bind, Vec3::Z * input("shift") * scale, Mat3::from_rotation_z(input("turn")));
             }
-            if input("chest") != 0.0 {
+            if combo {
+                let side = case["side"].as_str().unwrap();
+                let rig = generated_rolls[usize::from(side == "r")];
+                let cursor = Vec3::from_array(serde_json::from_value(case["cursor"].clone())?);
+                let location = Vec3::from_array(serde_json::from_value(case["location"].clone())?);
+                let local = Mat4::from_translation(location * scale) * Mat4::from_rotation_z(input("yaw"));
+                let id = format!("foot_{side}");
+                check_stages(side, rig.stages(cursor).unwrap());
+                assert!(pose.solve_arp_foot_ik(&bind, &id, &rig, local, cursor, Mat3::from_rotation_x(input("toe"))));
+            }
+            for id in ["spine_01", "spine_02", "chest"] {
+                if combo { break; }
+                if !extended && id != "chest" { continue; }
+                let angle = input(id);
+                if angle == 0.0 { continue; }
                 let before = pose.clone();
-                let i = bind.bone_index("spine_03.x").unwrap();
-                pose.set_axis_rotation(i, 0, input("chest").to_degrees());
+                let i = bind.bone_index(controller_by_id(id).unwrap().bone).unwrap();
+                pose.set_axis_rotation(i, 0, angle.to_degrees());
                 pose.update_arp_rotation(&bind, &before, i);
+            }
+            if let Some(inputs) = case["inputs"].as_array() {
+                assert!(!inputs.is_empty());
+                for input in inputs {
+                    let (name, axis, radians): (String, usize, f32) = serde_json::from_value(input.clone())?;
+                    let i = bind.bone_index(&name).unwrap();
+                    let before = pose.clone();
+                    pose.set_axis_rotation(i, axis, radians.to_degrees());
+                    pose.update_arp_rotation(&bind, &before, i);
+                }
+                if label == "turn_lift" {
+                    let target = Vec3::from_array(serde_json::from_value(case["target"].clone())?) * scale;
+                    assert!(pose.solve_arp_limb(&bind, "hand_l", target, Mat3::IDENTITY, None));
+                }
             }
             let actual = compute_joint_matrices(&bind, &pose);
             let mut reference = vec![Mat4::IDENTITY; bind.bone_count()];
@@ -489,17 +844,22 @@ fn arp_ik_vertex_replay() -> anyhow::Result<()> {
                 worst[0] = worst[0].max(pos);
                 worst[1] = worst[1].max(rot);
             }
-            for vertex in &vertices {
-                let p = crate::face_bones::glb_point_to_sha(Vec3::from_array(vertex.position));
+            for (p, row) in &samples {
                 let mut delta = Vec3::ZERO;
-                for (&joint, &weight) in vertex.joints.iter().zip(&vertex.weights) {
-                    if weight == 0.0 { continue; }
-                    let j = joint as usize;
-                    delta += (actual[j].transform_point3(p) - reference[j].transform_point3(p)) * weight;
+                for &(j, w) in row {
+                    delta += (actual[j].transform_point3(*p) - reference[j].transform_point3(*p)) * w;
                 }
                 assert!(delta.is_finite());
                 worst[2] = worst[2].max(delta.length() / scale);
             }
+        }
+        if combos.is_some() {
+            eprintln!("8 combo position/axis/vertex {combo_worst:?}");
+            assert!(combo_worst[0] < 0.0001 && combo_worst[1] < 0.001 && combo_worst[2] < 0.0001);
+        }
+        if let Some(cases) = feet {
+            eprintln!("{} foot position/axis/vertex {foot_worst:?}", cases.len());
+            assert!(foot_worst[0] < 0.0001 && foot_worst[1] < 0.001 && foot_worst[2] < 0.0001);
         }
         eprintln!("body position/axis/vertex {worst:?}");
         assert!(worst[0] < 0.0001 && worst[1] < 0.001 && worst[2] < 0.0001);
@@ -509,7 +869,7 @@ fn arp_ik_vertex_replay() -> anyhow::Result<()> {
         let (limb, side) = id.split_once('_').unwrap();
         let mut worst = 0.0_f32;
         let mut sum = 0.0_f64;
-        let frame_count = cases[id]["frames"].as_array().unwrap().len();
+        let frame_count = cases[id]["inputs"].as_array().unwrap().len();
         for step in 0..frame_count {
             let frame = &capture["frames"][format!("c_{limb}_ik.{side}/{step}")];
             let mut reference = vec![Mat4::IDENTITY; bind.bone_count()];
@@ -519,13 +879,10 @@ fn arp_ik_vertex_replay() -> anyhow::Result<()> {
             let mut pose = PoseState::rest(bind.bone_count());
             drive_arp_frame(&bind, &mut pose, &cases[id], step, scale, chain);
             let actual = compute_joint_matrices(&bind, &pose);
-            for vertex in &vertices {
-                let p = crate::face_bones::glb_point_to_sha(Vec3::from_array(vertex.position));
+            for (p, row) in &samples {
                 let mut delta = Vec3::ZERO;
-                for (&joint, &w) in vertex.joints.iter().zip(&vertex.weights) {
-                    if w == 0.0 { continue; }
-                    let j = joint as usize;
-                    delta += (actual[j].transform_point3(p) - reference[j].transform_point3(p)) * w;
+                for &(j, w) in row {
+                    delta += (actual[j].transform_point3(*p) - reference[j].transform_point3(*p)) * w;
                 }
                 let error = delta.length() / scale;
                 assert!(error.is_finite());

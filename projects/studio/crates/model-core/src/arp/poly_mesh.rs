@@ -9,6 +9,24 @@ pub struct PolyMesh {
     pub faces: Vec<Vec<u32>>,
 }
 
+pub(super) fn quad_triangles(vertices: &[Vec3], f: &[u32]) -> [[u32; 3]; 2] {
+    let [a, b, c, d] = [f[0], f[1], f[2], f[3]];
+    if f.iter().all(|&i| (i as usize) < vertices.len()) {
+        let [p, q, r, s] = [a, b, c, d].map(|i| vertices[i as usize]);
+        if (q - p).cross(r - p).dot((r - p).cross(s - p)) < 0.0 {
+            return [[a, b, d], [b, c, d]];
+        }
+    }
+    [[a, b, c], [a, c, d]]
+}
+
+#[test]
+fn concave_quad_uses_blender_diagonal() {
+    let v = [Vec3::ZERO, Vec3::new(0.25, 0.25, 0.0), Vec3::X, Vec3::Y];
+    assert_eq!(quad_triangles(&v, &[0, 1, 2, 3]), [[0, 1, 3], [1, 2, 3]]);
+    assert_eq!(quad_triangles(&v, &[1, 2, 3, 0]), [[1, 2, 3], [1, 3, 0]]);
+}
+
 impl PolyMesh {
     pub fn new(vertices: Vec<Vec3>, faces: Vec<Vec<u32>>) -> Self {
         Self { vertices, faces }
@@ -32,18 +50,14 @@ impl PolyMesh {
         Some((min, max))
     }
 
-    /// Blender `mesh.loop_triangles` order; quads use shortest diagonal / fan fallback.
+    /// Blender `mesh.loop_triangles` order, including flipped concave quads.
     pub fn triangles(&self) -> Vec<[u32; 3]> {
         let mut out = Vec::new();
         for face in &self.faces {
             match face.len() {
                 0..=2 => {}
                 3 => out.push([face[0], face[1], face[2]]),
-                // Blender 5.2.3 convex/planar quad triangulation: diagonal 0-2.
-                4 => {
-                    out.push([face[0], face[1], face[2]]);
-                    out.push([face[0], face[2], face[3]]);
-                }
+                4 => out.extend(quad_triangles(&self.vertices, face)),
                 _ => {
                     for i in 1..face.len() - 1 {
                         out.push([face[0], face[i], face[i + 1]]);

@@ -553,6 +553,7 @@ fn drawer_body(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> AnyEleme
 
 use gpui_kit::prelude::FluentBuilder;
 mod body_attachments;
+mod validator;
 
 fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Vec<AnyElement> {
     let state = app.annotation_state();
@@ -568,12 +569,8 @@ fn annotation_content(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> V
                 .into_any_element(),
         );
     } else {
+        children.push(validator::panel(app, cx));
         children.extend(body_attachments::panel(app, cx));
-        children.push(Button::new("rebuild-saved-binding").xsmall()
-            .label("重算 ARP 骨架与蒙皮")
-            .tooltip("按已保存的身体标注重算，请先保存身体修改和权重笔刷")
-            .disabled(!app.can_rebuild_binding())
-            .on_click(cx.listener(|this, _, _, cx| this.rebuild_binding(cx))).into_any_element());
         return children;
     }
     if !state.locators.is_empty() {

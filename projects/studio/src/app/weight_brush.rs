@@ -260,6 +260,11 @@ impl StudioPrototype {
             self.mode_menu_open=false;
             return;
         }
+        if !self.weight_brush.open && (self.bottom.running || self.model_open_rx.is_some()) {
+            self.status = "请等待识别与绑定结束，再编辑权重".into();
+            cx.notify();
+            return;
+        }
         if self.weight_brush.open {
             self.end_weight_drag();
             self.weight_brush.open = false;

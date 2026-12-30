@@ -54,6 +54,61 @@ fn decode((bytes, format): (&[u8], ImageFormat), size: u32) -> Result<Vec<u8>> {
     Ok(resized.into_rgba8().into_raw())
 }
 
+fn decode_cached(
+    cache: Option<&std::path::Path>,
+    id: u32,
+    bytes: &[u8],
+    format: ImageFormat,
+    size: u32,
+) -> Result<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    // Fixed slots across revisions. At most 16 x 2K, 32 x 1K and 64 x 512 per project.
+    let slots = match size {
+        2048 => 16,
+        1024 => 32,
+        512 => 64,
+        _ => 0,
+    };
+    let Some(dir) = cache.filter(|_| id < slots) else {
+        return decode((bytes, format), size);
+    };
+    let path = dir.join(format!("rgba-{size}-{id}.bin"));
+    let len = (size * size * 4) as usize;
+    let mut signature = Sha256::new();
+    signature.update(b"triangle-rgba8-v1");
+    signature.update(format.to_mime_type().as_bytes());
+    signature.update(size.to_le_bytes());
+    signature.update(bytes);
+    let profile = std::env::var_os("MBS_LOAD_PROFILE").is_some();
+    if let Ok(mut file) = std::fs::File::open(&path)
+        && file.metadata().is_ok_and(|m| m.len() == (len + 32) as u64)
+    {
+        let mut pixels = vec![0; len];
+        let mut tag = [0; 32];
+        if file.read_exact(&mut pixels).is_ok()
+            && file.read_exact(&mut tag).is_ok()
+            && signature.clone().chain_update(&pixels).finalize()[..] == tag
+        {
+            if profile {
+                println!("[load] texture hit {id} {size}px");
+            }
+            return Ok(pixels);
+        }
+    }
+    let mut pixels = decode((bytes, format), size)?;
+    let tag = signature.chain_update(&pixels).finalize();
+    pixels.reserve_exact(tag.len());
+    pixels.extend_from_slice(&tag);
+    if let Err(error) = crate::project::write_atomic(&path, &pixels)
+        && profile
+    {
+        eprintln!("[load] texture cache skipped: {error:#}");
+    }
+    pixels.truncate(len);
+    Ok(pixels)
+}
+
 pub fn base_color_layers(
     file: &gltf::Gltf,
     ids: &[u32],
@@ -67,6 +122,17 @@ pub fn base_color_layers_until(
     file: &gltf::Gltf,
     ids: &[u32],
     limit: u32,
+    cancelled: impl Fn() -> bool,
+) -> Result<(u32, Vec<Vec<u8>>)> {
+    cached_layers(file, ids, limit, None, cancelled)
+}
+
+/// Cache only within the explicitly supplied project, never the current UI selection.
+pub fn cached_layers(
+    file: &gltf::Gltf,
+    ids: &[u32],
+    limit: u32,
+    cache: Option<&std::path::Path>,
     cancelled: impl Fn() -> bool,
 ) -> Result<(u32, Vec<Vec<u8>>)> {
     if ids.is_empty() {
@@ -92,16 +158,15 @@ pub fn base_color_layers_until(
     while layers.len() < ids.len() {
         anyhow::ensure!(!cancelled(), "texture load cancelled");
         let i = layers.len();
-        let (bytes, format, edge) = sources[i];
-        let one = || {
-            decode((bytes, format), size).with_context(|| format!("base color image {}", ids[i]))
+        let one = |j: usize| {
+            let (bytes, format, _) = sources[j];
+            decode_cached(cache, ids[j], bytes, format, size)
+                .with_context(|| format!("base color image {}", ids[j]))
         };
-        if edge <= 4096 && i + 1 < ids.len() && sources[i + 1].2 <= 4096 {
-            let (b, f, _) = sources[i + 1];
+        if sources[i].2 <= 4096 && i + 1 < ids.len() && sources[i + 1].2 <= 4096 {
             let (first, second) = std::thread::scope(|scope| {
-                let job = scope.spawn(one);
-                let second = decode((b, f), size)
-                    .with_context(|| format!("base color image {}", ids[i + 1]));
+                let job = scope.spawn(|| one(i));
+                let second = one(i + 1);
                 (
                     job.join()
                         .unwrap_or_else(|_| Err(anyhow!("image decoder panicked"))),
@@ -111,7 +176,7 @@ pub fn base_color_layers_until(
             layers.push(first?);
             layers.push(second?);
         } else {
-            layers.push(one()?);
+            layers.push(one(i)?);
         }
     }
     Ok((size, layers))
@@ -128,6 +193,43 @@ pub fn load_textures(document: &gltf::Document, blob: &[u8]) -> Result<Vec<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cache_preserves_pixels_and_recovers_from_invalid_entries() -> Result<()> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../workspace/tests")
+            .join(format!("texture-unit-{}", std::process::id()));
+        let path = dir.join("rgba-512-0.bin");
+        let png = |value| -> Result<Vec<u8>> {
+            let mut output = Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(3, 2, image::Rgba([value, 77, 33, 128]))
+                .write_to(&mut output, ImageFormat::Png)?;
+            Ok(output.into_inner())
+        };
+        let src = png(11)?;
+        let expected = decode((&src, ImageFormat::Png), 512)?;
+        let load = |bytes: &[u8]| decode_cached(Some(&dir), 0, bytes, ImageFormat::Png, 512);
+        assert_eq!(load(&src)?, expected);
+        let valid = std::fs::read(&path)?;
+        assert_eq!(load(&src)?, expected);
+        let mut corrupt = valid.clone();
+        corrupt[10] ^= 1;
+        std::fs::write(&path, corrupt)?;
+        assert_eq!(load(&src)?, expected);
+        assert_eq!(std::fs::read(&path)?, valid);
+        std::fs::write(&path, b"short")?;
+        assert_eq!(load(&src)?, expected);
+        let changed = png(79)?;
+        assert_eq!(load(&changed)?, decode((&changed, ImageFormat::Png), 512)?);
+        assert_ne!(std::fs::read(&path)?, valid);
+        assert_eq!(
+            decode_cached(Some(&path), 0, &src, ImageFormat::Png, 512)?,
+            expected
+        );
+        std::fs::remove_file(path)?;
+        std::fs::remove_dir(dir)?;
+        Ok(())
+    }
+
     #[test]
     fn sparse_and_shared_images_are_dense() {
         let mut vs = [7, NO_TEXTURE_LAYER, 2, 7].map(|tex_layer| Vertex {

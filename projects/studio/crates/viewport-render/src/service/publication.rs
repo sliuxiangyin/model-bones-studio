@@ -24,7 +24,7 @@ pub(super) fn publish_rig(renderer: &GpuRenderer, shared_rig: &SharedRigHandle) 
             _ => "自适应绑定",
         },
         triangle_view_available: renderer.supports_triangle_view(),
-        bone_stats: inspection::statistics(&renderer.body_slots, renderer.skeleton.bones.len()),
+        bone_stats: inspection::statistics(&renderer.body_slots, renderer.skeleton.bones.len(), Some(&renderer.full_skin)),
         loading_textures: renderer.loading_textures(),
         loading_shapes: renderer.loading_shapes(),
         load_error: (!renderer.stream_errors().is_empty())
@@ -87,27 +87,7 @@ pub(super) fn publish_page(
             state.face_status.clone(),
         )
     } else {
-        match model_core::face::faceit::load_document(model_path) {
-            Ok(Some(set)) => {
-                let mut points = model_core::annotation::face_annotation_points(&set);
-                let count = points.len();
-                let status =
-                    match model_core::annotation::lip_sides::append(model_path, &mut points) {
-                        Ok(()) if points.len() > count => {
-                            format!("{count} 个面部地标 + 2 个下唇侧点")
-                        }
-                        Ok(()) => format!("{count} 个面部地标已加载"),
-                        Err(e) => format!("已加载 {count} 点，下唇侧点读取失败 {e:#}"),
-                    };
-                (points, true, status)
-            }
-            Ok(None) => (
-                Vec::new(),
-                false,
-                "未找到面部标注 sidecar（<模型名>_faceit_landmarks.json）".to_string(),
-            ),
-            Err(error) => (Vec::new(), false, format!("面部标注读取失败：{error:#}")),
-        }
+        model_core::annotation::saved_face(model_path)
     };
     let mut points = body;
     points.extend(face);
@@ -128,13 +108,15 @@ pub(super) fn publish_page(
     let mut weighted_fingers = [0; 2];
     for (name, head, tail) in model_core::skeleton::finger_bone_segments() {
         let side = usize::from(name.ends_with("_r"));
-        let reason = match renderer.weights.palette.iter().position(|b| b == name) {
+        let arp = model_core::arp::arm_align::finger_deform_name(head, side == 1);
+        let joint = arp.as_deref().filter(|id| renderer.skeleton.bone(id).is_some()).unwrap_or(name);
+        let reason = match renderer.weights.palette.iter().position(|b| b == joint) {
             Some(i) if used[i] => {
                 weighted_fingers[side] += 1;
                 continue;
             }
             Some(_) => "无有效权重顶点",
-            None if renderer.skeleton.bone(name).is_none() => "骨架缺少该指骨",
+            None if renderer.skeleton.bone(joint).is_none() => "骨架缺少该指骨",
             None => "未加入蒙皮骨骼表",
         };
         finger_issues[side].push((name, head, tail, reason));

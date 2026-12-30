@@ -240,12 +240,7 @@ impl GpuRenderer {
         if pose_changed {
             // FaceIt eye motion is already baked into the morph deltas.
             let joints = model_core::pose::compute_joint_matrices(&self.rig_bind, pose);
-            let mut joints_uniform = JointsUniform {
-                matrices: [[[0.0; 4]; 4]; RUNTIME_JOINT_CAPACITY],
-            };
-            for (index, matrix) in joints.iter().take(RUNTIME_JOINT_CAPACITY).enumerate() {
-                joints_uniform.matrices[index] = matrix.to_cols_array_2d();
-            }
+            let joints_uniform = JointsUniform::for_pose(&self.rig_bind, &joints);
             self.queue
                 .write_buffer(&self.joints_buffer, 0, bytemuck::bytes_of(&joints_uniform));
         }

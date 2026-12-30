@@ -6,11 +6,6 @@ use anyhow::{Result, ensure};
 use glam::Vec3;
 use std::ffi::c_void;
 
-#[repr(C)]
-struct RawHandle {
-    _private: [u8; 0],
-}
-
 unsafe extern "C" {
     fn mbs_dualcon_run(
         coords: *const f32,
@@ -93,6 +88,9 @@ fn run_dualcon(
         mbs_dualcon_copy_verts(handle, verts.as_mut_ptr());
         mbs_dualcon_copy_quads(handle, quads.as_mut_ptr());
         mbs_dualcon_free(handle);
+    }
+    if let Some((i, bad)) = quads.iter().enumerate().find(|(_, j)| **j < 0 || **j >= nv) {
+        anyhow::bail!("dualcon 输出错误：{nv} 顶点 {nq} 面，面 {} 索引 {bad} 越界", i / 4);
     }
     let vertices = verts.chunks_exact(3).map(|c| Vec3::from_slice(c)).collect();
     let faces = quads

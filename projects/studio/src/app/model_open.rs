@@ -9,6 +9,8 @@ use super::*;
 
 /// Result of one "open another model" round.
 pub(crate) enum ModelOpenEvent {
+    Progress(String),
+    BodyResult(Result<String, String>),
     /// The round ended. `path` is `None` when the load never started.
     Done {
         path: Option<PathBuf>,
@@ -245,14 +247,16 @@ impl StudioPrototype {
         }
         let (tx, rx) = mpsc::channel();
         self.model_open_rx = Some(rx);
+        self.body_attempted = false;
+        self.bottom.begin(path.clone());
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.model_note = format!("正在加载 {name}…");
         self.status = format!("正在加载 {name}…");
-        // Enqueue on the UI thread: scheduling waiter threads cannot reorder opens.
-        // Replacing model_open_rx revokes the previous waiter immediately.
+        // model_open_rx serializes preparation and submission, including the first open.
+        let prepare = draft.is_none() && std::env::var_os("MBS_FIRST_FRAME_ONLY").is_none();
         let (reply, answer) = mpsc::sync_channel(1);
         let command = match draft {
             Some(record) => crate::render::RenderCommand::ApplyPartition {
@@ -265,22 +269,22 @@ impl StudioPrototype {
                 reply,
             },
         };
-        if self
-            .initial
-            .as_ref()
-            .unwrap_or(&self.render_command_tx)
-            .send(command)
-            .is_err()
-        {
-            self.model_open_rx = None;
-            self.model_note = "渲染线程已退出，无法加载模型".into();
-            cx.notify();
-            return;
-        }
+        let commands = self.initial.as_ref().unwrap_or(&self.render_command_tx).clone();
+        let started = std::time::Instant::now();
         std::thread::spawn(move || {
-            let result = answer
-                .recv()
-                .unwrap_or_else(|_| Err("加载请求已取消或渲染线程未回应".into()));
+            use model_core::arp::binding_store::timing;
+            if prepare {
+                super::startup_groups::before_binding(&path, &tx);
+                timing(&path, "工程检查与身体预识别", started.elapsed());
+            }
+            let load = std::time::Instant::now();
+            if tx.send(ModelOpenEvent::Progress("正在加载模型与 ARP 绑定".into())).is_err() {
+                return;
+            }
+            let result = commands.send(command)
+                .map_err(|_| "渲染线程已退出，无法加载模型".to_string())
+                .and_then(|_| answer.recv().unwrap_or_else(|_| Err("加载请求已取消或渲染线程未回应".into())));
+            timing(&path, "模型加载与初始 ARP 绑定", load.elapsed());
             let _ = tx.send(ModelOpenEvent::Done {
                 path: Some(path),
                 result,
@@ -301,6 +305,19 @@ impl StudioPrototype {
         let mut changed = false;
         for event in events {
             match event {
+                ModelOpenEvent::Progress(text) => {
+                    self.bottom.progress(&text);
+                    changed = true;
+                }
+                ModelOpenEvent::BodyResult(result) => {
+                    use crate::ui::bottom::Level;
+                    self.body_attempted = true;
+                    match result {
+                        Ok(note) => self.bottom.add(Level::Ok, &note),
+                        Err(note) => self.bottom.add(Level::Warn, &note),
+                    }
+                    changed = true;
+                }
                 ModelOpenEvent::Done { path, result } => {
                     self.model_open_rx = None;
                     match (path, result) {
@@ -315,10 +332,19 @@ impl StudioPrototype {
                                 self.history = Default::default();
                                 self.flash_region(0);
                             }
+                            self.bottom.poll();
+                            self.bottom.add(crate::ui::bottom::Level::Ok, &note);
+                            if editing || std::env::var_os("MBS_FIRST_FRAME_ONLY").is_some() {
+                                self.bottom.complete(&note, false);
+                            } else {
+                                self.bottom.progress("正在加载编辑数据");
+                            }
                             self.model_note = note.clone();
                             self.status = note;
                         }
                         (Some(path), Err(error)) => {
+                            self.bottom.poll();
+                            self.bottom.complete(&error, true);
                             if let Some(work) = self.partition.as_mut() {
                                 work.binding_error(&error);
                                 self.status = error;
@@ -355,6 +381,7 @@ impl StudioPrototype {
         if disconnected {
             self.model_open_rx = None;
             self.model_note = "模型加载线程异常终止".into();
+            self.bottom.complete(&self.model_note, true);
             self.status = "模型加载线程异常终止".into();
             changed = true;
         }

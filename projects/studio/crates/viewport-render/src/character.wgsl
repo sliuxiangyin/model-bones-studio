@@ -19,8 +19,11 @@ struct CameraUniform {
 
 struct JointsUniform {
     matrices: array<mat4x4<f32>, 128>,
+    rotations: array<vec4<f32>, 128>,
 };
 @group(1) @binding(0) var<uniform> joints: JointsUniform;
+// GPU vertex -> offset, then count and pairs of joint index and f32 weight bits.
+@group(1) @binding(2) var<storage, read> full_skin: array<u32>;
 
 // Base-color textures decoded from the GLB and stacked by image index.
 @group(2) @binding(0) var base_color_textures: texture_2d_array<f32>;
@@ -156,6 +159,37 @@ struct PosedVertex {
     lid: vec3<f32>,
 };
 
+// Point-centred DQS. See backend/volume.rs for the matching CPU calculation.
+fn preserve_volume(input: VertexInput, row: u32, p: vec3<f32>, n: vec3<f32>, lid: vec3<f32>) -> PosedVertex {
+    var real = vec4<f32>(0.0);
+    var dual = vec4<f32>(0.0);
+    var count = 4u;
+    if (row != 0u) { count = full_skin[row]; }
+    for (var i = 0u; i < count; i++) {
+        var joint: u32;
+        var w: f32;
+        if (row != 0u) {
+            let offset = row + 1u + 2u * i;
+            joint = full_skin[offset];
+            w = bitcast<f32>(full_skin[offset + 1u]);
+        } else {
+            joint = input.joint_indices[i];
+            w = input.joint_weights[i];
+        }
+        if (w <= 0.0 || joint >= 128u) { continue; }
+        let q = joints.rotations[joint];
+        let point = (joints.matrices[joint] * vec4(p, 1.0)).xyz;
+        let scale = select(w, -w, dot(real, q) < 0.0);
+        real += scale * q;
+        dual += scale * vec4(point * q.w + cross(point, q.xyz), -dot(point, q.xyz));
+    }
+    let norm2 = dot(real, real);
+    if (norm2 < 1e-12) { return PosedVertex(p, n, lid); }
+    let pos = (real.w * dual.xyz - dual.w * real.xyz + cross(real.xyz, dual.xyz)) / norm2;
+    let normal = n + (2.0 / norm2) * cross(real.xyz, cross(real.xyz, n) + real.w * n);
+    return PosedVertex(pos, normal, lid);
+}
+
 fn pose_vertex(input: VertexInput, vertex: u32) -> PosedVertex {
     // Morph targets are authored in the bind pose, so they must be applied to
     // the rest position **before** LBS. Applying them after skinning would
@@ -165,6 +199,22 @@ fn pose_vertex(input: VertexInput, vertex: u32) -> PosedVertex {
     let sha_position = scene_to_sha(input.position) + delta.position;
     let sha_normal = scene_to_sha(input.normal) + delta.normal;
 
+    let row = full_skin[vertex];
+    if (dot(joints.rotations[0], joints.rotations[0]) > 0.5) {
+        return preserve_volume(input, row, sha_position, sha_normal, delta.lid);
+    }
+    if (row != 0u) {
+        var p = vec3<f32>(0.0);
+        var n = vec3<f32>(0.0);
+        for (var i = 0u; i < full_skin[row]; i++) {
+            let offset = row + 1u + i * 2u;
+            let matrix = joints.matrices[full_skin[offset]];
+            let weight = bitcast<f32>(full_skin[offset + 1u]);
+            p += weight * (matrix * vec4(sha_position, 1.0)).xyz;
+            n += weight * (matrix * vec4(sha_normal, 0.0)).xyz;
+        }
+        return PosedVertex(p, n, delta.lid);
+    }
     let j0 = joints.matrices[input.joint_indices.x];
     let j1 = joints.matrices[input.joint_indices.y];
     let j2 = joints.matrices[input.joint_indices.z];
@@ -228,6 +278,14 @@ fn project_vertex(input: VertexInput, posed: PosedVertex, vertex: u32) -> Vertex
         if (input.joint_indices.y == sel) { heat += w.y; }
         if (input.joint_indices.z == sel) { heat += w.z; }
         if (input.joint_indices.w == sel) { heat += w.w; }
+        let row = full_skin[vertex];
+        if (row != 0u) {
+            heat = 0.0;
+            for (var i = 0u; i < full_skin[row]; i++) {
+                let offset = row + 1u + i * 2u;
+                if (full_skin[offset] == sel) { heat += bitcast<f32>(full_skin[offset + 1u]); }
+            }
+        }
     }
     output.heat_weight = clamp(heat, 0.0, 1.0);
     return output;
@@ -275,7 +333,7 @@ fn vs_triangle(@location(0) ids: vec3<u32>, @builtin(vertex_index) corner: u32) 
     let v = fetch_vertex(ids[corner]);
     let posed = pose_vertex(v, ids[corner]);
     var out = project_vertex(v, posed, ids[corner]);
-    if (out.body == 0u) { return out; }
+    if (out.body == 0u && weight_heat.mode != 5u) { return out; }
     let a = fetch_vertex(ids.x);
     let b = fetch_vertex(ids.y);
     let c = fetch_vertex(ids.z);
@@ -294,6 +352,13 @@ fn vs_triangle(@location(0) ids: vec3<u32>, @builtin(vertex_index) corner: u32) 
             let z = pose_vertex(c, ids.z).position;
             let max_sq = max(edge_ratio_sq(ab, y-x), max(edge_ratio_sq(ac, z-x), edge_ratio_sq(c.position-b.position, z-y)));
             out.stretch_cutoff.x = max_sq;
+            if (weight_heat.mode == 5u) {
+                let rest = vec3(length(ab),length(ac),distance(b.position,c.position));
+                let ratio = vec3(distance(x,y),distance(x,z),distance(y,z))/max(rest,vec3(1e-12));
+                let surface = length(cross(y-x,z-x))/length(area);
+                let stress = any(ratio >= vec3(2.0)) || any(ratio <= vec3(0.5)) || surface >= 3.0 || surface <= 1.0/3.0;
+                out.stretch_cutoff.x = select(0.0,1.0,stress && all(rest > vec3(1e-6)) && length(area)>1e-10);
+            }
         }
     }
     return out;
@@ -473,6 +538,9 @@ fn shade(input: VertexOutput, coverage: bool) -> vec4<f32> {
         let b = input.bary;
         let i = select(select(0u, 1u, b.y > b.x), 2u, b.z > max(b.x, b.y));
         output_color = joint_color(input.dominant[i]);
+    } else if (weight_heat.mode == 5u && input.stretch_cutoff.x > 0.5) {
+        // Diagnostic data overlay for faces exceeding validator thresholds.
+        output_color = vec3(1.0, 0.04, 0.01);
     } else if (input.body != 0u && weight_heat.mode == 3u && input.stretch_cutoff.x >= 0.0) {
         let r = sqrt(input.stretch_cutoff.x);
         output_color = mix(vec3(0.10, 0.43, 0.62), vec3(1.0, 0.86, 0.12), clamp((r-1.0)*2.0, 0.0, 1.0));

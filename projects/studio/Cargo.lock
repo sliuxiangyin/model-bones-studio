@@ -7289,6 +7289,7 @@ dependencies = [
  "model-core",
  "pollster 0.4.0",
  "raw-window-handle",
+ "sha2",
  "wgpu",
  "wgpu_text",
 ]

@@ -13,7 +13,7 @@ pub(crate) enum Preview {
         Vec<String>,
         model_core::arp::body_source::BodyPreparation,
     ),
-    Face(FaceItLandmarks, Vec<DetectedBodyPoint>),
+    Face { set: FaceItLandmarks, missing_only: bool },
     Hand(bool, [Vec3; 21]),
     Miss(usize, String),
 }
@@ -91,6 +91,13 @@ pub(super) fn has_hand(points: &[AnnotationPoint], left: bool) -> bool {
 // UI order: body, face, left fingers, right fingers. Both hands save as body data.
 fn changed_groups(points: &[AnnotationPoint], saved: &[AnnotationPoint]) -> [bool; 4] {
     let mut changed = [false; 4];
+    for (current, other) in [(points, saved), (saved, points)] {
+        mark_changes(current, other, &mut changed);
+    }
+    changed
+}
+
+fn mark_changes(points: &[AnnotationPoint], saved: &[AnnotationPoint], changed: &mut [bool; 4]) {
     for (i, p) in points.iter().enumerate() {
         if saved.get(i) == Some(p) || saved.contains(p) {
             continue;
@@ -107,7 +114,19 @@ fn changed_groups(points: &[AnnotationPoint], saved: &[AnnotationPoint]) -> [boo
         };
         changed[group] = true;
     }
-    changed
+}
+
+fn merge_face(points: &mut Vec<AnnotationPoint>, incoming: Vec<AnnotationPoint>, missing_only: bool) {
+    for p in incoming {
+        if let Some(old) = points.iter_mut().find(|old| old.key == p.key && old.set == AnnotationSet::Face) {
+            let keep = old.edited || old.confirmed || (missing_only && old.valid && old.position.is_finite());
+            if !keep && p.valid && p.position.is_finite() {
+                *old = p;
+            }
+        } else {
+            points.push(p);
+        }
+    }
 }
 
 impl StudioPrototype {
@@ -147,15 +166,18 @@ impl StudioPrototype {
             .into();
         }
         if labels[1].is_empty() {
-            let n = state
-                .points
-                .iter()
-                .filter(|p| p.valid && p.set == AnnotationSet::Face)
-                .count();
-            labels[1] = if n == 0 {
-                "未识别".into()
-            } else {
+            let n = model_core::annotation::face_count(&state.points);
+            let total = model_core::face::faceit::LANDMARK_COUNT;
+            labels[1] = if !state.loaded {
+                "加载中".into()
+            } else if state.face_status.starts_with("面部标注读取失败") {
+                "读取失败".into()
+            } else if n == total {
                 format!("{n} 点")
+            } else if n > 0 || state.face_available {
+                format!("待补 {n}/{total}")
+            } else {
+                "未识别".into()
             };
         }
         for i in 0..2 {
@@ -269,26 +291,22 @@ impl StudioPrototype {
                         .push_str(&format!(" · 请核对 {}", weak.join("、")));
                 }
             }
-            Preview::Face(set, pivots) => {
+            Preview::Face { set, missing_only } => {
                 if let Ok(mut state) = self.annotation_overlay.lock() {
-                    merge_body(&mut state.points, &pivots);
-                    for p in face_annotation_points(&set) {
-                        if let Some(old) = state.find_mut(&p.key) {
-                            if !old.edited && !old.confirmed && p.valid {
-                                *old = p;
-                            }
-                        } else {
-                            state.points.push(p);
-                        }
-                    }
+                    // Body pivots belong to the startup backfill, never a face-only draft.
+                    merge_face(&mut state.points, face_annotation_points(&set), missing_only);
                     model_core::annotation::lip_sides::estimate(&mut state.points);
                     state.show_face = true;
                     state.touch();
                 }
                 self.detection_labels[1].clear();
-                self.finish_detection(1, Scope::Face, true, "面部已识别 · 确认标注后到形态键页选择表情集并生成".into());
-                self.face_draft =
-                    self.changed_groups(&self.annotation_state().points)[1].then_some(set);
+                let state = self.annotation_state();
+                let complete = model_core::annotation::face_count(&state.points) == model_core::face::faceit::LANDMARK_COUNT;
+                let message = if complete { "面部已识别 · 请核对并保存" } else { "面部仍有缺失点，请核对" };
+                self.finish_detection(1, Scope::Face, !missing_only, message.into());
+                if !missing_only || (!state.face_available && self.face_draft.is_none()) {
+                    self.face_draft = self.changed_groups(&self.annotation_state().points)[1].then_some(set);
+                }
             }
         }
         self.record_annotations();
@@ -298,6 +316,38 @@ impl StudioPrototype {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_face_preserves_valid_and_manual_points_and_detects_deletions() {
+        let mut source = face_annotation_points(&crate::faceit_landmarks::map(&[]));
+        for point in &mut source {
+            point.valid = true;
+            point.position = Vec3::Y;
+        }
+        let mut points = source.clone();
+        points.pop();
+        assert_eq!(changed_groups(&points, &source), [false, true, false, false]);
+        points[0].position = Vec3::X;
+        points[1].valid = false;
+        points[2].edited = true;
+        points[2].position = Vec3::Z;
+        points[3].confirmed = true;
+        let mut helper = points[0].clone();
+        helper.index = 72;
+        helper.key = "lip-helper".into();
+        points.push(helper);
+        points.push(points[0].clone());
+        assert_eq!(model_core::annotation::face_count(&points), 70);
+        points.pop();
+        merge_face(&mut points, source.clone(), true);
+        assert_eq!(model_core::annotation::face_count(&points), 72);
+        assert_eq!(points[0].position, Vec3::X);
+        assert_eq!(points[1], source[1]);
+        merge_face(&mut points, source, false);
+        assert_eq!(points[0].position, Vec3::Y);
+        assert_eq!(points[2].position, Vec3::Z);
+        assert!(points[3].confirmed);
+    }
+
     #[test]
     fn retry_and_restore_use_saved_groups() {
         let mut points = vec![];

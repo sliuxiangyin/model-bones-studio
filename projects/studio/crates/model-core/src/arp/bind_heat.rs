@@ -10,9 +10,9 @@
 use super::edit_rig::EditRig;
 use super::split_order::loose_parts;
 use super::twist_weights::TwistInputs;
-use super::weight_improve::{improve_weights, BindImproveOptions};
+use super::weight_improve::{BindImproveOptions, improve_weights};
 use super::weight_mesh::{VGroupMesh, WeightMode};
-use super::weight_transfer::{transfer_vgroup_weights, VertMapping};
+use super::weight_transfer::{VertMapping, transfer_vgroup_weights};
 use crate::face::jaw_heat;
 use anyhow::{Context, Result, ensure};
 use glam::Vec3;
@@ -25,7 +25,10 @@ pub struct BindHeatOptions {
 
 impl Default for BindHeatOptions {
     fn default() -> Self {
-        Self { improve_hips: true, improve_heels: true }
+        Self {
+            improve_hips: true,
+            improve_heels: true,
+        }
     }
 }
 
@@ -55,7 +58,9 @@ pub fn prepare_heat_bind(
     if improve_hips {
         for side in [".l", ".r"] {
             let name = format!("c_thigh_b{side}");
-            let Some(idx) = rig.index_of(&name) else { continue };
+            let Some(idx) = rig.index_of(&name) else {
+                continue;
+            };
             if rig.bone(idx).deform {
                 improve_hips = false;
                 break;
@@ -65,8 +70,12 @@ pub fn prepare_heat_bind(
     }
     if options.improve_heels {
         for side in [".l", ".r"] {
-            let Some(foot) = rig.index_of(&format!("foot{side}")) else { continue };
-            let Some(heel) = rig.index_of(&format!("foot_heel_ref{side}")) else { continue };
+            let Some(foot) = rig.index_of(&format!("foot{side}")) else {
+                continue;
+            };
+            let Some(heel) = rig.index_of(&format!("foot_heel_ref{side}")) else {
+                continue;
+            };
             let (head, tail) = (rig.bone(foot).head, rig.bone(heel).head);
             let idx = rig.create_bone(&format!("foot_heel_h{side}"), true, false);
             rig.set_parent(idx, None);
@@ -187,7 +196,9 @@ fn write_group_weights(
         for column in &columns[group.start..group.start + group.count] {
             for (vert, &x) in column.iter().enumerate() {
                 if x > 0.0 {
-                    acc[vert] += x;
+                    // Blender meshlaplacian.cc uses WEIGHT_ADD per B-Bone segment.
+                    // WEIGHT_REPLACE for ordinary bones does not saturate here.
+                    acc[vert] = (acc[vert] + x).min(1.0);
                 }
             }
         }
@@ -204,6 +215,30 @@ fn write_group_weights(
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn bbone_add_saturates_but_single_replace_does_not() -> Result<()> {
+    let mut mesh = VGroupMesh::new(vec![Vec3::ZERO]);
+    mesh.new_group("segmented");
+    mesh.new_group("single");
+    let columns = [vec![0.8], vec![0.6], vec![1.2]];
+    let multi = SourceGroup {
+        bone: 0,
+        start: 0,
+        count: 2,
+        bbone: true,
+    };
+    let single = SourceGroup {
+        bone: 1,
+        start: 2,
+        count: 1,
+        bbone: false,
+    };
+    write_group_weights(&mut mesh, "segmented", &multi, &columns, 1)?;
+    write_group_weights(&mut mesh, "single", &single, &columns, 1)?;
+    assert_eq!(mesh.memberships[0], vec![(0, 1.0), (1, 1.2)]);
     Ok(())
 }
 
@@ -272,13 +307,14 @@ pub fn bind_mesh_heat(
     }
     for (part_index, part) in parts.iter().enumerate() {
         let part_verts: Vec<Vec3> = part.vertices.iter().map(|&i| vertices[i]).collect();
-        let part_mesh = heat_weights(&part_verts, &part.triangles, prepared).with_context(|| {
-            format!(
-                "Split Parts 第 {part_index} 块（{} 顶点/{} 三角形）骨热失败",
-                part.vertices.len(),
-                part.triangles.len()
-            )
-        })?;
+        let part_mesh =
+            heat_weights(&part_verts, &part.triangles, prepared).with_context(|| {
+                format!(
+                    "Split Parts 第 {part_index} 块（{} 顶点/{} 三角形）骨热失败",
+                    part.vertices.len(),
+                    part.triangles.len()
+                )
+            })?;
         let base = source.vertices.len();
         source.vertices.extend_from_slice(&part_verts);
         source

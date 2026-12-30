@@ -109,6 +109,7 @@ impl GpuRenderer {
         let mut blocks = Vec::with_capacity(touched.len());
         for &body in touched {
             if let Some(gpu) = self.body_gpu_index(body) {
+                self.full_skin.sync(&self.queue, body, gpu, self.body_slots[body]);
                 indices.push(gpu);
                 blocks.push(pack_slots(self.body_slots[body]));
             }
@@ -155,7 +156,15 @@ impl GpuRenderer {
         let view_projection =
             compute_view_projection_aspect(camera, self.center, self.radius, aspect);
         let joints = model_core::pose::compute_joint_matrices(&self.rig_bind, pose);
-        let rest = self.body_rest_positions();
+        let palette = JointsUniform::for_pose(&self.rig_bind, &joints);
+        let mut posed = self.body_rest_positions();
+        for (body, (p, &row)) in posed.iter_mut().zip(&self.body_slots).enumerate() {
+            *p = if let Some(full) = self.full_skin.row(body, row) {
+                palette.position(*p, full.iter().copied())
+            } else {
+                palette.position(*p, row.0.into_iter().zip(row.1).map(|(i, w)| (i as usize, w)))
+            };
+        }
         let brush_def = brush::Brush {
             bone,
             center,
@@ -174,9 +183,9 @@ impl GpuRenderer {
         let hidden = self.region_masks[0];
         let bits = &self.region_bits;
         let outcome = brush::stroke_visible(
-            &rest,
+            &posed,
             &mut self.body_slots,
-            &joints,
+            &[], // Positions already include morphs and skinning.
             view_projection,
             [self.width as f32, self.height as f32],
             &brush_def,

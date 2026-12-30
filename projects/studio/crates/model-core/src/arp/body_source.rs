@@ -8,7 +8,7 @@
 
 use super::arm_align::ArmAlignOptions;
 use super::auto_detect::{AutoDetectInput, BodyMesh, auto_detect};
-use super::body_export::{BodyExport, BodyExportOptions, bind_body_export, missing_required};
+use super::body_export::{BodyExport, missing_required};
 use super::body_markers::BodyMarkers;
 use super::deform_rig::DeformRig;
 use super::edit_rig::EditRig;
@@ -47,7 +47,10 @@ impl BodyPreparation {
     pub fn summary_lines(&self) -> Vec<String> {
         let mut lines = vec![
             format!("ARP Skeleton · 变形骨 {} 根", self.deform_bones),
-            format!("标记 手动 {} · 自动 {}", self.manual_markers, self.auto_markers),
+            format!(
+                "标记 手动 {} · 自动 {}",
+                self.manual_markers, self.auto_markers
+            ),
         ];
         if self.missing.is_empty() {
             lines.push("导出必需骨齐全".into());
@@ -78,7 +81,7 @@ impl BodyPreparation {
 }
 
 /// 生产导出使用的 ARP Smart 参数（与 `ArpRigSettings::default` 一致）。
-fn default_options(fingers: bool, rig_scale: f32) -> RigOptions {
+pub(crate) fn default_options(fingers: bool, rig_scale: f32) -> RigOptions {
     let twist_count = 1;
     RigOptions {
         rig_scale,
@@ -133,7 +136,11 @@ fn run_pipeline(
     let rig = build_rig(&detected.markers, detected.foot_dir, &options)
         .map_err(|error| anyhow!("ARP 骨架生成失败：{error}"))?;
     let deform = DeformRig::from_edit(&rig);
-    let bones: Vec<String> = deform.bones().iter().map(|bone| bone.name.clone()).collect();
+    let bones: Vec<String> = deform
+        .bones()
+        .iter()
+        .map(|bone| bone.name.clone())
+        .collect();
     let missing = missing_required(bones.iter().map(String::as_str));
     let preparation = BodyPreparation {
         manual_markers: manual.len(),
@@ -198,34 +205,240 @@ pub fn prepare_from_pose(
 
 /// ARP 身体骨架与蒙皮绑定结果（导出、运行时视口与检查器共用）。
 pub struct BoundBody {
+    pub(super) accessories: Vec<super::attachments::Staged>,
+    pub(crate) full_skin: crate::loader::FullSkin,
     pub export: BodyExport,
     pub preparation: BodyPreparation,
 }
 
-/// 由已加载角色推导 ARP 变形骨架并完成 HEAT_MAP 蒙皮绑定。
+#[cfg(test)]
+mod seams;
+
+#[cfg(test)]
+#[test]
+#[ignore = "isolated Blender ARP comparison"]
+fn dump_bind_input() -> Result<()> {
+    let input = crate::runtime::test_model_path()?;
+    let c = crate::loader::load_glb(&input)?;
+    if std::env::var_os("ARP_VOXEL_DUMP").is_some() || std::env::var_os("ARP_BIND_PROFILE").is_some() {
+        bind_body(&input, &c)?;
+    }
+    let (rig, scale) = attachment_rig(&input, &c)?;
+    let bones: Vec<_> = rig
+        .bones()
+        .iter()
+        .map(|b| {
+            serde_json::json!([
+                b.name,
+                b.head.to_array(),
+                b.tail.to_array(),
+                b.roll,
+                b.deform,
+                b.bbone_segments
+            ])
+        })
+        .collect();
+    let points: Vec<_> = c.body_mesh.positions.iter().map(|p| p.to_array()).collect();
+    let mut clothes = Vec::new();
+    if let Some(plan) = super::attachments::Plan::read(&input, false)? {
+        for (p, class) in c.parts.iter().zip(&c.classifications) {
+            if !matches!(
+                plan.selected.get(&super::attachments::key(class)),
+                Some(super::attachments::Mode::Auto)
+            ) {
+                continue;
+            }
+            let verts: Vec<_> = c.vertices[p.vertex_start..p.vertex_start + p.vertex_count]
+                .iter()
+                .map(|v| crate::face_bones::glb_point_to_sha(v.position.into()).to_array())
+                .collect();
+            let faces: Vec<Vec<_>> = c.indices[p.index_start..p.index_start + p.index_count]
+                .chunks_exact(3)
+                .map(|t| t.iter().map(|&i| i as usize - p.vertex_start).collect())
+                .collect();
+            clothes.push(serde_json::json!([p.node, verts, faces]));
+        }
+    }
+    let data = serde_json::json!({"scale":scale,"bones":bones,"points":points,"faces":c.body_mesh.triangles,"clothes":clothes});
+    std::fs::write(std::env::var("ARP_INPUT_DUMP")?, serde_json::to_vec(&data)?)?;
+    Ok(())
+}
+
+// Keep small finger segments represented on the SHARP proxy before bone heat.
+// A saved attachment plan always owns its depth, including an explicit 7.
+fn binding_depth(fingers: bool, configured: Option<i32>) -> i32 {
+    match configured {
+        Some(depth) => depth,
+        None if fingers => 8,
+        None => super::attachments::default_resolution(),
+    }
+}
+
+#[test]
+fn finger_depth_respects_saved_plans() {
+    assert_eq!(binding_depth(false, None), 7);
+    assert_eq!(binding_depth(true, None), 8);
+    for depth in 6..=8 {
+        assert_eq!(binding_depth(true, Some(depth)), depth);
+        assert_eq!(binding_depth(false, Some(depth)), depth);
+    }
+}
+
+/// 视口和导出共用 ARP PSEUDO_VOXELS（Sharp）。
 pub fn bind_body(input: &Path, character: &LoadedCharacter) -> Result<BoundBody> {
+    super::attachments::resolve(input, character)
+}
+
+pub(super) fn bind_selected(
+    input: &Path,
+    character: &LoadedCharacter,
+    plan: Option<&super::attachments::Plan>,
+) -> Result<BoundBody> {
     let pose_input = pose_input_for(input, &character.landmarks, character.hands.as_ref());
     let markers = manual_markers(&pose_input, &character.landmarks);
     let fingers = two_hands(&pose_input);
     let points = character.body_mesh.positions.as_slice();
     let triangles = character.body_mesh.triangles.as_slice();
+    super::binding_store::report(input, "正在生成 ARP 身体骨架");
     let mut prepared = run_pipeline(&markers, points, triangles, fingers)?;
-    let export = bind_body_export(
+    let mut vertices = points.to_vec();
+    let mut faces = triangles.to_vec();
+    let mut ranges = Vec::new();
+    let mut blocks: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
+    let mut object_offsets = Vec::new();
+    let mut active = None;
+    let mut active_start = 0;
+    if let Some(plan) = plan {
+        plan.validate(&character.part_signature, &character.classifications)?;
+        anyhow::ensure!(
+            character.parts.len() == character.classifications.len(),
+            "对象与分类数量不一致"
+        );
+        for (p, class) in character.parts.iter().zip(&character.classifications) {
+            if !matches!(
+                plan.selected.get(&super::attachments::key(class)),
+                Some(super::attachments::Mode::Auto)
+            ) {
+                continue;
+            }
+            let range = p.vertex_start..p.vertex_start + p.vertex_count;
+            let indices = character
+                .indices
+                .get(p.index_start..p.index_start + p.index_count)
+                .context("挂件索引越界")?;
+            anyhow::ensure!(
+                !p.is_body
+                    && !indices.is_empty()
+                    && indices.len() % 3 == 0
+                    && range.end <= character.vertices.len()
+                    && indices.iter().all(|&i| range.contains(&(i as usize))),
+                "无效挂件 {}",
+                p.node
+            );
+            if active != Some(p.source_node) {
+                active = Some(p.source_node);
+                active_start = faces.len();
+                object_offsets.push(vertices.len());
+            }
+            let positions = character.vertices[range]
+                .iter()
+                .map(|v| crate::face_bones::glb_point_to_sha(v.position.into()));
+            let block = blocks
+                .iter()
+                .find(|(node, span)| {
+                    *node == p.source_node
+                        && span.len() == p.vertex_count
+                        && vertices[span.clone()].iter().copied().eq(positions.clone())
+                })
+                .map(|(_, r)| r.clone())
+                .unwrap_or_else(|| {
+                    let start = vertices.len();
+                    vertices.extend(positions);
+                    let span = start..vertices.len();
+                    blocks.push((p.source_node, span.clone()));
+                    span
+                });
+            faces.extend(indices.chunks_exact(3).map(|t| {
+                std::array::from_fn(|i| (block.start + (t[i] as usize - p.vertex_start)) as u32)
+            }));
+            ranges.push((p.vertex_start, block));
+        }
+    }
+    // Blender joins the active (last selected) object's faces first. Keep output vertex order.
+    faces.rotate_left(active_start);
+    object_offsets.push(vertices.len());
+    let (mut export, mut full_skin) = super::binding_store::solve(
+        input,
+        &character.display_regions.labels,
         &mut prepared.rig,
         prepared.options.rig_scale,
-        points,
-        triangles,
-        BodyExportOptions::default(),
+        &vertices,
+        &faces,
+        &object_offsets,
+        binding_depth(fingers, plan.map(|p| p.voxel_resolution)),
     )
-    .context("ARP 身体蒙皮失败")?;
+    .context("ARP 联合体素蒙皮失败")?;
+    let extra = full_skin.split_off(&points.len());
+    let mut accessories = Vec::new();
+    for (start, range) in ranges {
+        for (&i, row) in extra.range(range.clone()) {
+            full_skin.insert(points.len() + start + (i - range.start), row.clone());
+        }
+        accessories.push((
+            start,
+            export.joints[range.clone()].to_vec(),
+            export.weights[range].to_vec(),
+        ));
+    }
+    export.joints.truncate(points.len());
+    export.weights.truncate(points.len());
+    if let Some(plan) = plan {
+        super::attachments::stage(plan, character, &export, &mut accessories)?;
+    }
     Ok(BoundBody {
+        accessories,
+        full_skin,
         export,
         preparation: prepared.preparation,
     })
 }
 
+/// 复用工程绑定输入生成 Blender 对照数据，避免再次识别改变标注。
+#[cfg(test)]
+#[test]
+#[ignore = "requires a saved body and hand annotation set and ARP_POSE_DUMP"]
+fn dump_saved_pose_input() -> Result<()> {
+    let input = crate::runtime::test_model_path()?;
+    let c = crate::loader::load_glb(&input)?;
+    let pose = pose_input_for(&input, &c.landmarks, c.hands.as_ref());
+    anyhow::ensure!(two_hands(&pose), "both hands required for finger replay");
+    let manual = manual_markers(&pose, &c.landmarks);
+    let mesh = &c.body_mesh;
+    let flat: Vec<_> = mesh.triangles.iter().flatten().copied().collect();
+    let opts = default_options(true, initial_scale(height_of(&mesh.positions)?));
+    let detected = auto_detect(&manual, &BodyMesh { vertices: &mesh.positions, triangles: &flat },
+        &AutoDetectInput { smart_depth: opts.smart_depth }).map_err(|e| anyhow!("{e}"))?;
+    let markers = |map: &BodyMarkers| map.names().into_iter().map(|k| (k.to_string(), map.get(k).unwrap().to_array()))
+        .collect::<std::collections::BTreeMap<_,_>>();
+    let data = serde_json::json!({
+        "model": input, "rig_scale": opts.rig_scale, "mesh_height": height_of(&mesh.positions)?,
+        "mesh": {"vertices": mesh.positions.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "triangles": mesh.triangles},
+        "manual_markers": markers(&manual), "auto_markers": markers(&detected.markers),
+        "foot_dir": {"left": detected.foot_dir[0].to_array(), "right": detected.foot_dir[1].to_array()},
+        "settings": {"smart_depth": opts.smart_depth, "fingers_enable": opts.fingers_enable,
+            "fingers_to_detect": opts.fingers_to_detect, "spine_count": opts.skeleton.spine_count,
+            "spine_shape": "STRAIGHT", "root_vertical": opts.skeleton.root_vertical,
+            "neck_count": opts.skeleton.neck_count, "twist_count": opts.skeleton.twist_count,
+            "shoulders_align": "STRAIGHT", "breast": opts.breast, "detect_hands": true}
+    });
+    let file = std::fs::File::create_new(std::env::var("ARP_POSE_DUMP")?)?;
+    serde_json::to_writer(std::io::BufWriter::new(file), &data)?;
+    Ok(())
+}
+
 /// 挂件只复用由主体求得的骨架，不以挂件轮廓重新定位骨骼。
-pub(super) fn attachment_rig(input: &Path, c: &LoadedCharacter) -> Result<(EditRig, f32)> {
+#[cfg(test)]
+fn attachment_rig(input: &Path, c: &LoadedCharacter) -> Result<(EditRig, f32)> {
     let pose = pose_input_for(input, &c.landmarks, c.hands.as_ref());
     let prepared = run_pipeline(
         &manual_markers(&pose, &c.landmarks),
@@ -322,10 +535,7 @@ fn pose_input_for(
 }
 
 /// 由 `FINGER_CHAINS` 地标名组装 21 点（缺任一点返回 None）。
-fn hand_from_landmarks<'a>(
-    side: Side,
-    get: &impl Fn(&str) -> Option<Vec3>,
-) -> Option<[Vec3; 21]> {
+fn hand_from_landmarks<'a>(side: Side, get: &impl Fn(&str) -> Option<Vec3>) -> Option<[Vec3; 21]> {
     let chain = |i: usize| FINGER_CHAINS[side.index() * 5 + i];
     let wrist = chain(0)[0];
     let mut points = [Vec3::ZERO; 21];
@@ -353,16 +563,10 @@ fn chin(input: &Path) -> Option<Vec3> {
 }
 
 /// `pose_to_markers` + 缺失 `hand_tip_loc` 时用 SHA `hand_tip_*` 地标补齐。
-fn manual_markers(
-    pose: &PoseInput,
-    landmarks: &[LandmarkCandidate],
-) -> BodyMarkers {
+fn manual_markers(pose: &PoseInput, landmarks: &[LandmarkCandidate]) -> BodyMarkers {
     let mut markers = pose_to_markers(pose);
     let lm = landmark_map(landmarks);
-    for (side, name) in [
-        (Side::Left, "hand_tip_l"),
-        (Side::Right, "hand_tip_r"),
-    ] {
+    for (side, name) in [(Side::Left, "hand_tip_l"), (Side::Right, "hand_tip_r")] {
         let Some(&point) = lm.get(name) else { continue };
         let key = format!("hand_tip_loc{}", side.marker_suffix());
         if markers.get(&key).is_none() {

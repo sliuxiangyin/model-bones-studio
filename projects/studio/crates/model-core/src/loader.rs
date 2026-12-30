@@ -201,9 +201,15 @@ pub struct ShellRange {
     pub body_base: usize,
 }
 
+/// Complete normalized rows for body vertices exceeding the glTF four-slot view.
+/// Body keys are concatenated body indices. Auto attachments use body vertex count
+/// plus GPU vertex index. Joint IDs follow the runtime skeleton.
+pub type FullSkin = std::collections::BTreeMap<usize, Vec<(usize, f32)>>;
+
 /// Everything extracted from the GLB in one deterministic load pass.
 #[derive(Clone)]
 pub struct LoadedCharacter {
+    pub full_skin: FullSkin,
     pub face_options: FaceOptions,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -248,7 +254,7 @@ pub struct LoadedCharacter {
 }
 
 mod textures;
-pub use textures::{base_color_layers, base_color_layers_until, load_textures};
+pub use textures::{base_color_layers, base_color_layers_until, cached_layers, load_textures};
 
 mod annotations_io;
 pub use annotations_io::*;

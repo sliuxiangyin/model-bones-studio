@@ -1,5 +1,11 @@
 # 仓库工作入口
 
+## target/ 构建产物删除规则（强制执行）
+
+全仓所有项目和 Agent 删除 `target/` 下已明确要清理的构建产物时，必须直接强制永久删除，禁止移入回收站。Windows 使用 `Remove-Item -LiteralPath $verifiedPath -Force -ErrorAction Stop`，仅对已核实的目录按需加 `-Recurse`。执行前核实真实路径位于本仓库对应的 `target/` 内，禁止通过链接或目录联接越界。路径不明确或删除失败时停止并报告，不得改用回收站。本规则不授权主动清理，不适用于其他目录，不改变禁止扫描构建目录的约定。
+
+## 项目导航
+
 先按 [.ai/PROJECTS.md](.ai/PROJECTS.md) 选项目，只读该目录的 AGENTS.md 和命中的地图。涉及 Rust 再读 [Rust 规范](.ai/RUST_RULES.md)。跨项目边界见 [架构](.ai/ARCHITECTURE.md)。功能状态只认仓库根目录 [STATUS.md](STATUS.md)（当前覆盖视口项目）。换客户端或手动查询见 [AI 代码导航使用指南](.minimax/skills/project-code-navigator/README.md)。保留现有未提交改动。无需预读全部原型、缓存、历史计划、模型或产物。
 
 根目录 PowerShell 示例，首次使用先构建二进制并更新相应缓存。

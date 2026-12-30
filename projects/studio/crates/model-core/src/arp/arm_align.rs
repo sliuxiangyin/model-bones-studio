@@ -225,6 +225,24 @@ fn apply_none_deform_flags(rig: &mut EditRig, twist_count: usize) {
     }
 }
 
+#[test]
+fn finger_segments_map_to_distinct_deform_bones() {
+    let names: std::collections::HashSet<_> = crate::skeleton::finger_bone_segments()
+        .into_iter()
+        .map(|(name, head, _)| finger_deform_name(head, name.ends_with("_r")).unwrap())
+        .collect();
+    assert_eq!(names.len(), 30);
+}
+
+pub fn finger_deform_name(head: usize, right: bool) -> Option<String> {
+    // MediaPipe 21 points. Skip the palm bases when counting 15 finger segments.
+    let index = head.checked_sub(1)?;
+    let digit = ["thumb", "index", "middle", "ring", "pinky"].get(index / 4)?;
+    let key = format!("{digit}{}_ref", index % 4 + 1);
+    let (_, names) = FINGER_DEFORM.iter().find(|(reference, _)| *reference == key)?;
+    Some(format!("{}.{}", names.first()?, if right { "r" } else { "l" }))
+}
+
 /// 16083-16112：手指参考骨拷贝到变形指骨（控制器/自定义形状跳过）。
 fn align_fingers(rig: &mut EditRig) {
     for side in SIDES {

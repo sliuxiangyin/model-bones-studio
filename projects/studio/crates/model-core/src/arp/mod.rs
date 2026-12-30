@@ -16,12 +16,14 @@ pub mod attachments;
 pub mod body_export;
 pub mod body_markers;
 pub mod body_source;
+pub mod binding_store;
 pub mod breast;
 pub mod curve;
 pub mod datas;
 pub mod deform_rig;
 pub mod edit_rig;
 pub mod fingers;
+pub mod foot_roll;
 pub mod head_align;
 pub mod leg_align;
 pub mod math;
@@ -51,9 +53,10 @@ pub mod weight_transfer;
 mod arm_align_fixture;
 #[cfg(test)]
 mod auto_detect_fixture;
-mod bind_heat_fixture;
 #[cfg(test)]
 mod bind_flow_fixture;
+#[cfg(test)]
+mod bind_heat_fixture;
 #[cfg(test)]
 mod bind_objects_fixture;
 #[cfg(test)]

@@ -31,38 +31,6 @@ fn reset_overlay(
 }
 
 impl StudioPrototype {
-    pub(crate) fn can_rebuild_binding(&self) -> bool {
-        self.annotation_adjust_active
-            && !self.annotation_busy()
-            && !self.bake_confirm
-            && self.bake_rx.is_none()
-            && !self.hand_editor_active()
-            && self.annotation_drag.is_none()
-            && !self.weight_brush.save.busy()
-            && !self.weight_brush.save.dirty()
-            && self.shared_rig.get().is_some_and(|rig| !rig.loading_shapes)
-            && self.annotation_saved.is_some()
-            && !self.binding_face_tab && !self.binding_dirty(false)
-            && self.annotation_overlay.lock().is_ok_and(|s| s.loaded)
-    }
-
-    pub(crate) fn rebuild_binding(&mut self, cx: &mut super::Context<Self>) {
-        if !self.can_rebuild_binding() {
-            return;
-        }
-        let command_tx = self.render_command_tx.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.annotation_job_rx = Some(rx);
-        self.annotation_note = "正在按已保存标注更新绑定…".into();
-        std::thread::spawn(move || {
-            let result = crate::regen::request_body_reload(&command_tx)
-                .map(|_| "已按保存的标注更新骨架与权重".into())
-                .map_err(|err| format!("更新绑定失败：{err:#}"));
-            let _ = tx.send(super::AnnotationJobEvent::Done(false, result));
-        });
-        cx.notify();
-    }
-
     pub(super) fn load_annotation_metadata(&mut self) {
         self.body_detected = false;
         self.hand_notes = Default::default();

@@ -58,8 +58,20 @@ pub(super) fn auto_raw_columns<'a>(
     }
     ensure!(!bones.is_empty(), "缺少绑定骨段");
     ensure!(vertices.iter().all(|p| p.is_finite()), "绑定坐标溢出");
+    #[cfg(test)]
+    let timer = std::time::Instant::now();
     let rows = super::heat_rows(vertices, faces, &bones, true);
-    let rhs = solve_columns(&rows, &bones)?;
+    #[cfg(test)]
+    eprintln!("heat rows {:?}", timer.elapsed());
+    let rhs = solve_columns(&rows, &bones, false).map_err(|err| {
+        if err.is::<SingularHeat>() {
+            err.context("ARP 骨热 SparseLU 分解失败，请调整体素分辨率或检查参与绑定的网格")
+        } else {
+            err
+        }
+    })?;
+    #[cfg(test)]
+    eprintln!("heat solve {:?}", timer.elapsed());
     let n = vertices.len();
     Ok((0..bones.len())
         .map(|b| (0..n).map(|i| rhs[b * n + i] as f32).collect())
@@ -135,7 +147,7 @@ pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
 }
 
 /// 解出每个骨段一列的原始解（`rhs[b * n + i]`），不筛选不 remap。
-pub(super) fn solve_columns(rows: &[Row], bones: &[Bone]) -> Result<Vec<f64>> {
+fn solve_columns(rows: &[Row], bones: &[Bone], allow_qr: bool) -> Result<Vec<f64>> {
     unsafe extern "C" {
         fn face_heat_solve(
             n: i32,
@@ -145,6 +157,7 @@ pub(super) fn solve_columns(rows: &[Row], bones: &[Bone]) -> Result<Vec<f64>> {
             cols: *const i32,
             values: *const f64,
             rhs: *mut f64,
+            allow_qr: i32,
         ) -> i32;
     }
     let n = rows.len();
@@ -177,6 +190,7 @@ pub(super) fn solve_columns(rows: &[Row], bones: &[Bone]) -> Result<Vec<f64>> {
             ci.as_ptr(),
             values.as_ptr(),
             rhs.as_mut_ptr(),
+            i32::from(allow_qr),
         )
     };
     if code == 1 {
@@ -209,7 +223,7 @@ fn heat_remap_keeps_blender_intermediate_rounding() {
 
 pub(super) fn solve_signed(rows: &[Row], bones: &[Bone]) -> Result<Weights> {
     let n = rows.len();
-    let rhs = solve_columns(rows, bones)?;
+    let rhs = solve_columns(rows, bones, true)?;
     // Preserve the raw sum until both smooth passes and transfer have finished.
     Ok((0..n)
         .map(|i| {

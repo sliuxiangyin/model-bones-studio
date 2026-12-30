@@ -646,7 +646,36 @@ impl GpuRenderer {
                 "部件已变化，请重新核对 {}", part.node);
             ranges.push(part.vertex_start..part.vertex_start + part.vertex_count);
         }
+        // Auto selection changes the shared voxel proxy. Preserve manually painted
+        // rows, and refresh untouched body slots together with the selected parts.
+        let skin = full_skin::PreviewSkin::new(&self.device, &candidate.parts, &candidate.vertices,
+            std::mem::take(&mut candidate.full_skin))?;
+        let mut slots = skin.baseline.clone();
+        anyhow::ensure!(slots.len() == self.body_slots.len() && candidate.parts.iter().zip(&self.parts)
+            .all(|(a,b)| a.is_body == b.is_body && a.vertex_start == b.vertex_start && a.vertex_count == b.vertex_count),
+            "主体范围变化，请重新加载模型");
+        let mut body = 0;
+        for p in candidate.parts.iter().filter(|p| p.is_body) {
+            let range = p.vertex_start..p.vertex_start + p.vertex_count;
+            for gpu in range.clone() {
+                if self.body_slots[body] != self.full_skin.baseline[body] {
+                    slots[body] = self.body_slots[body];
+                    (candidate.vertices[gpu].joints, candidate.vertices[gpu].weights) = slots[body];
+                    skin.sync(&self.queue, body, gpu, slots[body]);
+                }
+                body += 1;
+            }
+            ranges.push(range);
+        }
+        let mut sculpt = self.sculpt.as_ref().map(|s| s.lock()).transpose()
+            .map_err(|_| anyhow::anyhow!("雕刻编辑状态不可用"))?;
         plan.save(path, false)?;
+        if let Some(s) = sculpt.as_mut() { s.refresh_binding(&candidate.vertices); }
+        drop(sculpt);
+        self.body_slots = slots;
+        self.weights = candidate.weights;
+        self.install_skin(skin);
+        self.cached_weight_heat = None;
         for i in ranges.into_iter().flatten() {
             let start = offset_of!(Vertex, joints);
             let end = offset_of!(Vertex, weights) + size_of::<[f32; 4]>();
@@ -674,6 +703,9 @@ impl GpuRenderer {
             loaded.indices == self.all_indices,
             "重算后的索引与当前网格不一致"
         );
+        let full_skin = full_skin::PreviewSkin::new(
+            &self.device, &loaded.parts, &loaded.vertices, std::mem::take(&mut loaded.full_skin),
+        )?;
         let sources = resources::bone_octa_sources(&loaded.skeleton);
         anyhow::ensure!(
             sources.len() <= RUNTIME_JOINT_CAPACITY,
@@ -688,6 +720,7 @@ impl GpuRenderer {
         self.replace_bone_octa_sources(&sources);
         // Topology is unchanged, so both the triangle pass and morph group can
         // keep their bindings. Body classification and final influences can change.
+        self.install_skin(full_skin);
         self.body_slots = crate::service::inspection::body_slots(&loaded.parts, &loaded.vertices);
         self.queue.write_buffer(
             &self.vertex_buffer,

@@ -26,10 +26,7 @@ impl GpuRenderer {
         // palette; at rest this is exactly identity for every bone.
         let joints = model_core::pose::compute_joint_matrices(&self.rig_bind, pose);
         self.cached_pose = None;
-        let mut joints_uniform = JointsUniform { matrices: [[[0.0; 4]; 4]; RUNTIME_JOINT_CAPACITY] };
-        for (index, matrix) in joints.iter().take(RUNTIME_JOINT_CAPACITY).enumerate() {
-            joints_uniform.matrices[index] = matrix.to_cols_array_2d();
-        }
+        let joints_uniform = JointsUniform::for_pose(&self.rig_bind, &joints);
         self.queue.write_buffer(&self.joints_buffer, 0, bytemuck::bytes_of(&joints_uniform));
         self.upload_morph_weights();
         // This path owns the camera/joint buffers for this frame; drop the

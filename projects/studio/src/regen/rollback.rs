@@ -164,6 +164,7 @@ mod tests {
         write(&body, b"unchanged")?;
         let draft = Draft {
             attachments: Some(model_core::arp::attachments::Plan {
+                voxel_resolution: 7,
                 signature: "sample".into(), selected: Default::default(),
             }),
             ..Default::default()

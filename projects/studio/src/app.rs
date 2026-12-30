@@ -32,6 +32,7 @@ mod pose_controls;
 pub(crate) use pose_controls::PoseView;
 pub(crate) mod annotations;
 mod auto_detect;
+mod startup_groups;
 mod correction;
 mod detection_draft;
 pub(crate) mod hand_editor;
@@ -387,6 +388,8 @@ pub(crate) struct StudioPrototype {
     /// Result channel of the background auto-detection round.
     pub(crate) auto_detect_rx: Option<mpsc::Receiver<auto_detect::AutoDetectEvent>>,
     /// Stage line of the running auto-detection, shown at the right end of the status bar.
+    pub(crate) body_attempted: bool,
+    pub(crate) bottom: crate::ui::bottom::Bottom,
     pub(crate) auto_detect_progress: Option<String>,
     /// One-shot guard: the automatic detection runs once per loaded model.
     pub(crate) auto_detect_checked: bool,

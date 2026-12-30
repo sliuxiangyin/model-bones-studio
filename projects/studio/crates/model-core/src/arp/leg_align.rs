@@ -169,10 +169,14 @@ fn copy_limb_rolls(rig: &mut EditRig) {
     }
 }
 
-/// 16975-17011：feet 列表中仅变形骨 foot 从 foot_ref 拷贝几何与 roll。
+/// 16975-17011：feet 列表中的变形骨 foot 从 foot_ref、三个 bank/heel 支点骨从各自 *_ref 拷贝几何与 roll。
 fn align_feet(rig: &mut EditRig) {
     for side in SIDES {
         copy_from(rig, &format!("foot_ref{side}"), &format!("foot{side}"));
+        // auto_rig.py 17005-17007
+        for stem in ["foot_bank_01", "foot_bank_02", "foot_heel"] {
+            copy_from(rig, &format!("{stem}_ref{side}"), &format!("{stem}{side}"));
+        }
     }
 }
 
@@ -196,6 +200,13 @@ fn align_toes(rig: &mut EditRig) {
         rig.set_tail(t1, head + (tail - head));
         rig.align_bone_x_axis(t1, x_axis);
         rig.set_roll(t1, rig.bone(t1).roll + PI);
+        // auto_rig.py 17042-17047: toes_end 支点骨为 toes_ref 后半段，X 轴对齐并 roll+180。
+        if let Some(te) = rig.index_of(&format!("toes_end{side}")) {
+            rig.set_head(te, tail);
+            rig.set_tail(te, tail + (tail - head) / 2.0);
+            rig.align_bone_x_axis(te, x_axis);
+            rig.set_roll(te, rig.bone(te).roll + PI);
+        }
         let has_fingers = toe_finger_child(rig, tr);
         rig.set_deform(t1, !has_fingers);
     }

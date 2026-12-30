@@ -1,4 +1,4 @@
-//! 阶段 3.5 GLB 导出契约：ARP 变形骨 rest + HEAT_MAP 蒙皮权重。
+//! GLB 导出契约：ARP 变形骨 rest + 身体 PSEUDO_VOXELS 或挂件 HEAT_MAP 权重。
 //!
 //! 输入是全链路 `EditRig` 与 SHA 空间身体网格（`body_mesh.positions`），输出：
 //! - `bones`：`DeformRig::from_edit` 的 ARP 变形骨（在 `prepare_heat_bind` 之前取，
@@ -8,7 +8,7 @@
 //!   按权重降序（并列按骨序）取前 4 项并归一化；无权重顶点回退 `root.x`=1。
 //! - `missing`：导出必需骨缺失列表（`export_checked` 用）。
 
-use super::bind_heat::{bind_mesh_heat, improve_bound_weights, prepare_heat_bind, BindHeatOptions};
+use super::bind_heat::{BindHeatOptions, bind_mesh_heat, improve_bound_weights, prepare_heat_bind};
 use super::deform_rig::DeformRig;
 use super::edit_rig::EditRig;
 use super::math::vec_roll_to_mat3;
@@ -141,6 +141,389 @@ pub fn bind_body_export(
         mesh.vertices.len() == vertices.len() && mesh.memberships.len() == vertices.len(),
         "蒙皮顶点数与身体网格不符"
     );
+    pack_skin(&deform, rig_scale, &mesh).map(|(export, _)| export)
+}
+
+pub(super) fn bind_voxel_body(
+    rig: &mut EditRig,
+    rig_scale: f32,
+    points: &[Vec3],
+    triangles: &[[u32; 3]],
+    object_offsets: &[usize],
+    resolution: i32,
+    regions: Option<&[crate::loader::BodyRegion]>,
+) -> Result<(BodyExport, crate::loader::FullSkin)> {
+    use super::bind_voxels::{BindVoxelsOptions, PseudoVoxelsType, bind_voxels};
+    use super::split_order::blender_mesh_edges;
+    use super::weight_mesh::VGroupMesh;
+    ensure!(
+        !triangles.is_empty()
+            && points.iter().all(|p| p.is_finite())
+            && triangles
+                .iter()
+                .flatten()
+                .all(|&i| (i as usize) < points.len()),
+        "体素绑定输入坐标或三角面无效"
+    );
+    let deform = DeformRig::from_edit(rig);
+    let twist = TwistInputs::from_rig(rig);
+    let faces: Vec<_> = triangles.iter().map(|t| t.to_vec()).collect();
+    let source = regions
+        .filter(|labels| Some(&labels.len()) == object_offsets.first())
+        .map(|labels| (labels, rig.clone()));
+    let mut result = bind_voxels(
+        VGroupMesh::new(points.to_vec()),
+        &faces,
+        &blender_mesh_edges(triangles),
+        rig,
+        rig_scale,
+        &BindVoxelsOptions {
+            remesh_type: PseudoVoxelsType::Sharp,
+            resolution,
+            improve_twists: true,
+            improve_hips: true,
+            improve_heels: true,
+        },
+        &twist,
+    )?;
+    // ARP cleans both selected meshes after the first transfer. Subsequent objects
+    // therefore sample the cleaned proxy. No edges cross object boundaries.
+    if object_offsets.len() > 1 {
+        use super::mesh_ops::{fix_missing_weights, vertex_group_clean};
+        use super::weight_transfer::{VertMapping, transfer_vgroup_weights};
+        let body_len = object_offsets[0];
+        let mut clothes = VGroupMesh::new(points[body_len..].to_vec());
+        // Blender starts each destination object's nearest-hit history afresh.
+        for pair in object_offsets.windows(2) {
+            let mut object = VGroupMesh::new(points[pair[0]..pair[1]].to_vec());
+            transfer_vgroup_weights(
+                &result.voxelized,
+                &result.voxelized_faces,
+                &mut object,
+                VertMapping::PolyInterpNearest,
+            )?;
+            ensure!(
+                object.groups == result.skin.groups,
+                "体素传递骨组顺序不一致"
+            );
+            vertex_group_clean(&mut object, 0.01, false);
+            clothes.memberships[pair[0] - body_len..pair[1] - body_len]
+                .swap_with_slice(&mut object.memberships);
+        }
+        clothes.groups.clone_from(&result.skin.groups);
+        let edges: Vec<_> = blender_mesh_edges(triangles)
+            .into_iter()
+            .filter(|e| e[0] as usize >= body_len)
+            .map(|e| e.map(|i| i - body_len as u32))
+            .collect();
+        fix_missing_weights(&mut clothes, &edges);
+        result.skin.memberships.truncate(body_len);
+        result.skin.memberships.extend(clothes.memberships);
+    }
+    if let Some((labels, original)) = source {
+        for left in [true, false] {
+            if let Err(err) = refine_hand_weights(
+                &mut result.skin,
+                labels,
+                triangles,
+                &mut original.clone(),
+                rig_scale,
+                &twist,
+                left,
+            ) {
+                eprintln!("ARP local hand left={left}, keeping original: {err:#}");
+            }
+        }
+    }
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("ARP_VOXEL_DUMP") {
+        let mesh = &result.skin;
+        let rows: Vec<Vec<_>> = mesh
+            .memberships
+            .iter()
+            .map(|r| r.iter().map(|&(i, w)| (&mesh.groups[i], w)).collect())
+            .collect();
+        let vox: Vec<_> = result
+            .voxelized
+            .vertices
+            .iter()
+            .map(|v| v.to_array())
+            .collect();
+        std::fs::write(path, serde_json::to_vec(&(rows, vox))?)?;
+    }
+    pack_skin(&deform, rig_scale, &result.skin)
+}
+
+fn refine_hand_weights(
+    skin: &mut super::weight_mesh::VGroupMesh,
+    labels: &[crate::loader::BodyRegion],
+    triangles: &[[u32; 3]],
+    rig: &mut EditRig,
+    rig_scale: f32,
+    twist: &TwistInputs,
+    left: bool,
+) -> Result<()> {
+    use crate::loader::BodyRegion::{Forearm, Hand};
+    let points = &skin.vertices;
+    let side = if left { ".l" } else { ".r" };
+    let wrist = rig
+        .bone(
+            rig.index_of(&format!("hand{side}"))
+                .context("missing wrist")?,
+        )
+        .head
+        * rig_scale;
+    let names: Vec<_> = (5..20)
+        .filter_map(|i| super::arm_align::finger_deform_name(i, !left))
+        .collect();
+    ensure!(names.len() == 12, "missing finger mapping");
+    let mut segments = Vec::new();
+    for name in &names {
+        let b = rig.bone(rig.index_of(name).context("missing finger bone")?);
+        segments.push((b.head * rig_scale, b.tail * rig_scale));
+    }
+    let axis = segments[5].1 - wrist;
+    ensure!(axis.length_squared() > 1e-12, "invalid hand length");
+    let local_indices: Vec<_> = labels
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &l)| {
+            (l == Hand(left)
+                || (l == Forearm(left) && points[i].distance(wrist) < 0.48 * axis.length()))
+            .then_some(i)
+        })
+        .collect();
+    let groups = long_groups(&skin.groups, &names)?;
+    let before = leakage(skin, &groups, &segments, &local_indices)?;
+    eprintln!("ARP local left={left} before={before}");
+    if before <= 0.05 {
+        return Ok(());
+    }
+    let local = solve_hand(
+        points,
+        triangles,
+        &local_indices,
+        rig,
+        rig_scale,
+        twist,
+        side,
+    )?;
+    let mapped = long_groups(&local.groups, &names)?;
+    ensure!(
+        local.memberships.len() == local_indices.len(),
+        "local count"
+    );
+    let mut changes = Vec::new();
+    for (row, &i) in local.memberships.iter().zip(&local_indices) {
+        let u = (points[i] - wrist).dot(axis) / axis.length_squared();
+        if labels[i] != Hand(left) || u <= 0.1 {
+            continue;
+        }
+        if let Some(next) = blend_long(&skin.memberships[i], row, &groups, &mapped, u)? {
+            changes.push((i, next));
+        }
+    }
+    for (i, row) in &mut changes {
+        std::mem::swap(row, &mut skin.memberships[*i]);
+    }
+    let after = leakage(skin, &groups, &segments, &local_indices).unwrap_or(f32::INFINITY);
+    eprintln!(
+        "ARP local left={left} after={after} changed={}",
+        changes.len()
+    );
+    if after >= before {
+        for (i, row) in changes {
+            skin.memberships[i] = row;
+        }
+    }
+    Ok(())
+}
+
+fn solve_hand(
+    points: &[Vec3],
+    triangles: &[[u32; 3]],
+    local_indices: &[usize],
+    rig: &mut EditRig,
+    rig_scale: f32,
+    twist: &TwistInputs,
+    side: &str,
+) -> Result<super::weight_mesh::VGroupMesh> {
+    use super::bind_voxels::{BindVoxelsOptions, PseudoVoxelsType, bind_voxels};
+    use super::split_order::blender_mesh_edges;
+    use super::weight_mesh::VGroupMesh;
+    for i in 0..rig.bones().len() {
+        let b = rig.bone(i);
+        if b.deform
+            && !(b.name.ends_with(side)
+                && ([
+                    "hand", "forearm", "thumb", "pinky", "index", "middle", "ring",
+                ]
+                .iter()
+                .any(|s| b.name.contains(s))))
+        {
+            rig.set_deform(i, false);
+        }
+    }
+    let resolution = 7;
+    ensure!(local_indices.len() >= 32, "insufficient hand vertices");
+    let mut remap = vec![usize::MAX; points.len()];
+    for (local, &global) in local_indices.iter().enumerate() {
+        remap[global] = local;
+    }
+    let local_faces: Vec<[u32; 3]> = triangles
+        .iter()
+        .filter_map(|face| {
+            let [a, b, c] = *face;
+            let [a, b, c] = [remap[a as usize], remap[b as usize], remap[c as usize]];
+            (a != usize::MAX && b != usize::MAX && c != usize::MAX)
+                .then_some([a as u32, b as u32, c as u32])
+        })
+        .collect();
+    ensure!(local_faces.len() >= 8, "insufficient hand faces");
+    let local_points: Vec<_> = local_indices.iter().map(|&index| points[index]).collect();
+    let local_edges = blender_mesh_edges(&local_faces);
+    let local = bind_voxels(
+        VGroupMesh::new(local_points),
+        &local_faces
+            .iter()
+            .map(|face| face.to_vec())
+            .collect::<Vec<_>>(),
+        &local_edges,
+        rig,
+        rig_scale,
+        &BindVoxelsOptions {
+            remesh_type: PseudoVoxelsType::Sharp,
+            resolution,
+            improve_twists: true,
+            improve_hips: true,
+            improve_heels: true,
+        },
+        twist,
+    )?;
+    Ok(local.skin)
+}
+
+// Redistribute only existing long-finger mass. Preserve thumb, palm and wrist groups.
+fn blend_long(
+    base: &[(usize, f32)],
+    row: &[(usize, f32)],
+    groups: &[usize],
+    mapped: &[usize],
+    u: f32,
+) -> Result<Option<Vec<(usize, f32)>>> {
+    ensure!(
+        row.iter().all(|p| p.1.is_finite() && p.1 >= 0.),
+        "invalid local weights"
+    );
+    let mass: f32 = base
+        .iter()
+        .filter(|(g, _)| groups.contains(g))
+        .map(|p| p.1)
+        .sum();
+    let total: f32 = row
+        .iter()
+        .filter(|(g, _)| mapped.contains(g))
+        .map(|p| p.1)
+        .sum();
+    let t = ((u - 0.1) / 0.28).clamp(0., 1.) * ((mass.min(total) - 0.25) / 0.65).clamp(0., 1.);
+    if t <= 0. {
+        return Ok(None);
+    }
+    let alpha = t * t * (3. - 2. * t);
+    let mut next = base.to_vec();
+    for (g, w) in &mut next {
+        if groups.contains(g) {
+            *w *= 1. - alpha;
+        }
+    }
+    for &(g, w) in row {
+        if let Some(k) = mapped.iter().position(|&j| j == g) {
+            let add = w * mass / total * alpha;
+            if let Some(p) = next.iter_mut().find(|p| p.0 == groups[k]) {
+                p.1 += add
+            } else {
+                next.push((groups[k], add))
+            }
+        }
+    }
+    ensure!(
+        next.iter().all(|p| p.1.is_finite() && p.1 >= 0.),
+        "invalid weights"
+    );
+    next.retain(|p| p.1 > 0.);
+    Ok(Some(next))
+}
+
+#[test]
+fn local_hand_preserves_mass_and_protected_groups() {
+    let base = [(1, 0.91), (2, 0.09)];
+    let mapped = long_groups(&["b".into(), "a".into()], &["a".into(), "b".into()]).unwrap();
+    let merge = |u, row: &[(usize, f32)]| blend_long(&base, row, &[1, 3], &mapped, u);
+    assert_eq!(
+        merge(1., &[(0, 1.)]).unwrap().unwrap(),
+        vec![(2, 0.09), (3, 0.91)]
+    );
+    assert!(merge(0.1, &[(0, 1.)]).unwrap().is_none());
+    assert!(merge(1., &[]).unwrap().is_none());
+    assert!(merge(1., &[(0, f32::NAN)]).is_err());
+    let mid = merge(0.24, &[(0, 1.)]).unwrap().unwrap();
+    assert!((mid.iter().map(|p| p.1).sum::<f32>() - 1.).abs() < 1e-6);
+    assert!((mid[0].1 - 0.455).abs() < 1e-6);
+}
+
+fn long_groups(groups: &[String], names: &[String]) -> Result<Vec<usize>> {
+    names
+        .iter()
+        .map(|n| {
+            groups
+                .iter()
+                .position(|g| g == n)
+                .context("missing long finger group")
+        })
+        .collect()
+}
+
+// Maximum per-digit P95 of other long fingers' influence near a distal segment.
+fn leakage(
+    skin: &super::weight_mesh::VGroupMesh,
+    groups: &[usize],
+    segments: &[(Vec3, Vec3)],
+    ids: &[usize],
+) -> Result<f32> {
+    let mut worst = 0f32;
+    for digit in 0..4 {
+        let (a, b) = segments[digit * 3 + 2];
+        let d = b - a;
+        ensure!(d.length_squared() > 1e-12, "degenerate digit");
+        let mut samples = Vec::new();
+        for &i in ids {
+            let p = skin.vertices[i] - a;
+            let u = p.dot(d) / d.length_squared();
+            if !(0.35..=1.25).contains(&u) || (p - u * d).length() > 0.55 * d.length() {
+                continue;
+            }
+            let mut other = 0.;
+            for &(g, w) in &skin.memberships[i] {
+                if let Some(k) = groups.iter().position(|&j| j == g)
+                    && k / 3 != digit
+                {
+                    other += w;
+                }
+            }
+            samples.push(other);
+        }
+        ensure!(samples.len() >= 3, "too few tip samples for digit {digit}");
+        samples.sort_unstable_by(f32::total_cmp);
+        worst = worst.max(samples[(samples.len() - 1) * 95 / 100]);
+    }
+    Ok(worst)
+}
+
+fn pack_skin(
+    deform: &DeformRig,
+    rig_scale: f32,
+    mesh: &super::weight_mesh::VGroupMesh,
+) -> Result<(BodyExport, crate::loader::FullSkin)> {
     let bones: Vec<BodyBone> = deform
         .bones()
         .iter()
@@ -172,7 +555,28 @@ pub fn bind_body_export(
         missing: Vec::new(),
     };
     export.missing = export.missing_required();
-    Ok(export)
+    let mut full = crate::loader::FullSkin::new();
+    for (index, row) in mesh
+        .memberships
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.len() > 4)
+    {
+        let mut items: Vec<_> = row
+            .iter()
+            .filter(|(_, w)| w.is_finite() && *w > 0.0)
+            .map(|&(group, w)| (group_bone[group], w))
+            .collect();
+        if items.len() > MAX_INFLUENCES {
+            let sum: f32 = items.iter().map(|(_, w)| w).sum();
+            ensure!(sum.is_finite(), "invalid full skin sum at {index}");
+            for (_, w) in &mut items {
+                *w /= sum;
+            }
+            full.insert(index, items);
+        }
+    }
+    Ok((export, full))
 }
 
 /// 每顶点取权重最高的 4 个骨骼并归一化；无有效权重回退根骨。

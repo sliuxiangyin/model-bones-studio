@@ -10,7 +10,38 @@ pub(super) fn merge_page(dst: &mut Vec<AnnotationPoint>, src: &[AnnotationPoint]
     dst.splice(at..at, src.iter().filter(|p| belongs(p)).cloned());
 }
 
+fn sync_face_page(
+    state: &mut super::AnnotationOverlayState,
+    baseline: &mut Option<Vec<AnnotationPoint>>,
+    points: &[AnnotationPoint],
+    available: bool,
+    status: String,
+) {
+    if available {
+        merge_page(&mut state.points, points, true);
+        if let Some(base) = baseline {
+            merge_page(base, points, true);
+        } else {
+            *baseline = Some(state.points.clone());
+        }
+    }
+    state.face_available = available;
+    state.face_status = status;
+    state.touch();
+}
+
 impl StudioPrototype {
+    pub(crate) fn install_saved_face(&mut self, points: Vec<AnnotationPoint>, available: bool, status: String) {
+        let Ok(mut state) = self.annotation_overlay.lock() else { return };
+        if self.face_draft.is_some() || self.changed_groups(&state.points)[1] {
+            return;
+        }
+        sync_face_page(&mut state, &mut self.annotation_saved, &points, available, status);
+        if available {
+            self.detection_labels[1].clear();
+        }
+    }
+
     pub(crate) fn switch_binding_tab(&mut self, face: bool) {
         if self.binding_face_tab == face || self.annotation_busy() || self.hand_editor_active() {
             return;
@@ -161,6 +192,33 @@ impl StudioPrototype {
 #[cfg(test)]
 mod tests {
     use super::{AnnotationSet, merge_page};
+    #[test]
+    fn startup_face_replaces_empty_baseline_without_committing_body_draft() {
+        let mut face = crate::annotation::face_annotation_points(&crate::faceit_landmarks::map(&[]));
+        for point in &mut face {
+            point.valid = true;
+            point.position = glam::Vec3::X;
+        }
+        let mut body = face[0].clone();
+        body.set = AnnotationSet::Body;
+        let mut saved = Some(vec![body.clone()]);
+        let mut state = super::super::AnnotationOverlayState::default();
+        body.position = glam::Vec3::Y;
+        state.points.push(body);
+        for _ in 0..2 {
+            super::sync_face_page(&mut state, &mut saved, &face, true, "已加载".into());
+            assert!(state.face_available);
+            assert_eq!(state.points.len(), 73);
+            assert_eq!(state.points[1..], face);
+            let base = saved.as_ref().unwrap();
+            assert_eq!(base[1..], face);
+            assert_ne!(state.points[0], base[0]);
+        }
+        state.points[1].position = glam::Vec3::Z;
+        merge_page(&mut state.points, saved.as_ref().unwrap(), true);
+        assert_eq!(state.points[1..], face);
+    }
+
     #[test]
     fn save_and_discard_preserve_other_page_even_when_points_are_added() {
         let mut face =

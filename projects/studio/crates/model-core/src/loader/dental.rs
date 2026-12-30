@@ -81,6 +81,52 @@ pub(super) fn resolve(
     options
 }
 
+/// Body-only ARP has no dedicated dental bones. Reuse the same head/jaw
+/// hierarchy as separate meshes before ARP collects the legacy bone closure.
+pub(super) fn bind_combined(
+    options: &FaceOptions,
+    parts: &[MeshPart],
+    classes: &[PartClassification],
+    skeleton: &super::DraftSkeleton,
+    vertices: &mut [Vertex],
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    for (p, class) in parts.iter().zip(classes) {
+        if p.is_body || !class.confirmed || class.kind != PartKind::Teeth {
+            continue;
+        }
+        let rows = &mut vertices[p.vertex_start..p.vertex_start + p.vertex_count];
+        let mut assigned = vec![false; rows.len()];
+        for region in options
+            .regions
+            .iter()
+            .filter(|r| r.node == p.source_node && r.primitive == p.primitive)
+        {
+            let Some(kind @ (PartKind::TeethUpper | PartKind::TeethLower | PartKind::Tongue)) =
+                PartKind::from_label(&region.kind)
+            else {
+                continue;
+            };
+            let target = crate::face::parts::target_bone(kind, false, skeleton)
+                .context("口腔区域缺少对应骨骼")?;
+            let joint = skeleton
+                .bones
+                .iter()
+                .position(|b| b.name == target)
+                .context("口腔关节不存在")? as u32;
+            for &local in &region.vertices {
+                let i = local as usize;
+                let v = rows.get_mut(i).context("口腔分区顶点越界")?;
+                anyhow::ensure!(!assigned[i] || v.joints[0] == joint, "口腔分区绑定冲突");
+                assigned[i] = true;
+                v.joints = [joint; 4];
+                v.weights = [1., 0., 0., 0.];
+            }
+        }
+    }
+    Ok(())
+}
+
 fn bounds(v: &[Vertex]) -> Option<(Vec3, Vec3)> {
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;

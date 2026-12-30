@@ -58,11 +58,27 @@ impl Render for StudioPrototype {
         }
         let mode_menu_open = self.mode_menu_open;
         let model_name = self.partition.as_ref().map(|w|w.filename()).unwrap_or_else(||self.model_name.clone());
-        self.sync_image_rect(window, cx);
+        if !window.is_window_active() {
+            self.bottom.cancel_drag();
+        }
+        let preview = if self.native_viewport.is_active() {
+            self.bottom.preview_cutout(
+                self.image_rect,
+                window.bounds().size.height.as_f32()
+                    - crate::config::STATUS_BAR_HEIGHT
+                    - self.bottom.height(window),
+            )
+        } else {
+            None
+        };
+        if preview.is_none() {
+            self.sync_image_rect(window, cx);
+        }
         // Carve the mode-menu and drawer holes out of the native child surface
         // so the GPUI overlays paint in them. image_rect must be up to date
         // first: the cutouts are derived from the viewport size.
-        let overlay_cutouts = crate::ui::gizmo::viewport_overlay_cutouts(self, super::partition::modal(self) || window.has_active_dialog(cx));
+        let mut overlay_cutouts = crate::ui::gizmo::viewport_overlay_cutouts(self, super::partition::modal(self) || window.has_active_dialog(cx));
+        overlay_cutouts.extend(preview.filter(|clip| clip.height > 0.));
         self.native_viewport.set_overlay_cutouts(overlay_cutouts);
         let native_active = self.native_viewport.is_active();
         // The child HWND covers the viewport rectangle; drawing the readback
@@ -222,7 +238,11 @@ impl Render for StudioPrototype {
                             ),
                     ),
             )
-            .child(panels::status_bar(self, render_status, status))
+            .on_mouse_move(cx.listener(|s,e,w,cx| s.bottom.moving(e,w,cx)))
+            .on_mouse_up(MouseButton::Left,cx.listener(|s,e,w,cx|s.bottom.release(e,w,cx)))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|s,e,w,cx|s.bottom.release(e,w,cx)))
+            .children(self.bottom.open.then(||super::bottom::panel(&self.bottom,window,cx)))
+            .child(panels::status_bar(self, render_status, status, cx))
             .children(layer.map(|e|div().absolute().inset_0().occlude().child(e))).into_any_element()
     }
 }

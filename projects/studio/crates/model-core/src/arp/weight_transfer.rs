@@ -22,7 +22,10 @@ fn sample_sources(
     mapping: VertMapping,
 ) -> Result<Vec<Vec<(usize, f32)>>> {
     ensure!(
-        src.vertices.iter().chain(dst_vertices).all(|p| p.is_finite()),
+        src.vertices
+            .iter()
+            .chain(dst_vertices)
+            .all(|p| p.is_finite()),
         "权重转移坐标无效"
     );
     match mapping {
@@ -47,11 +50,18 @@ fn sample_sources(
             );
             let index = TriNearest::new(&src.vertices, src_faces)?;
             let mut out = Vec::with_capacity(dst_vertices.len());
+            // Blender mesh_remap_bvhtree_query_nearest seeds the distance with
+            // the last hit. Keep it unless the next candidate is strictly closer.
+            let mut previous: Option<(usize, glam::Vec3)> = None;
             for &p in dst_vertices {
-                let Some((tri, co, _)) = index.nearest(&src.vertices, p) else {
+                let Some((tri, co, distance_sq)) = index.nearest(&src.vertices, p) else {
                     out.push(Vec::new());
                     continue;
                 };
+                let (tri, co) = previous
+                    .filter(|&(_, last)| p.distance_squared(last) <= distance_sq)
+                    .unwrap_or((tri, co));
+                previous = Some((tri, co));
                 let face = &src_faces[index.face_of(tri).expect("最近三角形存在")];
                 if face.len() < 3 {
                     out.push(Vec::new());
@@ -73,6 +83,23 @@ fn sample_sources(
             Ok(out)
         }
     }
+}
+
+#[test]
+fn nearest_tie_keeps_last_hit_only_within_one_destination() -> Result<()> {
+    let mut points = Vec::new();
+    for z in [-1.0, 1.0] {
+        let p = Vec3::Z * z;
+        points.extend([p, p + Vec3::X, p + Vec3::Y]);
+    }
+    let src = VGroupMesh::new(points);
+    let faces = [vec![0, 1, 2], vec![3, 4, 5]];
+    let sample = |dst: &[Vec3]| sample_sources(&src, &faces, dst, VertMapping::PolyInterpNearest);
+    let rows = sample(&[Vec3::Z, Vec3::ZERO, -Vec3::Z])?;
+    assert_eq!(rows[1][0], (3, 1.0));
+    assert_eq!(rows[2][0], (0, 1.0));
+    assert_eq!(sample(&[Vec3::ZERO])?[0][0], (0, 1.0));
+    Ok(())
 }
 
 /// deform.cc vgroups_datatransfer_interp（mix_mode=CDT_MIX_TRANSFER, mix_factor=1）。

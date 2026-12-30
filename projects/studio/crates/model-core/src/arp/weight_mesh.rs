@@ -93,10 +93,14 @@ impl VGroupMesh {
         if let Some(entry) = self.memberships[vert].iter_mut().find(|entry| entry.0 == group) {
             match mode {
                 WeightMode::Replace => entry.1 = weight,
-                WeightMode::Add => entry.1 += weight,
+                WeightMode::Add => entry.1 = (entry.1 + weight).clamp(0.0, 1.0),
             }
         } else {
-            self.memberships[vert].push((group, weight));
+            let value = match mode {
+                WeightMode::Add => weight.clamp(0.0, 1.0),
+                WeightMode::Replace => weight,
+            };
+            self.memberships[vert].push((group, value));
         }
     }
 }
@@ -194,6 +198,17 @@ pub fn copy_vgroup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blender_add_saturates_new_and_existing_memberships() {
+        let mut mesh = super::VGroupMesh::new(vec![glam::Vec3::ZERO]);
+        let group = mesh.ensure_group("test");
+        mesh.set_weight(0, group, 1.0286494, super::WeightMode::Add);
+        assert_eq!(mesh.memberships[0][0].1, 1.0);
+        mesh.set_weight(0, group, 0.93596, super::WeightMode::Replace);
+        mesh.set_weight(0, group, 0.064758, super::WeightMode::Add);
+        assert_eq!(mesh.memberships[0][0].1, 1.0);
+    }
 
     #[test]
     fn bone_name_helpers_match_arp() {

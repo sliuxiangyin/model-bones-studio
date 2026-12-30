@@ -4,15 +4,15 @@
 //! 当前仅实现 pseudo_voxels_type='1'（SHARP）；type='2'（VOXEL/OpenVDB）未移植。
 
 use super::bind_heat::{
-    bind_mesh_heat, improve_bound_weights, prepare_heat_bind, BindHeatOptions, PreparedHeatBind,
+    BindHeatOptions, PreparedHeatBind, bind_mesh_heat, improve_bound_weights, prepare_heat_bind,
 };
 use super::edit_rig::EditRig;
 use super::mesh_ops::{fix_missing_weights, vertex_group_clean};
 use super::poly_mesh::PolyMesh;
-use super::remesh::{remesh_sharp, SharpRemeshOptions};
+use super::remesh::{SharpRemeshOptions, remesh_sharp};
 use super::twist_weights::TwistInputs;
 use super::weight_mesh::VGroupMesh;
-use super::weight_transfer::{transfer_vgroup_weights, VertMapping};
+use super::weight_transfer::{VertMapping, transfer_vgroup_weights};
 use anyhow::{Result, anyhow};
 use glam::Vec3;
 
@@ -121,6 +121,20 @@ fn run_heat_and_improve(
     let triangles = voxel_mesh.triangles();
     // ARP PSEUDO_VOXELS 不拆分（split 仅在 HEAT_MAP 引擎生效）。
     let mut vox = bind_mesh_heat(&voxel_mesh.vertices, &triangles, prepared, false)?;
+    #[cfg(test)]
+    let rows = |mesh: &VGroupMesh| {
+        mesh.memberships
+            .iter()
+            .map(|r| {
+                r.iter()
+                    .map(|&(i, w)| (mesh.groups[i].clone(), w))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    #[cfg(test)]
+    let audit =
+        std::env::var_os("ARP_VOXEL_DUMP").map(|p| (std::path::PathBuf::from(p), rows(&vox)));
     improve_bound_weights(
         &mut vox,
         &prepared.bones,
@@ -128,6 +142,13 @@ fn run_heat_and_improve(
         prepared,
         options.improve_twists,
     )?;
+    #[cfg(test)]
+    if let Some((path, raw)) = audit {
+        std::fs::write(
+            path.with_file_name("stages.json"),
+            serde_json::to_vec(&(raw, rows(&vox), triangles))?,
+        )?;
+    }
     Ok(vox)
 }
 
@@ -157,8 +178,16 @@ pub fn bind_voxels(
         },
     );
     let base = PolyMesh::new(skin.vertices.clone(), skin_faces.to_vec());
+    #[cfg(test)]
+    let clock = std::time::Instant::now();
+    #[cfg(test)]
+    eprintln!("voxel start {}", skin.vertices.len());
     let (voxel_mesh, remesh) = voxelize_sharp(&base, options.resolution)?;
+    #[cfg(test)]
+    eprintln!("sharp {} {:?}", voxel_mesh.vertices.len(), clock.elapsed());
     let mut vox = run_heat_and_improve(&voxel_mesh, &prepared, options, twist_inputs)?;
+    #[cfg(test)]
+    eprintln!("heat+improve {:?}", clock.elapsed());
     let voxelized_pre_clean = vox.clone();
     transfer_vgroup_weights(
         &voxelized_pre_clean,
@@ -172,6 +201,8 @@ pub fn bind_voxels(
     vertex_group_clean(&mut vox, CLEAN_LIMIT, false);
     let skin_pre_fix = skin.clone();
     let fixed_vertices = fix_missing_weights(&mut skin, skin_edges);
+    #[cfg(test)]
+    eprintln!("transfer+fix {:?}", clock.elapsed());
     Ok(BindVoxelsResult {
         skin,
         skin_pre_fix,

@@ -113,6 +113,7 @@ pub(super) fn read_with_partition(
     let labels = if let Some(record) = &manual {
         record.selected_labels(&parts)
     } else {
+        crate::arp::binding_store::report(path, "正在识别身体分区");
         let hints = CoarseRegions::prepare(path, &body_mesh, signature);
         let mut seed = propose(&hints);
         let mut seed_hands = hands.clone();
@@ -457,16 +458,21 @@ pub(super) fn read_with_partition(
             body_base,
         });
     let display_regions = Arc::new(regions);
+    let face_options = dental::resolve(
+        face_options(path, &part_signature),
+        &gltf.document,
+        &parts,
+        &classifications,
+        &vertices,
+        &indices,
+    );
+    if !original {
+        dental::bind_combined(&face_options, &parts, &classifications, &skeleton, &mut vertices)?;
+    }
     Ok((
         LoadedCharacter {
-            face_options: dental::resolve(
-                face_options(path, &part_signature),
-                &gltf.document,
-                &parts,
-                &classifications,
-                &vertices,
-                &indices,
-            ),
+            full_skin: Default::default(),
+            face_options,
             regions: (!original).then(|| display_regions.clone()),
             display_regions,
             coarse_regions,

@@ -119,8 +119,10 @@ pub fn save(glb: &Path, set: &FaceItLandmarks) -> Result<PathBuf> {
 
 fn read_sidecar(glb: &Path) -> Result<Option<SidecarFile>> {
     let path = sidecar_path(glb)?;
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(None);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("读取面部标注 {}", path.display())),
     };
     let file: SidecarFile =
         serde_json::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;

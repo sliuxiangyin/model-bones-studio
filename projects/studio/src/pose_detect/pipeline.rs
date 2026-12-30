@@ -24,10 +24,59 @@ pub fn detect_pose(
     model_path: &Path,
     options: &BodyShotOptions,
 ) -> Result<(FaceFrame, Vec<PoseDetection>, LoadedCharacter)> {
+    use std::sync::{Mutex, mpsc};
+    // VIDEO mode carries tracking state. Create a fresh detector per character,
+    // keep the FFI handle on its creator thread, and cap concurrent closes at two.
+    type Job = Box<dyn FnOnce() + Send>;
+    static POOL: Mutex<Option<mpsc::SyncSender<Job>>> = Mutex::new(None);
+    let start = std::time::Instant::now();
     let (frame, loaded) = body_shot(model_path, options)?;
+    let path = model_path.to_owned();
+    let mark = move |stage: &str, start: std::time::Instant| {
+        let elapsed = start.elapsed();
+        model_core::arp::binding_store::timing(&path, &format!("身体检测 / {stage}"), elapsed);
+        if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
+            eprintln!("[pose] {stage}: {} ms", elapsed.as_millis());
+        }
+    };
+    mark("取景", start);
     let model = runtime::resource(POSE_MODEL)?;
-    let mut landmarker = PoseLandmarker::new(&model)?;
-    let detections = landmarker.detect(options.width, options.height, &frame.color)?;
+    let sender = {
+        let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+        if pool.is_none() {
+            let (tx, rx) = mpsc::sync_channel::<Job>(0);
+            let rx = std::sync::Arc::new(Mutex::new(rx));
+            for i in 0..2 {
+                let rx = rx.clone();
+                std::thread::Builder::new().name(format!("pose-{i}")).spawn(move || loop {
+                    let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                    let Ok(job) = job else { break };
+                    job();
+                })?;
+            }
+            *pool = Some(tx);
+        }
+        pool.as_ref().unwrap().clone()
+    };
+    let (tx, rx) = mpsc::channel();
+    let queued = std::time::Instant::now();
+    sender.send(Box::new(move || {
+        mark("等待检测器", queued);
+        let init = std::time::Instant::now();
+        let mut landmarker = match PoseLandmarker::new(&model) {
+            Ok(detector) => detector,
+            Err(err) => { let _ = tx.send(Err(err)); return; }
+        };
+        mark("初始化", init);
+        let start = std::time::Instant::now();
+        let result = landmarker.detect(frame.width, frame.height, &frame.color);
+        mark("推理", start);
+        let _ = tx.send(result.map(|detections| (frame, detections)));
+        let close = std::time::Instant::now();
+        drop(landmarker);
+        mark("后台释放", close);
+    })).map_err(|_| anyhow::anyhow!("身体识别工作线程不可用"))?;
+    let (frame, detections) = rx.recv()??;
     Ok((frame, detections, loaded))
 }
 

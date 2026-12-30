@@ -10,6 +10,9 @@ use std::{path::Path, sync::mpsc};
 
 pub(crate) enum AutoDetectEvent {
     Progress(String),
+    Stage(&'static str),
+    Outcome(String, bool),
+    SavedFace(std::path::PathBuf, Vec<crate::annotation::AnnotationPoint>, bool, String),
     Preview(Box<Preview>),
     Done(Result<String, String>),
 }
@@ -110,8 +113,8 @@ fn run(
         }
         Job::Face => {
             progress(tx, "面部 · 头部取景与地标识别");
-            let (set, pivots) = face::preview(model)?;
-            preview(tx, Preview::Face(set, pivots));
+            let (set, _) = face::preview(model)?;
+            preview(tx, Preview::Face { set, missing_only: false });
             Ok("面部识别完成 · 请核对并保存".into())
         }
         Job::Local { body, face, sides } => {
@@ -143,7 +146,7 @@ fn run(
                         },
                     );
                     match face::preview(model) {
-                        Ok((set, pivots)) => preview(tx, Preview::Face(set, pivots)),
+                        Ok((set, _)) => preview(tx, Preview::Face { set, missing_only: true }),
                         Err(e) => failures.push((1, format!("面部识别失败：{e}"))),
                     }
                 }
@@ -176,25 +179,47 @@ fn run(
         Job::Startup { body, face, sides } => {
             let mut notes = Vec::new();
             let mut anchors = None;
+            use model_core::arp::binding_store::timing;
+            let stage = |text| {
+                let _ = tx.send(AutoDetectEvent::Stage(text));
+                std::time::Instant::now()
+            };
+            let mut record = |text: String| {
+                let warn = text.contains("待处理") || text.contains("请框选");
+                let _ = tx.send(AutoDetectEvent::Outcome(text.clone(),warn));
+                notes.push(text);
+            };
             if body {
-                notes.push(match auto::run_with_hands(model, |s| progress(tx, s)) {
+                let started = stage("正在识别身体");
+                record(match auto::run_with_hands(model, |s| progress(tx, s)) {
                     Ok((d, hands)) => {
                         anchors = Some(hands);
                         format!("身体 {} 点 · ARP 变形骨 {} 根", d.updated, d.arp_bones)
                     }
                     Err(e) => format!("身体待处理（ARP）：{e}"),
                 });
+                timing(model, "身体补识别", started.elapsed());
             }
             if face {
-                notes.push(
-                    match face::run_face_detection(model, |s| progress(tx, s)) {
-                        Ok(_) => "面部已识别".into(),
-                        Err(e) => format!("面部待处理：{e}"),
-                    },
-                );
+                let started = stage("正在识别面部");
+                // The face file is committed before body pivot backfill. Publish it
+                // independently even if backfill or the subsequent ARP reload fails.
+                let result = face::run_face_detection(model, |s| progress(tx, s));
+                let (points, available, status) = model_core::annotation::saved_face(model);
+                let note = match (result, available) {
+                    (Ok(_), true) => status.clone(),
+                    (Err(e), true) => format!("{status} · 后续步骤待处理：{e:#}"),
+                    (Err(e), false) => format!("面部待处理：{e:#} · {status}"),
+                    (Ok(_), false) => format!("面部待处理：{status}"),
+                };
+                tx.send(AutoDetectEvent::SavedFace(model.to_owned(), points, available, status))
+                    .map_err(|_| anyhow::anyhow!("面部标注接收通道已关闭"))?;
+                record(note);
+                timing(model, "面部识别与回填", started.elapsed());
             }
             if sides.contains(&true) {
-                notes.push(
+                let started = stage(match sides { [true,true]=>"正在识别双手手指", [true,false]=>"正在识别左手手指", _=>"正在识别右手手指" });
+                record(
                     detect_hands(
                         model,
                         sides,
@@ -204,11 +229,13 @@ fn run(
                     )
                     .unwrap_or_else(|e| format!("手指待处理：{e}")),
                 );
+                timing(model, "手指识别", started.elapsed());
             }
-            // Existing projects load their validated preview through StudioSculpt.
-            // Only a face bake or a changed lip anchor should run the solver.
-            progress(tx, "更新标注与蒙皮权重");
-            crate::regen::request_body_reload(commands)?;
+            let started = stage("正在更新 ARP 骨架与蒙皮权重");
+            let result = crate::regen::request_body_reload(commands);
+            timing(model, "ARP 骨架与蒙皮更新", started.elapsed());
+            result?;
+            notes.push("ARP 绑定已更新".into());
             Ok(notes.join(" · "))
         }
     }
@@ -236,6 +263,7 @@ impl StudioPrototype {
             self.annotation_note = "请先保存部件指定".into();
             return;
         }
+        self.recover_saved_face();
         let state = self.annotation_state();
         self.preview_mesh_pending = None;
         if state.face_preview.is_some() {
@@ -243,12 +271,10 @@ impl StudioPrototype {
                 self.frame_face_controls();
                 self.request_face_preview(true, None);
             }
-        } else if state
-            .points
-            .iter()
-            .any(|p| p.set == crate::annotation::AnnotationSet::Face && p.valid)
-        {
+        } else if model_core::annotation::face_count(&state.points) == model_core::face::faceit::LANDMARK_COUNT {
             self.prepare_face_bones();
+        } else if state.face_available || self.face_draft.is_some() {
+            self.annotation_note = "面部地标不完整，请在面部绑定页补齐后再预览".into();
         } else {
             self.start_face_detect(cx);
             if self.auto_detect_rx.is_some() {
@@ -279,14 +305,26 @@ impl StudioPrototype {
         )
     }
 
+    fn recover_saved_face(&mut self) {
+        let state = self.annotation_state();
+        if !state.loaded || self.annotation_busy() || self.face_draft.is_some()
+            || self.changed_groups(&state.points)[1]
+            || state.points.iter().any(|p| p.set == crate::annotation::AnnotationSet::Face)
+        {
+            return;
+        }
+        if let Some(model) = self.current_model() {
+            let (points, available, status) = model_core::annotation::saved_face(&model);
+            self.install_saved_face(points, available, status);
+        }
+    }
+
     pub(crate) fn detect_missing(&mut self, cx: &mut Context<Self>) {
+        if self.binding_face_tab { self.recover_saved_face(); }
         let state = self.annotation_state();
         let body = self.detection_labels[0].is_empty()
             || matches!(self.detection_labels[0].as_str(), "待处理" | "识别失败");
-        let face = !state
-            .points
-            .iter()
-            .any(|p| p.set == crate::annotation::AnnotationSet::Face && p.valid);
+        let face = model_core::annotation::face_count(&state.points) < model_core::face::faceit::LANDMARK_COUNT;
         let sides = std::array::from_fn(|i| {
             self.hand_notes.sides[i].is_empty() && !has_hand(&state.points, i == 0)
         });
@@ -312,6 +350,13 @@ impl StudioPrototype {
         let state = self.annotation_state();
         if !state.loaded || self.shared_rig.get().is_none_or(|r| r.loading_shapes) {
             self.annotation_note = "请等待编辑数据就绪".into();
+            cx.notify();
+            return;
+        }
+        if matches!(job, Job::Face | Job::Local { face: true, .. })
+            && state.face_status.starts_with("面部标注读取失败")
+        {
+            self.annotation_note = state.face_status;
             cx.notify();
             return;
         }
@@ -342,6 +387,13 @@ impl StudioPrototype {
             }
             Job::Startup { .. } => {}
         }
+        self.bottom.startup = matches!(job, Job::Startup { .. });
+        self.bottom.step = 0;
+        self.bottom.total = match job {
+            Job::Startup { body, face, sides } => 1 + body as usize + face as usize + sides.contains(&true) as usize,
+            _ => 0,
+        };
+        self.bottom.progress("正在识别");
         self.auto_detect_rx = Some(rx);
         self.auto_detect_progress = Some("正在识别…".into());
         self.annotation_note.clear();
@@ -363,8 +415,31 @@ impl StudioPrototype {
         let mut changed = false;
         loop {
             let result = match rx.try_recv() {
+                Ok(AutoDetectEvent::Stage(text)) => {
+                    self.bottom.step += 1;
+                    self.bottom.progress(text);
+                    self.auto_detect_progress = Some(text.into());
+                    changed = true;
+                    continue;
+                }
+                Ok(AutoDetectEvent::Outcome(text, warn)) => {
+                    use crate::ui::bottom::Level;
+                    self.bottom.add(if warn { Level::Warn } else { Level::Ok }, &text);
+                    changed = true;
+                    continue;
+                }
                 Ok(AutoDetectEvent::Progress(s)) => {
+                    if self.bottom.startup {
+                        self.bottom.add(crate::ui::bottom::Level::Info, &s);
+                    } else { self.bottom.progress(&s); }
                     self.auto_detect_progress = Some(s);
+                    changed = true;
+                    continue;
+                }
+                Ok(AutoDetectEvent::SavedFace(model, points, available, status)) => {
+                    if self.current_model().as_deref() == Some(model.as_path()) {
+                        self.install_saved_face(points, available, status);
+                    }
                     changed = true;
                     continue;
                 }
@@ -391,6 +466,7 @@ impl StudioPrototype {
                     && self.annotation_adjust_active
                     && self.current_model().as_ref() == Some(&model)
             });
+            let failed = result.is_err();
             self.status = result.unwrap_or_else(|e| {
                 for label in &mut self.detection_labels {
                     if label == "识别中…" {
@@ -415,9 +491,16 @@ impl StudioPrototype {
             if self.annotation_adjust_active {
                 self.record_annotations();
             }
+            self.bottom.poll();
+            self.bottom.complete(&self.status, failed);
             self.model_note = self.status.clone();
-            if continue_preview && self.annotation_state().face_preview.is_none() {
-                self.prepare_face_bones();
+            if continue_preview {
+                let state = self.annotation_state();
+                if model_core::annotation::face_count(&state.points) != model_core::face::faceit::LANDMARK_COUNT {
+                    self.annotation_note = "面部地标不完整，请补齐后再预览".into();
+                } else if state.face_preview.is_none() {
+                    self.prepare_face_bones();
+                }
             }
             return true;
         }
@@ -425,8 +508,7 @@ impl StudioPrototype {
 
     /// 首次拿到画面后判断要不要自动识别。
     ///
-    /// 模型自带骨骼时只报告不接管；已有数据按分组跳过，
-    /// 免得把用户做过的工作重来一遍。
+    /// 分组检查工程数据，原始 GLB 蒙皮不影响补识别。
     pub(crate) fn maybe_start_auto_detect(&mut self, cx: &mut Context<Self>) -> bool {
         if self.auto_detect_checked
             || self.annotation_busy()
@@ -448,6 +530,9 @@ impl StudioPrototype {
         self.auto_detect_checked = true;
         if let Ok(value) = std::env::var("STUDIO_UI_PREVIEW") {
             let lower = value.to_ascii_lowercase();
+            if lower == "annotation" || lower == "annotation-rail" || lower.starts_with("face-preview") {
+                self.bottom.complete("界面预览", false);
+            }
             if lower == "annotation" {
                 self.open_annotations(cx);
                 return true;
@@ -483,72 +568,12 @@ impl StudioPrototype {
             rig.sculpt.is_some() && !rig.pivot.as_ref().is_some_and(|p| p.eight_anchor)
         }) && crate::regen::face_artifact(&model_path, "morphs")
             .is_ok_and(|p| p.is_file());
-        match crate::loader::glb_skin_count(&model_path) {
-            Ok(skins) if skins > 0 => {
-                let Some(rig) = self.shared_rig.get() else {
-                    return false;
-                };
-                if needs_jaw {
-                    self.start_detection(
-                        Job::Startup {
-                            body: false,
-                            face: false,
-                            sides: [false; 2],
-                        },
-                        cx,
-                    );
-                    return true;
-                }
-                let _ = rig;
-                self.status = format!("模型含 {skins} 组蒙皮 · 当前蒙皮 ARP Skeleton");
-                self.model_note = self.status.clone();
-                cx.notify();
-                return true;
-            }
-            Ok(_) => {}
-            Err(error) => {
-                self.status = format!("无法读取模型骨骼信息：{error:#}");
-                cx.notify();
-                return true;
-            }
-        }
-        let state = self.annotation_state();
-        let body = !crate::project::data_path(
-            &model_path,
-            crate::project::Group::Annotations,
-            crate::project::files::BODY_LANDMARKS,
-        )
-        .map(|path| path.exists())
-        .unwrap_or(false);
-        let face = !crate::faceit_landmarks::sidecar_path(&model_path)
-            .map(|path| path.exists())
-            .unwrap_or(false)
-            || (state.face_available
-                && !state
-                    .points
-                    .iter()
-                    .any(|p| p.set == crate::annotation::AnnotationSet::Face && p.valid));
-        let partial =
-            super::hand_editor::Notes::read(&model_path, &state.body_signature).unwrap_or_default();
-        let sides = [true, false].map(|left| {
-            partial.sides[usize::from(!left)].is_empty()
-                && (!has_hand(&state.points, left)
-                    || (state.weighted_fingers[usize::from(!left)] == 0
-                        && !state.points.iter().any(|p| {
-                            (p.edited || p.confirmed)
-                                && crate::annotation::is_finger_marker(&p.name)
-                                && p.name.ends_with(if left { "_l" } else { "_r" })
-                        })))
-        });
+        let (body, face, sides) = self.startup_groups(&model_path);
         if needs_jaw || body || face || sides.contains(&true) {
             self.start_detection(Job::Startup { body, face, sides }, cx);
         } else {
-            self.status = if partial.sides.iter().any(|v| !v.is_empty()) {
-                "已恢复标注 · 手指待补点"
-            } else {
-                "已恢复身体、面部和双手标注"
-            }
-            .into();
+            self.status = "工程检查完成，已保留现有标注与 ARP 绑定".into();
+            self.bottom.complete(&self.status, false);
         }
         true
     }

@@ -28,6 +28,9 @@ pub struct PoseState {
     ik_offsets: Vec<(usize, Vec3, Quat)>,
     pub(super) limb_lengths: Vec<f32>,
     pub(super) stretch_controls: Vec<(usize, f32, bool)>,
+    // Local Y twist per side, retained across IK/FK evaluation.
+    pub(super) arm_twist: [f32; 2],
+    pub(super) thigh_twist: [f32; 2],
     // c_root_master channel in c_traj space, separate from the global move.
     pub(super) cog: (Vec3, Quat),
 }
@@ -41,6 +44,8 @@ impl PoseState {
             ik_offsets: Vec::new(),
             limb_lengths: vec![1.0; bone_count],
             stretch_controls: Vec::new(),
+            arm_twist: [0.0; 2],
+            thigh_twist: [0.0; 2],
             cog: (Vec3::ZERO, Quat::IDENTITY),
         }
     }
@@ -72,6 +77,8 @@ impl PoseState {
         self.ik_offsets.clear();
         self.limb_lengths.fill(1.0);
         self.stretch_controls.clear();
+        self.arm_twist = [0.0; 2];
+        self.thigh_twist = [0.0; 2];
         self.cog = (Vec3::ZERO, Quat::IDENTITY);
         for angles in &mut self.angles {
             *angles = [0.0; 3];

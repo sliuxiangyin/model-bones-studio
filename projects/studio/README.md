@@ -127,10 +127,10 @@ cargo run --locked -p studio-check -- --input artifacts/e2e_run1.glb --check
 
 ### 编译加速
 
-构建配置集中在 `Cargo.toml` 与 `.cargo/config.toml`，改依赖后首次全量编译会变慢，日常增量不受影响。
+Windows MSVC 使用默认链接器。仓库根目录的 `cargo build --manifest-path projects/studio/Cargo.toml` 与 `projects/studio` 下的 `cargo run` 共用构建缓存。Cargo 从命令执行目录向上查找配置，`--manifest-path` 不改变查找起点。仅在 Studio 子目录覆盖链接器会导致两种命令交替执行时重复编译依赖。
 
-- `.cargo/config.toml` 为 `x86_64-pc-windows-msvc` 设置 `linker = "rust-lld"`，用工具链自带的 rust-lld 替换 `link.exe`（不能用 rustflags 的 `-C link-arg=-fuse-ld=lld`，那会被 link.exe 以 LNK4044 忽略）。修改链接器配置会触发一次全量重编。
-- `[profile.dev.package."*"] opt-level = 2`（原为 3），仅 `image/png/fdeflate/miniz_oxide/flate2/zune-jpeg/zune-core` 维持 3，保住 8K 贴图解码速度。`model-core` 与 `viewport-render` 保持 2，本包保持 opt-level 0 + `line-tables-only`。
+- 如果小改动后大量第三方库重编，使用 `cargo build -v` 查看首条 `Dirty` 原因。出现 `the config settings changed` 时，先核对两个目录的链接器配置。
+- `Cargo.toml` 中 `[profile.dev.package."*"]` 将第三方依赖统一设为 `opt-level = 2`，包括图像解码依赖。`model-core` 与 `viewport-render` 也使用 2，主程序使用 0 和 `line-tables-only`。
 - `crates/model-core/build.rs` 在三个线程里并行编译 bullet hull、Eigen heat_solver、dualcon 三个 C++ 库（`cc` 仍为串行单文件）。
 - `[profile.release]` 使用 `codegen-units = 64`、`strip = "symbols"`、`debug = 0`、`lto = false`，缩短发布构建；实测全量 release 7m21s，产物约 55 MB（较旧配置 53.9 MB 略增约 2%）。需要极致运行性能时再把 `codegen-units` 调回 16。
 - 看瓶颈用 `cargo build --locked --timings`，报告在 `target/cargo-timings/`。`cargo check`、`cargo test -p model-core --lib` 的链接成本更低，适合内循环。

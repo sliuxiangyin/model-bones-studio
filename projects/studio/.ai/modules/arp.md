@@ -1,6 +1,8 @@
 # ARP
 
-`crates/model-core/src/arp/attachments.rs` 管理挂件计划、原绑定保留、逐部件权重计算与运行时写入。`tools/arp_pose_dependencies.py` 仅在后台原版对照时采集对齐后的姿态依赖。
+实验局部绑定由 `binding_store::solve` 隔离缓存，`body_export::refine_hand_weights` 按正式分区逐手调用 `solve_hand`，`leakage` 检查末节邻指权重，`blend_long` 只重分配四根长指的权重。
+
+`crates/model-core/src/arp/attachments.rs` 的 `resolve` 选择有效方案，`stage` 处理 Surface 和 Rigid。`body_source::bind_selected` 合并身体和 Auto 挂件并保留对象边界，`body_export::bind_voxel_body` 联合体素化，`weight_transfer::sample_sources` 按目标对象保留最近命中。`tools/arp_pose_dependencies.py` 仅在后台原版对照时采集对齐后的姿态依赖。
 
 Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变形骨+蒙皮+导出）。清单与边界看 [ARP 身体移植清单 V1.0](../../../../蓝图/ARP身体移植清单-V1.0.md)，逐函数执行清单见 [ARP 身体移植 TODO](../../../../蓝图/ARP身体移植TODO.md)。
 
@@ -42,7 +44,8 @@ Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变�
 | `crates/model-core/src/arp/arm_align_fixture.rs` | 与 `assets/arp/arm_align_fixture.json` 的手臂对齐夹具对照（twist 1/2） |
 | `crates/model-core/src/arp/fingers.rs` | `set_fingers` 手指开关（`FingersEnable` 五种组合）：关闭时按 ARP 骨名删除参考/控制/内部指骨；独立小指与手指 IK 未建模 |
 | `crates/model-core/src/arp/fingers_fixture.rs` | 与 `assets/arp/fingers_fixture.json` 的手指开关夹具对照（4 组） |
-| `crates/model-core/src/arp/leg_align.rs` | `_align_leg_limbs` 默认 secondary=NONE 变形骨段：thigh/leg 及 twist/stretch、POS_Z+ACTIVE 参考骨 roll、foot/toes_01 对齐与 deform 开关、set_leg_twist；`c_thigh_b` 由 thigh_ref 派生（Improve Hips 用） |
+| `crates/model-core/src/arp/leg_align.rs` | `_align_leg_limbs` 默认 secondary=NONE 变形骨段：thigh/leg 及 twist/stretch、POS_Z+ACTIVE 参考骨 roll、foot 与 foot_bank_01/02/foot_heel 从各自 `*_ref` 拷贝、toes_01 与 toes_end 对齐及 deform 开关、set_leg_twist；`c_thigh_b` 由 thigh_ref 派生（Improve Hips 用） |
+| `crates/model-core/src/arp/foot_roll.rs` | `_set_transform_constraints`（`auto_rig.py` 8619-8698）的逐行移植：按 `auto_rig_datas_export.py` 参数表、模板 `TRANSFORM`/`LIMIT_ROTATION` 与拟合骨架骨长生成单侧 `ArpFootRoll`，含 `roll_cursor_fac` 与 heel 半边归零 |
 | `crates/model-core/src/arp/leg_align_fixture.rs` | 与 `assets/arp/leg_align_fixture.json` 的腿部对齐夹具对照（twist 1/2） |
 | `crates/model-core/src/arp/spine_align.rs` | `_align_spine_limbs` 默认 secondary=NONE 变形骨段：`root.x` 经 `c_root` 反向 z 对齐拷贝、`spine_XX.x` 从参考骨重拷与 NONE deform 开关 |
 | `crates/model-core/src/arp/spine_align_fixture.rs` | 与 `assets/arp/spine_align_fixture.json` 的脊柱对齐夹具对照（3/4/6 段、MODEL_FIT/ARCHED） |
@@ -74,7 +77,8 @@ Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变�
 | `crates/model-core/src/arp/twist_weights_fixture.rs` | 与 `assets/arp/twist_weights_fixture.json` 的权重后处理夹具对照（twist_count 1/2/3，OPERATOR/RAW，逐顶点权重与组顺序，含 `bind_improve_weights` 身体段，容差 1e-5） |
 
 | `crates/model-core/src/arp/body_export.rs` | 3.5 导出契约：`BodyExport`/`BodyBone`/`BodyExportOptions`/`bind_body_export`/`SKIN_NAME`/`REQUIRED`；`DeformRig::from_edit` 取 67/68 变形骨→`prepare_heat_bind`→`bind_mesh_heat(split_parts)`→`improve_bound_weights`（扭旋段数用 `TwistInputs::from_rig`），逐顶点 top4 降序归一化、空权重回退 `root.x`、必需骨缺失列表 |
-| `crates/model-core/src/arp/body_source.rs` | 3.5/3.6/3.7 生产导出与界面共用链路：`export_body`（`LoadedCharacter` 地标/双手/FaceIt 下巴（`chin_center`→`chin_bottom`→`jaw`）→ `pose_to_markers` → `auto_detect(smart_depth=false)` → `build_rig`（默认参数，双手齐全才启用 5 指）→ `bind_body_export`）；3.6 新增 `BodyPreparation`（`passed`/`summary_lines`/`report`）、`prepare_body_parts`/`prepare_body`/`prepare_from_pose`（标记→自动检测→变形骨，不跑 HEAT_MAP；自动标记/骨架失败明确报错）与 `missing_required` 必需骨校验；3.7 新增 `export_pose_input`/`export_manual_markers` 供 `--arp-e2e --dump` 与导出口径一致；3.6 运行时新增 `BoundBody { export, preparation }` 与 `bind_body`（`export_body` 委托它），导出/运行时视口/检查共用同一份 ARP 绑定 |
+| `crates/model-core/src/arp/binding_store.rs` | ARP 体素绑定缓存输入校验、求解与进度事件 |
+| `crates/model-core/src/arp/body_source.rs` | 无缓存测试 `dump_bind_input` 设 `ARP_BIND_PROFILE=1` 可仅计时，`loader/heat_solver.cpp` 对大型 ARP 求解按列最多四路并行。 `binding_depth` 优先使用方案深度，未配置时双手齐全用 8，否则用 7。`dump_bind_input` 配合 ARP_VOXEL_DUMP 输出绑定阶段对照。3.5/3.6/3.7 生产导出与界面共用链路：`export_body`（`LoadedCharacter` 地标/双手/FaceIt 下巴（`chin_center`→`chin_bottom`→`jaw`）→ `pose_to_markers` → `auto_detect(smart_depth=false)` → `build_rig`（默认参数，双手齐全才启用 5 指）→ `bind_body_export`）；3.6 新增 `BodyPreparation`（`passed`/`summary_lines`/`report`）、`prepare_body_parts`/`prepare_body`/`prepare_from_pose`（标记→自动检测→变形骨，不跑 HEAT_MAP；自动标记/骨架失败明确报错）与 `missing_required` 必需骨校验；3.7 新增 `export_pose_input`/`export_manual_markers` 供 `--arp-e2e --dump` 与导出口径一致；3.6 运行时新增 `BoundBody { export, preparation }` 与 `bind_body`（`export_body` 委托它），导出/运行时视口/检查共用同一份 ARP 绑定 |
 | `crates/model-core/src/arp/runtime.rs` | 3.6 运行时骨架与检查：`attach_runtime_rig`（ARP 变形骨按父先子后拓扑重排且 `root.x=0`，axes 用 `BodyBone::matrix()`；非身体部件非零权旧 SHA 骨按旧下标追加 legacy 闭包、零权槽忽略、爬旧 `head` 停止并挂 `head.x`、legacy `deform=false`；主体 GPU 顶点槽与 `SkinWeights` palette/per_vertex 重映射，`RUNTIME_JOINT_CAPACITY=128`）与 `run_runtime_check`/`run_runtime_check_loaded`/`emit_runtime_check`（权重槽校验 + pending + CPU LBS 绕 `head.x` 局部 X 40° 验证非身体头部件分区/主体头权重顶点单次跟随误差 <1e-5、颈/躯干/四肢位移 <1e-5；写 `arp-body-runtime-report.txt`） |
 | `crates/model-core/src/arp/export_fixture.rs` | 3.5 夹具对照 `export_verify_matches_blender_fixtures`：`assets/arp/export_verify.json` 逐骨 rest/父子/轴与 `pipeline_fixture pipe_default`、逐顶点 top4 权重与 `bind_heat_fixture heat_improve` 对照 |
 | `crates/model-core/src/arp/export_glb_fixture.rs` | 3.5 GLB 回读夹具 `export_glb_roundtrip_matches_verify_fixture`：用契约 + 合成形态键页写 body-only GLB，gltf 回读核对 skin/骨序/父子/`extras.deform`/`skin.skeleton=root.x`/rest/逆绑定/JOINTS_0/WEIGHTS_0/形态键 targetNames 与 delta |

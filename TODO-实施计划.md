@@ -1,5 +1,86 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+## 2026-12-30 · 袖片修复实验复现
+
+按下方 Petite 对照设置隔离环境，另设 `STUDIO_TEST_REPAIR=1` 运行 `petite_validator`。对已知边五环内 113 顶点、240 面进行 4 步平滑、80 步调和重建和逐组步长限制。位置和原权重完全相同的同名网格重复点联动。按面、姿态和四项指标分别统计新增、消除、原报警加剧超过 5% 的次数，历史矩阵单独评估。后续尝试邻域联合求解并验证穿插，未达标前不写回。
+
+## 2026-12-30 · Skin Validator 诊断回归
+
+`petite_validator` 从后台报告验证上衣 35191–35192 权重突变 45.68 个百分点、三点衰减异常及对应预览姿态。常规测试覆盖不等距平滑渐变、孤立远骨、父子骨与邻域影响。下一步用不同拓扑的人工确认样例验证误报率、大片串扰和阈值，保留手动入口。
+
+## 2026-12-30 · Skin Validator 对照
+
+用 `MODEL_BONES_STUDIO_WORKDIR` 指向 `workspace/tests/skin-validator-1230`，`MODEL_BONES_TEST_MODEL` 指向 Petite-01-game.glb，运行 `cargo test --locked -p viewport-render --lib petite_validator -- --ignored --nocapture`。历史矩阵用同级 `shoulder-2030/mat.txt`。逐面四项峰值对照和逐项报警判定分开验证。488583 面、1954332 项，差异超过 1% × max(1, CPU 值) 为 0，峰值姿态无需完全相同。复核高亮截图、不同拓扑阈值与未覆盖动作。
+
+## 2026-12-30 · ARP GPU 保持体积回读
+
+复用下方 ARP_VOLUME_DIR，执行 `cargo test --manifest-path projects/studio/Cargo.toml -p viewport-render --lib backend::volume -- --include-ignored --nocapture`。需要硬件 GPU。`volume_gpu.rs` 仅测试编译，按 17 帧双矩阵回读投影前位置。普通与扩展行各自检查 Blender 原矩阵 0.01 mm、Studio 矩阵 0.1 mm、GPU 对 CPU 0.01 mm。nren 四项专项通过。
+
+Petite 复现使用 `workspace/tests/petite-reopen-1230` 为工作目录，模型 `Petite-01-game.glb`，ARP_VOLUME_DIR 为其 `pose-dq` 子目录。新增 `dump_saved_pose_input` 从加载的工程生成 ARP_POSE_DUMP，避免单独运行 --arp-rig 时缺少下巴锚点。现有 `pose-dq/poses.json` 可用于 ARP_POSE_CAPTURE，复查左手 FK 时取消 ARP_VOLUME_DIR 避免重新创建文件。先核对左臂到无名指末节的绑定轴和 FK 矩阵，不放宽阈值。role-1 需核对足部标注与身体网格。
+
+## 2026-12-30 · ARP 双四元数逐点回归
+
+保留 `workspace/tests/arp-audit-1229/dq17`。设 `ARP_VOLUME_DIR` 为其绝对路径，执行 `cargo test --manifest-path projects/studio/Cargo.toml -p viewport-render --lib arp_volume_sequence -- --ignored --nocapture`。重采时改用 tests 下新建的空目录，沿用下方模型和 pose-sequence.json 跑核心库 arp_ik_vertex_replay 导出 weights.json 和 studio.bin，再在同一环境运行 Blender arp_pose_dependencies.py，输入 dump.json，输出新目录里的 capture.json，得到 points.bin 和 17 帧原版坐标及矩阵。已通过 CPU 两组对照。下一步复用该数据检查 GPU 输出及跨模型。
+
+## 2026-12-30 · ARP 连续复合动作回放
+
+`ARP_POSE_CAPTURE` 使用 `workspace/tests/arp-audit-1229/pose-sequence.json`，执行 `arp_ik_vertex_replay`。同一 PoseState 连续输入 17 帧，重心按相邻帧差值更新，四肢按原版 IK 控制目标重新求解。8 对往返矩阵单独比对。新增 17 帧和此前 80 帧均通过，核心库 332 通过、54 忽略。下一步以 Blender Armature 保持体积输出网格验证双四元数蒙皮。
+
+## 2026-12-30 · ARP 带扭转切换及拇指多轴
+
+使用下方原版采样脚本与隔离工程，ARP_POSE_CAPTURE 设为 `workspace/tests/arp-audit-1229/pose-switch-thumb.json`。每肢按 IK、FK、返回 IK、反向 FK、反向 IK、复位顺序回放，切换时不重新写入未变的扭转属性，不清空姿态。双侧拇指用局部 Rx Ry Rz 测三节控制和 bend_all 叠加。原版回放通过，核心库 332 通过、54 忽略。下一步可验证多控制器连续组合与双四元数形变。
+
+## 2026-12-30 · ARP 四肢扭转对照
+
+沿用下节采样流程，ARP_POSE_CAPTURE 指向 `workspace/tests/arp-audit-1229/pose-limb-twist.json`。原版肩部属性由 arm_twist_twk 局部 Y 在跟踪后复制，偏移子骨同轴。大腿属性由 c_thigh_b 驱动并保留 SWING_Y。单独调上臂属性与偏移时核对其他变形骨不动，再按连续状态回放 24 组四肢与 22 组手指，各帧按原阈值检查全身。下一轮可增加非零扭转与 FK 切换组合。
+
+## 2026-12-30 · ARP 五指驱动对照
+
+用 `projects/studio/tools/arp_pose_dependencies.py` 对 `workspace/tests/arp-audit-1229/dump.json` 后台采样。设置 MODEL_BONES_STUDIO_WORKDIR 为同目录，MODEL_BONES_TEST_MODEL 指向其中 nren-12_preview.glb，ARP_POSE_CAPTURE 指向 pose-finger-drivers.json，运行 `arp_ik_vertex_replay` 忽略测试。左右各五指单弯、握拳、整手抓握、单指联动、缩放、组合及复位，共 22 帧。按原 1e-4、1e-3、1e-4 阈值核对位置、矩阵和顶点。核心库 331 通过，54 忽略，另外单跑原版回放通过。后续补多轴对掌及多模型对照。
+
+## 2026-12-30 · 保持体积复核
+
+以 Blender 5.2.3 骨架修改器两骨等权、Z 轴相差 2.4 弧度、平移 (3,-2,1) 为基准，单位 X 点开启后为 (3.362358,-1.067961,1)。视口库 volume_arm_gpu 同姿态切换调色板，对照及 UI 截图见 workspace/tests/volume-1230。后续用原绑定方案复测 petite_arm_gpu，补充多模型连续姿态与缩放对照。
+
+2026-12-30　`hand_controller_matrices` 导出运行时 ARP 控制器矩阵。`arp_controller_audit.py` 对照五指单弯、同时弯曲和对掌四档，两个模型的基线和实验矩阵相同。nren 旧模拟新增边 28112–28113 在控制器下未超标。重点复查右侧 28614–28615 和左侧 44436–44438 的拇指与食指掌骨权重、关节轴。`arp_web_probe.py` 离线约束梯度系数 2 可使线性五指满弯异常边 5 → 0，但对掌 15 → 20，未接入。后续联合约束对掌、单弯和五指弯曲，核对 GPU 输出。
+
+2026-12-30　局部手部实验在 `workspace/tests/rust-local-1921` 对照同版全身及局部缓存。使用 `finger_motion_audit.py` 的固定角度 LBS，统计手区原长大于中指长度 0.5% 且拉伸超过两倍的边。nren 双手按拇指至小指、握拳顺序为 8/1/332/669/407/80 → 8/2/0/8/8/11。复查右食指新增异常边，验证更多手型的筛查阈值，保留腕部与非手区域权重不变检查。
+
+## 局部手部候选 · 2026-12-30
+
+- 本地 `projects/studio/tools/arp_local_hands.py`、`arp_local_compare.py`、`arp_hand_review.py` 依次执行裁切求解、合并评估和投影，输入 `workspace/tests/finger-par-1840-1`，输出 `workspace/tests/local-hands-1902`。裁切脚本第三参数为 Blender 路径。仅适用于已核实非零标签顺序的这批样本。关节绕数近 1 不保证居中或旋转轴正确。
+- nren 全身 8 / 整手局部 6 / 整手局部 7，双手单弯中指超两倍边 332/3/0，单弯拇指 8/18/17，五指联动 80/24/19。局部 7 拇指单弯最大倍率 2.75，原版 6.37。腕部保护区权重差 0。下一步隔离验证真实拇指轴、四槽导出和腕部动作，再评估 Rust 候选实现。
+
+## 深度 9 实验 · 2026-12-30
+
+- `workspace/tests/finger-depth9-1853` 无缓存临时测试构建，已撤掉深度覆盖。nren / role 体素顶点 153657 / 185971，耗时 10.556 / 13.275 秒。两模型骨架与深度 8 一致。
+- 本机 ARP `src/auto_rig.py` 14474–14478、14701–14705、34446，SHARP 全局深度 3–12 默认 7，最近多边形插值后 0.01 清理，绑定路径未发现手指专项分离。`arp_finger_depth_probe.py` 用 Blender 原生算子回传，`finger_motion_audit.py` 第三个参数可传 Blender 行 JSON 或高精度缓存。归一化指骨逐顶点最大绝对差 0.01124，nren 深度 9 两点超过 0.01。未跑完整插件。
+- nren 双手超过两倍的边，深度 8 为 5/75，9 为 12/7，四长指混合为 5/5。混合只是全身两档结果后处理，未解决开销。下一步隔离验证局部手部求解，检查拇指位置、应力峰值、腕部连续性及真实动作。
+
+## 深度 8 绑定与手指动作 · 2026-12-30
+
+- `dump_bind_input` 加 `ARP_BIND_PROFILE=1`，使用无缓存工程，避免阶段 JSON 序列化影响。role-1 / nren-12_preview 体素绑定串行 3.927 / 3.401 秒，并行空闲两轮 2.094–2.168 / 1.800–1.833 秒。编译负载下 5.609 / 3.458 秒。三轮解析缓存全部字段一致。
+- 本地 `projects/studio/tools/finger_motion_audit.py` 依次输入绑定网格 JSON、ARP 缓存，可选传入含 stages.json、out.json 的代理目录。四长指 55/75/45 度，拇指 30/35/30 度。全指弯曲后超过两倍长度的边，role-1 左右均 0，nren 左 5 右 75。后续对照分指网格与回传映射，不将模拟姿势当作真实动作验收。
+
+## 指骨覆盖对照 · 2026-12-30
+
+- 固定骨架和网格，Studio 与 Blender 5.2.3 原生 SHARP + ARMATURE_AUTO 在深度 7 均为 role-1 左右 9/9、nren 左右 9/10，深度 8 均为 15/15（每手满分 15）。仅比较骨热阶段计数，未跑完整插件逐顶点对照。隔离数据见 workspace/tests/finger-stages-1800 和 finger-final-1815。
+- Release 工作区 462 通过，两模型 --check 通过。待验证 nren 左小指中节（四槽峰值 0.441，主导 5 顶点）屈伸、邻指牵连和全身形变。
+
+## GUI 打开对照 · 2026-12-30
+
+- 隔离工程 workspace/tests/gpu-open-1710、1732、1735（同前缀），Release --input，MBS_LOAD_PROFILE=1 与 MBS_PROFILE_OPEN_ONCE=1。面部后台释放前 nren-12_preview / role-1 首开 69.582 / 53.216 秒，改后编译并发时 30.323 / 34.584 秒，空闲复测 17.385 / 6.235 秒，重开 1.352 / 0.968 秒。首帧区间含初始加载，不能和加载计时相加。
+- 六份标注字节一致，两个 --check 通过。Release 工作区 461 通过、99 忽略，单独运行 GPU 共享和释放测试通过。Debug 全量链接 LNK1104。指骨有效数左/右为 9/10、9/9，满值各 15。后续排查手指覆盖与不同分辨率重复解码。
+
+## 工程贴图缓存对照 · 2026-12-30
+
+- Release `--auto-detect --input`，在 workspace/tests/tex-comp-1706-* 固定索引和工程元数据，初始无标注。nren-12_preview 首次写缓存 12.525s，命中 5.233/2.732s，role-1 首次 3.593s，命中 4.108/2.242s。机器负载浮动，不能承诺首次提速。命中贴图阶段分别 122–221ms、184–252ms。两模型合计约 92 MiB。
+- 同输入首次结果与旧版逐字节一致。第二轮与第一轮有坐标差异，但第二轮不可写与命中两组逐字节一致。另查重识别时已有数据对取景的影响。工作区测试 460 通过、98 忽略、0 失败。
+
+## 打开模型与 Console · 2026-12-30
+
+隔离工程使用 `workspace/tests/console-1230` 与 `workspace/tests/console-1230-cold`。核对 nren-12_preview 与 role-1 的身体检测、ARP 权重槽和头部跟随，冷启动检查首次取景、控制台进度、错误与重复打开。role-1 仅有身体标注时 HG_Eyes.001 分类待确认，禁止放宽检查。调试窗口用 `STUDIO_UI_PREVIEW=console` 展开底部面板。后续交互验收覆盖上下拖动、双击复位、点击日志和换模型。
+
 ## ARP 身体挂件与默认人形动作 · 2026-12-29
 
 按[阶段 3.8 与阶段 4](蓝图/ARP身体移植TODO.md)实施。先核实选择边界及原版依赖，再对照绑定与动态求值。识别失败可手选，无需分类。冻结 FaceIt 功能、操作和数据，暂不涉及最终导出。

@@ -280,11 +280,16 @@ impl SharedRig {
 pub struct SharedRigHandle {
     inner: Arc<std::sync::RwLock<Option<Arc<SharedRig>>>>,
     inspection: Arc<inspection::Inspection>,
+    validator: crate::backend::validator::Validator,
     legacy_jaw: Arc<std::sync::atomic::AtomicBool>,
     preview_available: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl SharedRigHandle {
+    pub fn start_validation(&self) { self.validator.start(); }
+    pub fn validation_changed(&self) -> bool { self.validator.changed() }
+    pub fn validation_status(&self) -> (bool, Vec<String>, usize, Option<usize>) { self.validator.status() }
+    pub fn validation_preview(&self, index: Option<usize>) { self.validator.select(index); }
     pub fn heat_jaw(&self) -> Option<bool> {
         use std::sync::atomic::Ordering::Relaxed;
         self.preview_available.load(Relaxed).then(|| !self.legacy_jaw.load(Relaxed))
@@ -309,6 +314,7 @@ impl SharedRigHandle {
                 .is_none_or(|old| !Arc::ptr_eq(&old.body_surface, &rig.body_surface))
             {
                 self.clear_vertex_sample();
+                self.validator.clear();
             }
             *guard = Some(Arc::new(rig));
         }
@@ -380,7 +386,7 @@ pub fn spawn_renderer(
     surface_bridge: Option<SurfaceBridge>,
 ) {
     std::thread::spawn(move || {
-        let mut first_frame = Some(std::time::Instant::now());
+        let mut first_frame;
         let geometry = geometry::Queue::new();
         let mut pending: Option<geometry::Pending> = None;
         let (mut model_path, mut renderer) = loop {
@@ -393,6 +399,7 @@ pub fn spawn_renderer(
                 }) => (path, Some(record), reply),
                 _ => return,
             };
+            first_frame = Some(std::time::Instant::now());
             let result = pollster::block_on(GpuRenderer::build(
                 &path,
                 crate::config::WIDTH,
@@ -498,7 +505,11 @@ pub fn spawn_renderer(
                     }
                     RenderCommand::BindAttachments { path, plan, reply } => {
                         let result = if path.canonicalize().is_ok_and(|p| Some(p) == model_path.canonicalize().ok()) {
-                            renderer.bind_attachments(&path, &plan).map_err(|e| format!("绑定失败：{e:#}"))
+                            renderer.bind_attachments(&path, &plan).map(|note| {
+                                publish_rig(&renderer, &shared_rig);
+                                last_overlay = None;
+                                note
+                            }).map_err(|e| format!("绑定失败：{e:#}"))
                         } else {
                             Err("模型已切换，请重新选择部件".into())
                         };
@@ -772,7 +783,14 @@ pub fn spawn_renderer(
             }
             // The UI asks for specific pixels; the mask itself stays on the GPU.
             let pick = pick_request.lock().ok().and_then(|mut guard| guard.take());
-            let skin_view = if renderer.partition_lines.is_some() || renderer.sculpt_active || annotation_snapshot.visible {
+            if brush_changed { shared_rig.validator.clear(); }
+            shared_rig.validator.process(&renderer);
+            let trial = shared_rig.validator.preview().filter(|_| annotation_snapshot.visible && !renderer.sculpt_active && renderer.partition_lines.is_none());
+            renderer.validator_overlay(trial.is_some());
+            let skin_view = if let Some(test) = trial {
+                pose_snapshot = test;
+                SkinView::Stretch
+            } else if renderer.partition_lines.is_some() || renderer.sculpt_active || annotation_snapshot.visible {
                 SkinView::Off
             } else {
                 shared_rig.skin_view()
@@ -868,6 +886,9 @@ pub fn spawn_renderer(
             match frame_result {
                 Ok(frame) => {
                     if let Some(start) = first_frame.take() {
+                        model_core::arp::binding_store::timing(
+                            &model_path, "渲染线程接单至几何首帧", start.elapsed(),
+                        );
                         if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
                             println!(
                                 "[load] first geometry {}={}ms",

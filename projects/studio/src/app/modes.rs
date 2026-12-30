@@ -65,7 +65,7 @@ impl StudioPrototype {
         if self.model_open_rx.is_some() || self.model_picker_open || self.dialog_pending() {
             return;
         }
-        if mode == AppMode::Annotate && self.auto_detect_rx.is_some() {
+        if mode == AppMode::Annotate && (self.auto_detect_rx.is_some() || self.bottom.running) {
             let stage = self
                 .auto_detect_progress
                 .as_deref()

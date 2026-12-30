@@ -3,6 +3,36 @@
 use super::{Mat3, PoseState, Quat, RigBind, Vec3, compute_joint_matrices};
 
 impl PoseState {
+    /// Absolute c_shoulder.arm_twist and c_arm_twist_offset local Y in radians.
+    /// Set before solving the corresponding hand target or FK chain.
+    pub fn set_arp_arm_twist(&mut self, id: &str, shoulder: f32, offset: f32) -> bool {
+        let side = match id {
+            "hand_l" => 0,
+            "hand_r" => 1,
+            _ => return false,
+        };
+        let angle = shoulder + offset;
+        if !angle.is_finite() {
+            return false;
+        }
+        self.arm_twist[side] = angle;
+        true
+    }
+
+    /// Absolute c_thigh_b.thigh_twist in radians for the next leg solves.
+    pub fn set_arp_thigh_twist(&mut self, id: &str, angle: f32) -> bool {
+        let side = match id {
+            "foot_l" => 0,
+            "foot_r" => 1,
+            _ => return false,
+        };
+        if !angle.is_finite() {
+            return false;
+        }
+        self.thigh_twist[side] = angle;
+        true
+    }
+
     /// Set c_hand_ik / c_foot_ik properties for subsequent target solves.
     pub fn set_arp_stretch(&mut self, end: usize, length: f32, auto: bool) {
         if end >= self.angles.len() || !length.is_finite() || length <= 0.0 { return; }
@@ -19,12 +49,12 @@ impl PoseState {
         let arm = id.starts_with("hand");
         let neutral = Self::rest(bind.bone_count());
         let rest = |i| bind.world_rotation(i, &neutral);
-        let mut basis = rest(end);
-        if !arm {
-            let y = basis.y_axis.reject_from_normalized(Vec3::Z).normalize_or_zero();
-            if y == Vec3::ZERO { return false; }
-            basis = Mat3::from_cols(y.cross(Vec3::Z), y, Vec3::Z);
-        }
+        let basis = if arm {
+            rest(end)
+        } else {
+            let Some(basis) = super::arp_foot::ik_basis(rest(end)) else { return false };
+            basis
+        };
         let mut next = self.clone();
         for i in [root, upper, mid, lower] { next.limb_lengths[i] = 1.0; }
         next.set_ik_offset(end, Vec3::ZERO, Mat3::IDENTITY);
@@ -65,9 +95,8 @@ impl PoseState {
         let mut axes = bind.world_rotation(end, self) * self.ik_offset(end).1;
         if bind.names[end].starts_with("foot.") {
             let rest = bind.world_rotation(end, &Self::rest(bind.bone_count()));
-            let y = rest.y_axis.reject_from_normalized(Vec3::Z).normalize_or_zero();
-            if y != Vec3::ZERO {
-                axes = axes * rest.transpose() * Mat3::from_cols(y.cross(Vec3::Z), y, Vec3::Z);
+            if let Some(basis) = super::arp_foot::ik_basis(rest) {
+                axes = axes * rest.transpose() * basis;
             }
         }
         self.apply_world_delta(bind, end, axes * local * axes.transpose());
@@ -147,6 +176,78 @@ impl PoseState {
             super::solve_two_bone_ik(bind, self, chain, target, if arm { Vec3::Y } else { -Vec3::Y });
         }
     }
+}
+
+#[test]
+fn twist_channels_are_absolute_and_reset_with_pose() {
+    let mut pose = PoseState::rest(0);
+    assert!(pose.set_arp_arm_twist("hand_l", 0.5, -0.25));
+    assert!(pose.set_arp_arm_twist("hand_l", 0.5, -0.25));
+    assert!(pose.set_arp_thigh_twist("foot_r", -0.5));
+    assert!(!pose.set_arp_arm_twist("foot_l", 0.0, 0.0));
+    assert!(!pose.set_arp_arm_twist("hand_l", f32::NAN, 0.0));
+    assert!(!pose.set_arp_thigh_twist("foot_r", f32::INFINITY));
+    assert_eq!(pose.arm_twist, [0.25, 0.0]);
+    assert_eq!(pose.thigh_twist, [0.0, -0.5]);
+    pose.reset_all();
+    assert!(pose == PoseState::rest(0));
+}
+
+#[cfg(test)]
+pub(super) fn drive_switch(
+    pose: &mut PoseState,
+    bind: &RigBind,
+    case: &serde_json::Value,
+    step: usize,
+    scale: f32,
+) -> anyhow::Result<()> {
+    let id = ["hand_l", "foot_l", "hand_r", "foot_r"][step / 6];
+    let tag = ["ik", "fk", "return", "reverse_fk", "reverse_ik", "release"][step % 6];
+    assert_eq!(case["label"], format!("switch/{id}/{tag}"));
+    let fk = matches!(tag, "fk" | "reverse_fk");
+    assert_eq!(case["fk"], fk);
+    let angle = |name: &str| case[name].as_f64().unwrap() as f32;
+    let arm = id.starts_with("hand");
+    // Only write changed properties. A mode switch must preserve both channels.
+    if matches!(tag, "ik" | "reverse_fk" | "release") {
+        if arm {
+            assert!(pose.set_arp_arm_twist(id, angle("twist"), angle("offset")));
+        } else {
+            assert!(pose.set_arp_thigh_twist(id, angle("twist")));
+        }
+    }
+    let local = if arm { Mat3::from_rotation_y(angle("turn")) }
+        else { Mat3::from_rotation_z(angle("turn")) };
+    let rotations: [[[f32; 3]; 3]; 3] = serde_json::from_value(case["rotations"].clone())?;
+    let channels = fk.then(|| rotations.map(|m| Mat3::from_cols_array_2d(&m).transpose()));
+    let target = Vec3::from_array(serde_json::from_value(case["target"].clone())?) * scale;
+    assert!(pose.solve_arp_limb(bind, id, target, local, channels));
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn drive_twist(
+    pose: &mut PoseState,
+    bind: &RigBind,
+    case: &serde_json::Value,
+    side: usize,
+    scale: f32,
+) -> anyhow::Result<()> {
+    let angle = |name: &str| case[name].as_f64().unwrap() as f32;
+    let target = Vec3::from_array(serde_json::from_value(case["target"].clone())?) * scale;
+    let (id, rotation) = if case.get("yaw").is_some() {
+        let id = ["foot_l", "foot_r"][side];
+        assert!(pose.set_arp_thigh_twist(id, angle("twist")));
+        (id, Mat3::from_rotation_z(angle("yaw")))
+    } else {
+        let id = ["hand_l", "hand_r"][side];
+        let shoulder = bind.bone_index(["shoulder.l", "shoulder.r"][side]).unwrap();
+        pose.set_axis_rotation(shoulder, 2, angle("shoulder").to_degrees());
+        assert!(pose.set_arp_arm_twist(id, angle("twist"), angle("offset")));
+        (id, Mat3::from_rotation_y(angle("wrist")))
+    };
+    assert!(pose.solve_arp_limb(bind, id, target, rotation, None));
+    Ok(())
 }
 
 // Blender intern/iksolver: IK_QJacobianSolver::Solve and InvertSDLS,
@@ -270,6 +371,7 @@ pub(super) fn apply_segments(
         }
     }
     let distal = end_rot * rest(end).transpose() * rest(lower);
+    let side = usize::from(bind.names[end].ends_with(".r"));
     let (root_rot, lower_rot) = if arm {
         // auto_rig.py _align_arm_limbs 15354-15361, DAMPED_TRACK followed
         // by LOCKED_TRACK (-Z around Y) on arm_twist.
@@ -281,14 +383,17 @@ pub(super) fn apply_segments(
         let x = y.cross(s - tracked).normalize_or_zero();
         // hand_rot_twist + STRETCH_TO PLANE_X keeps X in its original XY plane.
         let normal = distal.x_axis.cross(z).normalize_or_zero();
+        // arm_twist_twk copies local Y AFTER tracking. Its offset child
+        // shares that axis. Keep the independent arm_stretch world target.
+        let twist = Mat3::from_rotation_y(pose.arm_twist[side]);
         (
-            Mat3::from_cols(x, y, x.cross(y)),
+            Mat3::from_cols(x, y, x.cross(y)) * twist,
             Mat3::from_cols(z.cross(normal), z, normal),
         )
     } else {
         // STRETCH_TO SWING_Y from thigh parent and foot_pole respectively.
         (
-            swing(base * u, y) * base * rest(root),
+            swing(base * u, y) * base * rest(root) * Mat3::from_rotation_y(pose.thigh_twist[side]),
             swing(distal.y_axis, z) * distal,
         )
     };

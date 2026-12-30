@@ -1,5 +1,5 @@
 //! 身体挂件只改变运行时顶点，不写对象分类、身体标注或表情数据。
-use super::body_export::{BodyExport, bind_body_export, top4_rows};
+use super::body_export::{BodyExport, top4_rows};
 use super::weight_mesh::VGroupMesh;
 use super::weight_transfer::{VertMapping, transfer_vgroup_weights};
 use crate::face::parts::{PartClassification, PartKind};
@@ -20,6 +20,12 @@ pub enum Mode {
 pub struct Plan {
     pub signature: String,
     pub selected: BTreeMap<String, Mode>,
+    #[serde(default = "default_resolution")]
+    pub voxel_resolution: i32,
+}
+
+pub(super) fn default_resolution() -> i32 {
+    7
 }
 
 pub fn eligible(kind: PartKind) -> bool {
@@ -42,6 +48,7 @@ impl Plan {
             .collect();
         Self {
             signature: signature.into(),
+            voxel_resolution: default_resolution(),
             selected,
         }
     }
@@ -80,6 +87,10 @@ impl Plan {
     }
 
     pub fn validate(&self, signature: &str, classes: &[PartClassification]) -> Result<()> {
+        ensure!(
+            (6..=8).contains(&self.voxel_resolution),
+            "Studio 支持 Sharp 体素分辨率 6、7、8"
+        );
         ensure!(self.signature == signature, "挂件网格已变化，请重新核对");
         for name in self.selected.keys() {
             let mut matches = classes.iter().filter(|c| key(c) == *name);
@@ -120,13 +131,7 @@ fn surface(c: &LoadedCharacter, body: &BodyExport, points: Vec<glam::Vec3>) -> R
     )
 }
 
-fn solve(
-    input: &Path,
-    c: &LoadedCharacter,
-    part: &MeshPart,
-    body: &BodyExport,
-    mode: &Mode,
-) -> Result<Rows> {
+fn solve(c: &LoadedCharacter, part: &MeshPart, body: &BodyExport, mode: &Mode) -> Result<Rows> {
     let start = part.vertex_start;
     let end = start + part.vertex_count;
     ensure!(
@@ -151,32 +156,7 @@ fn solve(
     if *mode == Mode::Surface {
         return surface(c, body, points);
     }
-    let indices = c
-        .indices
-        .get(part.index_start..part.index_start + part.index_count)
-        .context("挂件索引越界")?;
-    ensure!(
-        !indices.is_empty()
-            && indices.len() % 3 == 0
-            && indices
-                .iter()
-                .all(|&i| (start..end).contains(&(i as usize))),
-        "挂件三角面无效"
-    );
-    let triangles: Vec<[u32; 3]> = indices
-        .chunks_exact(3)
-        .map(|t| std::array::from_fn(|i| t[i] - start as u32))
-        .collect();
-    let (mut rig, scale) = super::body_source::attachment_rig(input, c)?;
-    let out = bind_body_export(&mut rig, scale, &points, &triangles, Default::default())?;
-    ensure!(
-        out.bones
-            .iter()
-            .map(|b| &b.name)
-            .eq(body.bones.iter().map(|b| &b.name)),
-        "挂件骨序不符"
-    );
-    Ok((out.joints, out.weights))
+    anyhow::bail!("自动挂件应随身体联合绑定")
 }
 
 pub struct Editor {
@@ -228,8 +208,15 @@ impl Editor {
         }
         Self {
             path: path.to_owned(),
-            confirmed: Plan::read(path, false).ok().flatten().filter(|p| p.signature == signature)
-                .unwrap_or_else(|| Plan { signature: signature.into(), selected: Default::default() }),
+            confirmed: Plan::read(path, false)
+                .ok()
+                .flatten()
+                .filter(|p| p.signature == signature)
+                .unwrap_or_else(|| Plan {
+                    signature: signature.into(),
+                    voxel_resolution: default_resolution(),
+                    selected: Default::default(),
+                }),
             plan,
             note,
             expanded: Default::default(),
@@ -239,23 +226,21 @@ impl Editor {
     }
 }
 
-pub(super) fn apply(
-    input: &Path,
-    c: &mut LoadedCharacter,
-    body: &BodyExport,
-    remap: &[usize],
-) -> Result<()> {
+pub(super) type Staged = (usize, Vec<[u16; 4]>, Vec<[f32; 4]>);
+
+pub(super) fn resolve(input: &Path, c: &LoadedCharacter) -> Result<super::body_source::BoundBody> {
+    use super::body_source::bind_selected;
     let dir = project::paths_for(input)?.group(Group::Skin);
     let last = dir.join("body-binding-last-good.json");
     let error = dir.join("body-binding-error.txt");
     let result = Plan::read(input, false).and_then(|plan| {
         let Some(plan) = plan else { return Ok(None) };
-        apply_plan(&plan, input, c, body, remap)?;
-        Ok(Some(plan))
+        let bound = bind_selected(input, c, Some(&plan))?;
+        Ok(Some((plan, bound)))
     });
     match result {
-        Ok(None) => return Ok(()),
-        Ok(Some(plan)) => {
+        Ok(None) => bind_selected(input, c, None),
+        Ok(Some((plan, bound))) => {
             let bytes = serde_json::to_vec_pretty(&plan)?;
             if fs::read(&last).ok().as_ref() != Some(&bytes) {
                 project::write_atomic(&last, &bytes)?;
@@ -263,13 +248,14 @@ pub(super) fn apply(
             if error.try_exists()? {
                 project::write_atomic(&error, b"")?;
             }
+            Ok(bound)
         }
         Err(err) => {
             let restored = fs::read(last)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Plan>(&b).ok())
-                .is_some_and(|p| apply_plan(&p, input, c, body, remap).is_ok());
-            let status = if restored {
+                .and_then(|p| bind_selected(input, c, Some(&p)).ok());
+            let status = if restored.is_some() {
                 "已恢复上次挂件方案"
             } else {
                 "保留原始绑定"
@@ -277,24 +263,17 @@ pub(super) fn apply(
             let message = format!("挂件未生效，{status}：{err:#}");
             eprintln!("{message}");
             project::write_atomic(&error, message.as_bytes())?;
+            restored.map_or_else(|| bind_selected(input, c, None), Ok)
         }
     }
-    Ok(())
 }
 
-pub(super) fn apply_plan(
+pub(super) fn stage(
     plan: &Plan,
-    input: &Path,
-    c: &mut LoadedCharacter,
+    c: &LoadedCharacter,
     body: &BodyExport,
-    remap: &[usize],
+    staged: &mut Vec<Staged>,
 ) -> Result<()> {
-    plan.validate(&c.part_signature, &c.classifications)?;
-    ensure!(
-        c.parts.len() == c.classifications.len(),
-        "对象与分类数量不一致"
-    );
-    let mut staged = Vec::new();
     for (part, class) in c.parts.iter().zip(&c.classifications) {
         let Some(mode) = plan.selected.get(&key(class)) else {
             continue;
@@ -303,12 +282,15 @@ pub(super) fn apply_plan(
             part.node == class.node && part.primitive == class.primitive,
             "挂件顺序已变"
         );
-        let (j, w) = solve(input, c, part, body, mode)
-            .with_context(|| format!("挂件 {} 绑定失败", part.node))?;
+        if *mode == Mode::Auto {
+            continue;
+        }
+        let (j, w) =
+            solve(c, part, body, mode).with_context(|| format!("挂件 {} 绑定失败", part.node))?;
         ensure!(
             j.len() == part.vertex_count
                 && w.len() == j.len()
-                && j.iter().flatten().all(|&b| (b as usize) < remap.len()),
+                && j.iter().flatten().all(|&b| (b as usize) < body.bones.len()),
             "挂件关节无效"
         );
         ensure!(
@@ -319,12 +301,6 @@ pub(super) fn apply_plan(
         );
         staged.push((part.vertex_start, j, w));
     }
-    for (start, j, w) in staged {
-        for (v, (ids, weights)) in c.vertices[start..].iter_mut().zip(j.into_iter().zip(w)) {
-            v.joints = ids.map(|id| remap[id as usize] as u32);
-            v.weights = weights;
-        }
-    }
     Ok(())
 }
 
@@ -333,6 +309,16 @@ mod tests {
     use super::*;
     #[test]
     #[ignore = "requires an isolated model copy with clothing"]
+    fn audit_selected_plan() -> Result<()> {
+        let path = crate::runtime::test_model_path()?;
+        let mut c = crate::loader::load_glb(&path)?;
+        let plan = Plan::read(&path, false)?.ok_or_else(|| anyhow::anyhow!("需要已保存的方案"))?;
+        super::super::runtime::attach_with_plan(&path, &mut c, Some(&plan))?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an isolated accessory test workspace"]
     fn isolated_accessory_binding() -> Result<()> {
         let path =
             std::path::PathBuf::from(std::env::var("ARP_ATTACHMENT_TEST")?).canonicalize()?;
@@ -344,15 +330,28 @@ mod tests {
         );
         ensure!(Plan::read(&path, false)?.is_none(), "请提供空测试工程");
         let mut c = crate::loader::load_glb(&path)?;
-        let mut plan = Plan::suggested(&c.part_signature, &c.classifications);
-        ensure!(plan.selected.len() >= 3, "需要至少三个衣鞋部件");
-        let keys: Vec<_> = plan.selected.keys().cloned().collect();
-        plan.selected
-            .insert(keys[0].clone(), Mode::Rigid("head.x".into()));
-        plan.selected.insert(keys[1].clone(), Mode::Surface);
+        let mut plan = if let Some(draft) = Plan::read(&path, true)? {
+            ensure!(draft.signature == c.part_signature, "测试草稿与模型不符");
+            ensure!(
+                draft.selected.values().any(|m| matches!(m, Mode::Auto)),
+                "测试草稿缺少 Auto 挂件"
+            );
+            draft
+        } else {
+            let mut plan = Plan::suggested(&c.part_signature, &c.classifications);
+            ensure!(plan.selected.len() >= 3, "需要至少三个衣鞋部件");
+            let keys: Vec<_> = plan.selected.keys().cloned().collect();
+            plan.selected
+                .insert(keys[0].clone(), Mode::Rigid("head.x".into()));
+            plan.selected.insert(keys[1].clone(), Mode::Surface);
+            plan
+        };
         plan.save(&path, true)?;
         ensure!(Plan::read(&path, false)?.is_none(), "草稿泄漏");
+        let clock = std::time::Instant::now();
+        eprintln!("baseline start");
         super::super::runtime::attach_runtime_rig(&path, &mut c)?;
+        eprintln!("baseline {:?}", clock.elapsed());
         let before: Vec<_> = c.vertices.iter().map(|v| (v.joints, v.weights)).collect();
         let mut after = crate::loader::load_glb(&path)?;
         super::super::runtime::attach_with_plan(&path, &mut after, Some(&plan))?;
@@ -368,8 +367,15 @@ mod tests {
                 .all(|(a, b)| a.joints == b.joints && a.weights == b.weights),
             "重新打开与即时绑定结果不一致"
         );
+        ensure!(
+            after.full_skin == reopened.full_skin,
+            "重开后完整权重发生变化"
+        );
         let mut changed = 0;
         for (p, class) in after.parts.iter().zip(&after.classifications) {
+            if p.is_body && plan.selected.values().any(|m| matches!(m, Mode::Auto)) {
+                continue; // 身体也参与联合体素化，允许权重随方案改变。
+            }
             let range = p.vertex_start..p.vertex_start + p.vertex_count;
             let count = range
                 .filter(|&i| before[i] != (after.vertices[i].joints, after.vertices[i].weights))
@@ -383,7 +389,13 @@ mod tests {
             }
         }
         ensure!(changed == plan.selected.len(), "挂件遗漏");
+        eprintln!("reopened {:?}", clock.elapsed());
+        if let Some(path) = std::env::var_os("ARP_VOXEL_DUMP") {
+            let path = std::path::PathBuf::from(path);
+            std::fs::copy(&path, path.with_extension("joint.json"))?;
+        }
         plan.selected.clear();
+        plan.voxel_resolution = default_resolution();
         plan.save(&path, false)?;
         let mut reset = crate::loader::load_glb(&path)?;
         super::super::runtime::attach_runtime_rig(&path, &mut reset)?;
@@ -394,6 +406,7 @@ mod tests {
                 .eq(reset.vertices.iter().map(|v| (v.joints, v.weights))),
             "撤选未还原"
         );
+        ensure!(reset.full_skin == c.full_skin, "撤选未恢复完整权重");
         Ok(())
     }
 

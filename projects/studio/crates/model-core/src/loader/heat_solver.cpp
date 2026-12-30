@@ -1,5 +1,8 @@
 #include <Eigen/Sparse>
 #include <vector>
+#include <future>
+#include <thread>
+#include <algorithm>
 #include <Eigen/LU>
 #include <Eigen/SparseQR>
 #include <Eigen/SVD>
@@ -31,7 +34,7 @@ extern "C" int face_inverse_m4(const float *src, float *dst) noexcept {
 
 // Blender intern/eigen/intern/linear_solver.cc, least-squares branch.
 extern "C" int face_heat_solve(int n, int bones, int count, const int *rows,
-                               const int *cols, const double *values, double *rhs) noexcept {
+                               const int *cols, const double *values, double *rhs, int allow_qr) noexcept {
     try {
         using Matrix = Eigen::SparseMatrix<double, Eigen::ColMajor>;
         std::vector<Eigen::Triplet<double>> entries;
@@ -43,14 +46,29 @@ extern "C" int face_heat_solve(int n, int bones, int count, const int *rows,
         Eigen::SparseLU<Matrix> lu;
         lu.compute(normal);
         if (lu.info() == Eigen::Success) {
-            for (int i = 0; i < bones; ++i) {
-                Eigen::Map<Eigen::VectorXd> b(rhs + size_t(i) * n, n);
-                Eigen::VectorXd mtb = m.transpose() * b;
-                b = lu.solve(mtb);
-                if (lu.info() != Eigen::Success || !b.allFinite()) return 2;
-            }
-            return 0;
+            // Large body binds reuse the read-only factorization. Each worker
+            // owns disjoint RHS columns and preserves the scalar solve order.
+            const int workers = (!allow_qr && n >= 20000 && bones >= 8)
+                ? int(std::clamp(std::thread::hardware_concurrency(), 1u, 4u)) : 1;
+            const auto solve = [&](int lane) {
+                for (int i = lane; i < bones; i += workers) {
+                    Eigen::Map<Eigen::VectorXd> b(rhs + size_t(i) * n, n);
+                    Eigen::VectorXd mtb = m.transpose() * b;
+                    b = lu.solve(mtb);
+                    if (lu.info() != Eigen::Success || !b.allFinite()) return 2;
+                }
+                return 0;
+            };
+            std::future<int> jobs[3];
+            for (int i = 1; i < workers; ++i)
+                jobs[i - 1] = std::async(std::launch::async | std::launch::deferred, solve, i);
+            int status = solve(0);
+            for (int i = 1; i < workers; ++i) status |= jobs[i - 1].get();
+            return status;
         }
+        // Blender EIG_linear_solver_solve returns failure here. Only the legacy
+        // face path permits the additional QR solve, never ARP body binding.
+        if (!allow_qr) return 1;
         // Extremely small isolated triangles make M^T M ill-conditioned enough that
         // SparseLU can reject a pivot depending on vertex order. QR solves the same
         // least-squares system without squaring the condition number.

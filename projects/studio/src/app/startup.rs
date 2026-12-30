@@ -154,6 +154,7 @@ impl StudioPrototype {
             }),
         );
 
+        let mut spinner_tick = std::time::Instant::now();
         // Frames are produced on demand; this loop only drains what the render
         // thread sent. The blocking channel send paces the renderer to this
         // cadence, so 16 ms keeps interactive dragging at ~60 fps.
@@ -167,11 +168,16 @@ impl StudioPrototype {
                         let mut changed = view.poll_bake();
                         // 权重涂抹：取回渲染线程应用的增量，合并进当前这一笔。
                         changed |= view.poll_weight_brush();
+                        changed |= view.shared_rig.validation_changed();
+                        if !view.annotation_expanded || view.binding_face_tab || !view.annotation_adjust_active || view.correction.open || view.preview_open {
+                            view.shared_rig.validation_preview(None);
+                        }
                         changed |= view.native_viewport.poll_context();
                         changed |= view.tick_face_clip();
                         if view.poll_annotation_job() {
                             changed = true;
                         }
+                        let opening = view.bottom.running;
                         if view.poll_model_open() {
                             changed = true;
                         }
@@ -185,6 +191,11 @@ impl StudioPrototype {
                         // breathed four times; the overlay pulse alone makes the
                         // renderer redraw, so no camera or data change is needed.
                         changed |= view.tick_annotation_flash();
+                        changed |= view.bottom.poll();
+                        if view.bottom.running && spinner_tick.elapsed() >= Duration::from_millis(120) {
+                            spinner_tick = std::time::Instant::now();
+                            changed = true;
+                        }
                         if view.poll_auto_detect() {
                             changed = true;
                         }
@@ -195,6 +206,12 @@ impl StudioPrototype {
                             && view.maybe_start_auto_detect(cx)
                         {
                             changed = true;
+                        }
+                        if opening && !view.bottom.running
+                            && std::env::var_os("MBS_LOAD_PROFILE").is_some()
+                            && std::env::var("MBS_PROFILE_OPEN_ONCE").as_deref() == Ok("1")
+                        {
+                            cx.quit();
                         }
                         if let Some(view_kind) = view.pose_preview_pending {
                             if view.partition.is_none()
@@ -603,6 +620,8 @@ impl StudioPrototype {
             model_note: String::new(),
             project_alert: None,
             auto_detect_rx: None,
+            body_attempted: false,
+            bottom: Default::default(),
             auto_detect_progress: None,
             auto_detect_checked: false,
             hand_editor: Default::default(),
@@ -620,6 +639,8 @@ impl StudioPrototype {
             native_viewport,
         };
         if let Some(path) = view.model_path.clone() {
+            view.bottom.open = cfg!(debug_assertions)
+                && std::env::var_os("STUDIO_UI_PREVIEW").is_some_and(|v| v == "console");
             view.prepare_partition(path, false, cx);
         }
         // Dev-only: STUDIO_UI_PREVIEW=pose / pose-bones / pose-face /

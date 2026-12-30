@@ -1,6 +1,6 @@
 //! Write the evaluated rest mesh and ARP body skin as a self-contained GLB.
 
-use crate::face::morph::{MORPH_NORMAL_OFFSET, MorphRuntime};
+use crate::face::morph::MorphRuntime;
 use crate::loader;
 use anyhow::{Context, Result, ensure};
 use glam::{Mat4, Vec3};

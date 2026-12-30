@@ -72,6 +72,7 @@ impl GpuRenderer {
         let (face_snap, preview_geometry) = expression_mesh::capture(&loaded);
         let face_locators = Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         let region_bits = skin_view::region_bits(&loaded.display_regions);
+        let full_skin = full_skin::PreviewSkin::new(&self.device, &loaded.parts, &loaded.vertices, loaded.full_skin)?;
         let LoadedCharacter {
             vertices,
             indices,
@@ -139,33 +140,29 @@ impl GpuRenderer {
                 record.publish(model_path, &self.body_slots, &names, &ranges)?;
             }
         }
-        self.streaming = streaming;
-        self._texture_array = texture_array;
-        self.light = light;
-        self.texture_group = texture_group;
-
-        let vertex_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let vertex_buffer = super::resources::checked_buffer(&self.device, &wgpu::BufferDescriptor {
             label: Some("character-preview-vertices"),
             size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
             usage: wgpu::BufferUsages::VERTEX
                 | wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        self.queue
-            .write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
-        self.vertex_buffer = vertex_buffer;
-
-        let index_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        })?;
+        let index_buffer = super::resources::checked_buffer(&self.device, &wgpu::BufferDescriptor {
             label: Some("character-preview-indices"),
             size: (indices.len() * std::mem::size_of::<u32>()) as u64,
             usage: wgpu::BufferUsages::INDEX
                 | wgpu::BufferUsages::VERTEX
                 | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        self.queue
-            .write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
+        })?;
+        self.queue.write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+        self.queue.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
+        self.streaming = streaming;
+        self._texture_array = texture_array;
+        self.light = light;
+        self.texture_group = texture_group;
+        self.vertex_buffer = vertex_buffer;
         self.index_buffer = index_buffer;
         self.index_count = indices.len() as u32;
         self.all_indices = indices;
@@ -194,7 +191,7 @@ impl GpuRenderer {
         self.region_bits = region_bits;
         self.region_masks = [0; 2];
         self.weight_heat_buffer = weight_heat_buffer;
-        self.skin.reload();
+        self.install_skin(full_skin);
         self.parts = parts;
         self.components = components;
         self.classifications = classifications;

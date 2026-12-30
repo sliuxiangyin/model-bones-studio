@@ -69,11 +69,15 @@ fn merged((ids, weights): Slots) -> impl Iterator<Item = (usize, f32)> {
     })
 }
 
-pub(super) fn statistics(rows: &[Slots], count: usize) -> Vec<BoneStats> {
+fn influences(row: Slots, full: Option<&[(usize, f32)]>) -> impl Iterator<Item = (usize, f32)> + '_ {
+    full.into_iter().flatten().copied().chain(merged(row).filter(move |_| full.is_none()))
+}
+
+pub(super) fn statistics(rows: &[Slots], count: usize, skin: Option<&crate::backend::full_skin::PreviewSkin>) -> Vec<BoneStats> {
     let mut stats = vec![BoneStats::default(); count];
-    for &row in rows {
+    for (body, &row) in rows.iter().enumerate() {
         let mut top = None;
-        for (i, w) in merged(row).filter(|(_, w)| *w > 1e-6) {
+        for (i, w) in influences(row, skin.and_then(|s| s.row(body, row))).filter(|(_, w)| *w > 1e-6) {
             if let Some(stat) = stats.get_mut(i) {
                 stat.affected += 1;
                 stat.sum += w as f64;
@@ -215,7 +219,7 @@ fn stretch(rest: [Vec3; 3], posed: [Vec3; 3]) -> Option<f32> {
 
 // Match the shader's pre-skin CSR position channel. Other channels encode
 // normal or lid data and are not spatial offsets.
-fn position(r: &GpuRenderer, gpu: usize, body: usize, joints: &[Mat4]) -> Vec3 {
+fn position(r: &GpuRenderer, gpu: usize, body: usize, joints: &crate::backend::JointsUniform) -> Vec3 {
     let mut p = r.body_mesh.positions[body];
     if let Some(m) = r.morph_runtime.as_ref()
         && let Some(span) = m.offsets.get(gpu..=gpu + 1)
@@ -228,11 +232,8 @@ fn position(r: &GpuRenderer, gpu: usize, body: usize, joints: &[Mat4]) -> Vec3 {
             }
         }
     }
-    let (ids, weights) = r.body_slots[body];
-    (0..4)
-        .filter(|&i| weights[i] > 0.)
-        .map(|i| joints[ids[i] as usize].transform_point3(p) * weights[i])
-        .sum()
+    let row = r.body_slots[body];
+    joints.position(p, influences(row, r.full_skin.row(body, row)))
 }
 
 pub(super) fn sample(
@@ -250,7 +251,8 @@ pub(super) fn sample(
     let vp = crate::camera::compute_view_projection_aspect(camera, r.center, r.radius, aspect);
     let (o, d) = ray(vp, pixel, (r.width, r.height));
     let bind = pose::RigBind::build(&r.skeleton);
-    let joints = pose::compute_joint_matrices(&bind, pose);
+    let matrices = pose::compute_joint_matrices(&bind, pose);
+    let joints = crate::backend::JointsUniform::for_pose(&bind, &matrices);
     if r.body_slots.len() != r.body_mesh.positions.len() {
         return None;
     }
@@ -290,7 +292,7 @@ pub(super) fn sample(
         start = end;
     }
     let (vertex, triangle, stretch) = best?;
-    let mut influences: Vec<_> = merged(r.body_slots[vertex])
+    let mut influences: Vec<_> = influences(r.body_slots[vertex], r.full_skin.row(vertex, r.body_slots[vertex]))
         .map(|(bone, w)| (bind.names[bone].clone(), w))
         .collect();
     influences.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -313,7 +315,7 @@ mod tests {
                 ([2, 1, 2, 0], [0.4, 0.35, 0.25, 0.]),
                 ([1, 0, 0, 0], [1., 0., 0., 0.]),
             ],
-            3,
+            3, None,
         );
         assert_eq!(stats[0].affected, 0);
         assert_eq!((stats[1].affected, stats[1].dominant), (2, 1));

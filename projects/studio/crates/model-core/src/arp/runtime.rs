@@ -98,7 +98,10 @@ pub fn attach_with_plan(
     character: &mut LoadedCharacter,
     plan: Option<&super::attachments::Plan>,
 ) -> Result<RuntimeSummary> {
-    let bound = bind_body(input, character)?;
+    let bound = match plan {
+        Some(plan) => super::body_source::bind_selected(input, character, Some(plan))?,
+        None => bind_body(input, character)?,
+    };
     let export = bound.export;
     let preparation = bound.preparation;
     ensure!(!export.bones.is_empty(), "ARP 变形骨为空，无法建立运行时骨架");
@@ -300,10 +303,11 @@ pub fn attach_with_plan(
     }
 
     // 生成运行时 SkinWeights：palette = 拓扑序 ARP 变形骨，per_vertex 与主体对齐。
-    if let Some(plan) = plan {
-        super::attachments::apply_plan(plan, input, character, &export, &remap)?;
-    } else {
-        super::attachments::apply(input, character, &export, &remap)?;
+    for (start, ids, weights) in bound.accessories {
+        for (v, (j, w)) in character.vertices[start..].iter_mut().zip(ids.into_iter().zip(weights)) {
+            v.joints = j.map(|i| remap[i as usize] as u32);
+            v.weights = w;
+        }
     }
     let palette: Vec<String> = arp_names.clone();
     let per_vertex: Vec<[Influence; 4]> = export
@@ -326,7 +330,7 @@ pub fn attach_with_plan(
         })
         .collect();
     let weights = Arc::new(SkinWeights {
-        solver: "ARP HEAT_MAP".into(),
+        solver: "ARP PSEUDO_VOXELS".into(),
         palette,
         per_vertex,
         jaw_region: None,
@@ -339,6 +343,10 @@ pub fn attach_with_plan(
         bones: merged,
         character_height: old_skeleton.character_height,
     });
+    character.full_skin = bound.full_skin;
+    for row in character.full_skin.values_mut() {
+        for (joint, _) in row { *joint = remap[*joint]; }
+    }
     character.weights = weights;
 
     Ok(RuntimeSummary {
