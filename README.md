@@ -33,9 +33,8 @@
 
 | 路径 | 内容 |
 |---|---|
-| `projects/` | 五个独立原型，见 [.ai/PROJECTS.md](.ai/PROJECTS.md) 的项目注册表 |
+| `projects/` | 四个独立原型，见 [.ai/PROJECTS.md](.ai/PROJECTS.md) 的项目注册表 |
 | `projects/studio/` | 视口主体：模型导入、骨架、蒙皮、面部、形态键、GPUI 界面 |
-| `projects/turn_manager/` | 语音话轮引擎与调试器 |
 | `projects/motion_capture/` | 实时动作捕捉 |
 | `projects/mediapipe_probe/` | MediaPipe 单图探针 |
 | `projects/ui-design/` | HTML 设计稿 |

@@ -38,7 +38,11 @@
 | `crates/viewport-render/src/backend/validator/gpu.rs` | 设备限制、GPU 调度、敏感面 CPU 复核 |
 | `crates/viewport-render/src/backend/validator/scan.wgsl` | 蒙皮与逐面变形峰值 |
 | `crates/viewport-render/src/backend/validator/diagnosis.rs` | 边长峰值回放、邻接权重突变与衰减、孤立远骨串扰对照及诊断摘要 |
+| `crates/viewport-render/src/backend/validator/joint_trial.rs` | 仅测试编译的多姿态邻域联合求解与逐指标退化限制 |
 | `crates/viewport-render/src/backend/validator/repair.rs` | 仅测试编译的局部平滑、调和重建与逐姿态退化对照 |
+| `crates/viewport-render/src/backend/validator/strategies.rs` | Petite A/B/C/D 隔离对照，固定姿态与肩部面集合，D 通过本地 tools/validator_inpaint.py 对 C 快照补全衣物权重 |
+| `crates/viewport-render/src/backend/validator/contact.rs` | 三角面横穿及急折判定，测试另含固定肩部区域对照 |
+| `crates/viewport-render/src/backend/validator/garments.rs` | 手动报告的衣物与待分类挂件检测，身体 BVH 重拟合、静止相交排除、姿态回放 |
 | `crates/viewport-render/src/backend/validator/tests.rs` | 形变指标与隔离 Petite 双后端回归 |
 | `crates/viewport-render/src/backend/volume.rs` | ARP 保持体积的关节旋转、CPU 双四元数变形，与 character.wgsl 同步 |
 | `crates/viewport-render/src/backend/volume_gpu.rs` | 仅测试，复用 character.wgsl 回读投影前坐标，与 Blender 保持体积网格逐点比较 |

@@ -252,8 +252,16 @@ pub(super) fn replay(
             if std::env::var("ARP_TRACE_FRAME").as_deref() == Ok(label) && name.ends_with(".l") {
                 let rest = inverse.inverse();
                 let basis = bind.world_rotation(i, &PoseState::rest(bind.bone_count()));
-                let rest_err = (basis - Mat3::from_mat4(rest)).to_cols_array().into_iter().map(f32::abs).fold(0.0, f32::max);
-                eprintln!("{name} head_mm={} rot={rot} rest_rot={rest_err} rest_mm={}", pos*1000., bind.bone_head(i).distance(rest.w_axis.truncate())*1000./scale);
+                let rest_err = (basis - Mat3::from_mat4(rest))
+                    .to_cols_array()
+                    .into_iter()
+                    .map(f32::abs)
+                    .fold(0.0, f32::max);
+                eprintln!(
+                    "{name} head_mm={} rot={rot} rest_rot={rest_err} rest_mm={}",
+                    pos * 1000.,
+                    bind.bone_head(i).distance(rest.w_axis.truncate()) * 1000. / scale
+                );
             }
             assert!(pos < 0.0001 && rot < 0.001, "{label} {name}: {pos} {rot}");
             worst[0] = worst[0].max(pos);

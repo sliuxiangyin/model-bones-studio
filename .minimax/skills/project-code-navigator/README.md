@@ -25,35 +25,34 @@
 
 **开始任务**　把最后一句换成自己的需求。
 
-> 使用 project-code-navigator 技能。若无法按名加载，读取 .minimax/skills/project-code-navigator/SKILL.md。按根目录 AGENTS.md 和 .ai/PROJECTS.md 选择项目，先查对应地图和函数索引，再局部读取代码。请定位语音插话时冻结播放的处理入口，列出文件、符号和依据，暂不改业务代码。
+> 使用 project-code-navigator 技能。若无法按名加载，读取 .minimax/skills/project-code-navigator/SKILL.md。按根目录 AGENTS.md 和 .ai/PROJECTS.md 选择项目，先查对应地图和函数索引，再局部读取代码。请定位视口中形态键权重的处理入口，列出文件、符号和依据，暂不改业务代码。
 
 **允许修改时**　追加具体目标和验收条件。例如：
 
-> 在 turn_manager 修复这个问题。先查可复用函数，遵守 .ai/RUST_RULES.md，补回归测试。完成后同步本项目索引与地图，说明改动、测试结果和未验证项。
+> 在 studio 修复这个问题。先查可复用函数，遵守 .ai/RUST_RULES.md，补回归测试。完成后同步本项目索引与地图，说明改动、测试结果和未验证项。
 
-**检查技能是否生效**　试着让 AI 用索引分别查 turn_manager 的 TurnManager 和 studio 的 sculpt_pointer。前者应指向 src/manager.rs，后者应指向 src/app/sculpt.rs。让 AI 说明实际加载方式。能查到函数仅表明定位成功，不能证明技能自动触发。
+**检查技能是否生效**　试着让 AI 用索引分别查 motion_capture 的 detector 和 studio 的 sculpt_pointer。前者应指向 src/detector.rs，后者应指向 src/app/sculpt.rs。让 AI 说明实际加载方式。能查到函数仅表明定位成功，不能证明技能自动触发。
 
 ## 2. 选择正确的项目
 
 | 任务 | 项目 | 直接查看 |
 |---|---|---|
 | 骨架、修形、眼皮、GPUI 视口 | studio | [视口地图](../../../projects/studio/.ai/ROUTER.md) |
-| 语音识别、打断、VAD、话轮调试器 | turn_manager | [语音地图](../../../projects/turn_manager/.ai/ROUTER.md) |
 | 摄像头、实时姿态、手脸检测 | motion_capture | [动作捕捉地图](../../../projects/motion_capture/.ai/ROUTER.md) |
 | 单张图片的人脸检测验证 | mediapipe_probe | [单图探针地图](../../../projects/mediapipe_probe/.ai/ROUTER.md) |
 | HTML 布局和控制器示例 | ui-design | [设计稿地图](../../../projects/ui-design/.ai/ROUTER.md) |
 
-设计稿只做文件导航。语音调试器和话轮库共用 turn_manager 索引。跨项目任务分别查找，不共享缓存或交接记录。
+设计稿只做文件导航。跨项目任务分别查找，不共享缓存或交接记录。
 
 ## 3. 切换窗口或换 AI
 
-**离开前**　把 vad-delay 换成易记的任务短名。
+**离开前**　把任务名换成易记的任务短名。
 
-> 按 projects/turn_manager/.ai/HANDOFF.md 将任务存为 vad-delay。写明目标、已确认事实、待验证假设、改动归属、已试方案、测试结果和下一步。保存后告诉我文件路径。
+> 按 projects/studio/.ai/HANDOFF.md 将任务存为 weight-brush。写明目标、已确认事实、待验证假设、改动归属、已试方案、测试结果和下一步。保存后告诉我文件路径。
 
 **回来后**　让新窗口打开同一份工作区。
 
-> 使用 project-code-navigator 继续 turn_manager 的 vad-delay。读取 projects/turn_manager/.ai/handoffs/vad-delay.md，核对当前分支、已暂存和未暂存改动，再从下一步继续。
+> 使用 project-code-navigator 继续 studio 的 weight-brush。读取 projects/studio/.ai/handoffs/weight-brush.md，核对当前分支、已暂存和未暂存改动，再从下一步继续。
 
 交接文件按需创建。关闭窗口不会自动保存进度。忘记短名时让 AI 只列目标项目 .ai/handoffs 下的文件名。并行任务分别命名。
 
@@ -70,19 +69,19 @@ ZIP 只包含技能说明。客户端仍需访问同一份仓库，执行索引�
 ~~~powershell
 cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml
 tools\bin\ai-index.exe list
-tools\bin\ai-index.exe --project turn_manager module voice
-tools\bin\ai-index.exe --project turn_manager symbol TurnManager
-tools\bin\ai-index.exe --project turn_manager outline src/manager.rs
+tools\bin\ai-index.exe --project motion_capture module capture
+tools\bin\ai-index.exe --project motion_capture symbol Detector
+tools\bin\ai-index.exe --project motion_capture outline src/detector.rs
 tools\bin\ai-index.exe --project studio show sculpt_pointer src/app/sculpt.rs
 ~~~
 
 先用 module 查职责，outline 看大纲，symbol 查定义，show 读短函数。同名时给出相对项目路径，仍有重名再追加起始行。索引不推断调用链。
 
-日常修改后只维护目标项目。以下以语音为例。
+日常修改后只维护目标项目。以下以视口为例。
 
 ~~~powershell
-tools\bin\ai-index.exe --project turn_manager update
-tools\bin\ai-index.exe --project turn_manager check
+tools\bin\ai-index.exe --project studio update
+tools\bin\ai-index.exe --project studio check
 ~~~
 
 首次初始化所有项目或全仓维护时执行：

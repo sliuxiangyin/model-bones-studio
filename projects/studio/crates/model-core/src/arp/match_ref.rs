@@ -113,7 +113,8 @@ impl Fit<'_> {
     }
 
     pub(super) fn to_arm(&self, world: Vec3) -> Vec3 {
-        world / self.input.rig_scale
+        // Blender applies the inverse of the uniform rig scale to every marker.
+        world * self.input.rig_scale.recip()
     }
 
     pub(super) fn marker_arm(&self, name: &str) -> Result<Vec3> {

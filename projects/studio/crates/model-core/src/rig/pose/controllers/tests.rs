@@ -698,9 +698,12 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
         (p, row)
     }).collect();
     eprintln!("{} body vertices, {} extended rows", samples.len(), loaded.full_skin.len());
+    let mut failures = Vec::new();
     for group in ["sequence_cases", "switch_cases", "thumb_cases", "twist_cases", "finger_cases"] {
         if capture.get(group).is_some() {
-            super::arp_finger::replay(&bind, &bones, &samples, &capture, group, scale, matrix)?;
+            if let Err(error) = super::arp_finger::replay(&bind, &bones, &samples, &capture, group, scale, matrix) {
+                failures.push(format!("{group}: {error}"));
+            }
         }
     }
     if let Some(modes) = capture["mode_cases"].as_array() {
@@ -741,7 +744,9 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
             }
         }
         eprintln!("mode position/axis/vertex {worst:?}");
-        assert!(worst[0] < 0.0001 && worst[1] < 0.001 && worst[2] < 0.0001);
+        if !(worst[0] < 0.0001 && worst[1] < 0.001 && worst[2] < 0.0001) {
+            failures.push(format!("mode position/axis/vertex {worst:?}"));
+        }
     }
     if let Some(body) = capture["body_cases"].as_array() {
         let mut labels: Vec<_> = body.iter().map(|c| c["label"].as_str().unwrap()).collect();
@@ -879,7 +884,14 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
             let mut pose = PoseState::rest(bind.bone_count());
             drive_arp_frame(&bind, &mut pose, &cases[id], step, scale, chain);
             let actual = compute_joint_matrices(&bind, &pose);
-            for (p, row) in &samples {
+            if std::env::var("ARP_TRACE_FRAME").as_deref() == Ok(format!("{id}/{step}").as_str()) {
+                for &(i, name, inverse) in &bones {
+                    let diff = (actual[i] - reference[i]) * inverse.inverse();
+                    eprintln!("{name} mm {:?} rotation {}", diff.w_axis.truncate() * (1000. / scale), Mat3::from_mat4(diff).to_cols_array().into_iter().map(f32::abs).fold(0.0, f32::max));
+                }
+            }
+            let mut peak = (0.0_f32, 0);
+            for (vertex, (p, row)) in samples.iter().enumerate() {
                 let mut delta = Vec3::ZERO;
                 for &(j, w) in row {
                     delta += (actual[j].transform_point3(*p) - reference[j].transform_point3(*p)) * w;
@@ -888,12 +900,16 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
                 assert!(error.is_finite());
                 sum += f64::from(error).powi(2);
                 worst = worst.max(error);
+                if error > peak.0 { peak = (error, vertex); }
+            }
+            if peak.0 >= 0.0001 {
+                failures.push(format!("{id}/{step} vertex {} maximum {} m", peak.1, peak.0));
             }
         }
         let count = vertices.len() * frame_count;
         eprintln!("{id} {count} samples max {worst} rms {}", (sum / count as f64).sqrt());
-        assert!(worst < 0.0001, "{id} body vertex deviation {worst}");
     }
+    anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }
 

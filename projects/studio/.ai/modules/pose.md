@@ -19,7 +19,7 @@
 | `crates/model-core/src/rig/pose/controllers.rs` | 控制器定义、分组、屏幕布局和命中 |
 | `crates/model-core/src/rig/pose/controllers/hit.rs` | 弧线、控制器与操作轴命中判定 |
 | `crates/model-core/src/rig/pose/controllers/arp_foot.rs` | ARP 默认脚 IK 局部位移与旋转、脚掌侧翻、脚跟和前掌支点、脚趾旋转与膝极点分离求值（solve_arp_foot_ik） |
-| `crates/model-core/src/rig/pose/controllers/arp_ik.rs` | ARP 默认双段 IK、肩部跟踪、上臂与大腿扭转驱动、变形骨旋转及扭转回放输入 |
+| `crates/model-core/src/rig/pose/controllers/arp_ik.rs` | ARP 默认双段 IK、`bend_direction` 静止 X 轴极向校正、肩部跟踪、上臂与大腿扭转驱动、变形骨旋转及扭转回放输入 |
 | `crates/model-core/src/rig/pose/controllers/tests.rs` | 姿态控制器回归测试，含原版 ARP 四肢平移矩阵对照 |
 | `crates/model-core/src/rig/pose/body_probes.rs` | 身体姿态语义探针 |
 | `crates/viewport-render/src/backend/controllers.rs` | 控制器叠加绘制实例装配 |

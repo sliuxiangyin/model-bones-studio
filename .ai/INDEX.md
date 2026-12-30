@@ -5,7 +5,7 @@
 ~~~text
 cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml
 tools\bin\ai-index.exe list
-tools\bin\ai-index.exe --project turn_manager symbol TurnManager
+tools\bin\ai-index.exe --project studio symbol sculpt_pointer
 tools\bin\ai-index.exe --project motion_capture outline src/detector.rs
 tools\bin\ai-index.exe --project mediapipe_probe show main src/main.rs
 cargo test --locked --manifest-path tools/ai-index/Cargo.toml

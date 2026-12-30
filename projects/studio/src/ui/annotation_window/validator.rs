@@ -26,7 +26,7 @@ pub(super) fn panel(app: &StudioPrototype, cx: &Context<StudioPrototype>) -> Any
         )
         .child(inspector_note(
             cx,
-            "只读测试 · 边长变化 ≥ 2 倍或面积变化 ≥ 3 倍，按部件显示峰值。",
+            "只读检测 · 红色标出边长变化 ≥ 2 倍或面积变化 ≥ 3 倍的面。衣物穿插与急折可回放姿态，红色不代表相交位置。",
             false,
         ));
     let offset = lines.len() - n;

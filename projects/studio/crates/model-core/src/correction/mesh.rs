@@ -208,6 +208,12 @@ impl Mesh {
             return false;
         }
         let d = ray * r.recip();
+        self.watertight_hit(p, d, r, true).is_some()
+    }
+
+    /// A two-sided BVH ray needs the closest hit. Heat visibility can stop
+    /// at the first front-facing blocker and retains its leaf culling rules.
+    pub(crate) fn watertight_hit(&self, p: Vec3, d: Vec3, r: f32, front_only: bool) -> Option<f32> {
         let cull = LeafCull::new(d, r);
         let (dx, dy, dz) = (d.x.abs(), d.y.abs(), d.z.abs());
         let z = if dx > dy {
@@ -224,9 +230,9 @@ impl Mesh {
         }
         let inv_z = d[z].recip();
         let (sx, sy) = (d[x] * inv_z, d[y] * inv_z);
-        let mut blocked = false;
+        let mut nearest = None;
         self.line_candidates(p, d, r, |t| {
-            if blocked || cull.culled(t.a, t.b, t.c, p) || t.normal.dot(d) >= -1e-5 {
+            if front_only && (nearest.is_some() || cull.culled(t.a, t.b, t.c, p) || t.normal.dot(d) >= -1e-5) {
                 return;
             }
             let [a, b, c] = [t.a, t.b, t.c].map(|v| {
@@ -247,9 +253,12 @@ impl Mesh {
             if (if det < 0. { -hit } else { hit }) < 0. {
                 return;
             }
-            blocked = hit * det.recip() < r;
+            let distance = hit * det.recip();
+            if distance < nearest.unwrap_or(r) {
+                nearest = Some(distance);
+            }
         });
-        blocked
+        nearest
     }
 
     pub fn line(&self, p: Vec3, d: Vec3, r: f32, mut hit: impl FnMut(f32, f32)) {

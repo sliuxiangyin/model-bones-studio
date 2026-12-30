@@ -1,0 +1,32 @@
+[workspace]
+# Stage 独立 workspace：不加入 Studio 的 workspace，不共享锁文件。
+# 根包同时提供 stage 库和 stage 二进制；确有独立编译需求时再申请拆 crate。
+
+[package]
+name = "stage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "stage"
+path = "src/lib.rs"
+
+[[bin]]
+name = "stage"
+path = "src/main.rs"
+
+[dependencies]
+# 与 Studio 对齐的同一 wgpu 主版本，避免集成时出现第二个 wgpu。
+wgpu = "31.0.1"
+# 只用于把 request_adapter / request_device 的 Future 阻塞等待完。
+pollster = "0.4.0"
+# png 用于 P0 写出与独立解码校验；jpeg 是 P1 基础色贴图的必要解码器，
+# 与 Studio 的 image 0.25.10 同版本，feature 集合是 png 的超集。
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+# 外部输入与 I/O 错误带上下文返回，不转成 panic。
+anyhow = "1.0.105"
+# P1 静态资产解码：与 Studio 同版本同默认 feature（import、utils、names）。
+gltf = "1.4.1"
+# P1 场景与相机数学：与 Studio 同版本区间，锁文件解析到同一 0.30.x。
+glam = "0.30.9"

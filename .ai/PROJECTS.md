@@ -8,6 +8,7 @@
 | `motion_capture` | rust | 摄像头实时画面、每帧人体/手/脸检测输出、MediaPipe 任务启停 | [捕捉](../projects/motion_capture/AGENTS.md) |
 | `mediapipe_probe` | rust | 单图 FaceLandmarker 探针、模型加载验证 | [探针](../projects/mediapipe_probe/AGENTS.md) |
 | `ui-design` | docs | HTML 设计稿、布局、样式参考 | [设计](../projects/ui-design/AGENTS.md) |
+| `stage` | rust | 场景模块、离屏渲染、静态 glTF 资产、场景编辑与保存、机位与灯光、空间查询 | [Stage](../projects/stage/AGENTS.md) |
 
 ## 同名领域归属
 

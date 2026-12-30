@@ -2,6 +2,8 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 type Row = BTreeMap<usize, f32>;
+#[path = "joint_trial.rs"]
+mod joint_trial;
 struct Patch {
     ring: BTreeMap<usize, BTreeSet<usize>>,
     active: BTreeSet<usize>,
@@ -220,6 +222,9 @@ impl Patch {
         self.apply(m, &rows)
     }
     fn apply(&self, m: &Mesh, rows: &BTreeMap<usize, Row>) -> Mesh {
+        self.pack(m, rows, false)
+    }
+    fn pack(&self, m: &Mesh, rows: &BTreeMap<usize, Row>, normalized: bool) -> Mesh {
         let mut v = m.v.clone();
         let mut w = vec![];
         for i in 0..v.len() - 1 {
@@ -229,7 +234,10 @@ impl Patch {
                 let sum = row.values().filter(|&&a| a > 1e-6).sum::<f32>();
                 assert!(sum.is_finite() && sum > 0.);
                 for (&j, &a) in row {
-                    if a > 1e-6 {
+                    if normalized {
+                        assert!(a.is_finite() && a > 0.);
+                        w.push([j as u32, a.to_bits()]);
+                    } else if a > 1e-6 {
                         w.push([j as u32, (a / sum).to_bits()]);
                     }
                 }
@@ -290,6 +298,9 @@ fn regressions(
     }
     (added, cleared, worse)
 }
+pub(super) fn reference_faces(m: &Mesh, range: Range<usize>, edge: [usize; 2]) -> Vec<usize> {
+    Patch::new(m, range, edge, 5).faces
+}
 pub(super) fn compare(
     r: &GpuRenderer,
     m: &Mesh,
@@ -332,10 +343,22 @@ pub(super) fn compare(
         ("smooth", 4, 0.2),
         ("harmonic", 80, 0.),
         ("guarded", 80, 0.),
+        ("joint", 80, 0.),
+        ("joint_all", 80, 0.),
     ] {
         let proposal = patch.solve(m, steps, anchor);
         let candidate = if name == "guarded" {
             patch.guarded(m, &proposal, palettes)
+        } else if name.starts_with("joint") {
+            let train: Vec<_> = palettes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| (name == "joint_all" || i % 5 != 0).then_some(p))
+                .collect();
+            let now = std::time::Instant::now();
+            let trial = joint_trial::solve(&patch, m, &proposal, &train);
+            eprintln!("joint train={} elapsed={:?}", train.len(), now.elapsed());
+            trial
         } else {
             proposal
         };
@@ -372,6 +395,35 @@ pub(super) fn compare(
         eprintln!("trial {name} holdout added/cleared/worse={validation:?}");
         if name == "guarded" {
             assert_eq!((reg.0, reg.2), (0, 0));
+        }
+        if name.starts_with("joint") {
+            let mut split = [(0, 0, 0); 2];
+            for (i, pal) in palettes.iter().enumerate() {
+                let stats = regressions(m, &candidate, std::slice::from_ref(pal), &patch.faces);
+                let total = &mut split[usize::from(i % 5 == 0)];
+                total.0 += stats.0;
+                total.1 += stats.1;
+                total.2 += stats.2;
+            }
+            eprintln!("joint train/test={split:?}");
+            assert_eq!((split[0].0, split[0].2), (0, 0));
+            let safe = reg.0 == 0
+                && reg.2 == 0
+                && validation.0 == 0
+                && validation.2 == 0
+                && p < peak(m)
+                && h < stretch(m, holdout, edge);
+            if name == "joint_all" {
+                assert_eq!((reg.0, reg.2), (0, 0));
+            }
+            let selected = if safe { &candidate } else { m };
+            eprintln!(
+                "{name} passes regression gate={safe} selected peak={}",
+                peak(selected)
+            );
+            if !safe {
+                assert_eq!(selected.w, m.w);
+            }
         }
         improved |= p < peak(m) && h < stretch(m, holdout, edge);
     }

@@ -1,5 +1,43 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+## 2026-12-31 · 衣物补全隔离回归
+
+沿用 ABC 的 A 组固定矩阵和面集合。工作目录指向 validator-abc/C，设置 STUDIO_TEST_INPAINT=1 跑 petite_strategies 忽略测试，同进程先 C 后 D。需本地 projects/studio/tools/validator_inpaint.py 及 validator-abc/deps 的 NumPy、SciPy、libigl。后续定位短裤负值、上衣新增报警，扩展穿插深度和跨模型复核。
+
+## 2026-12-31 ARP 左肘静止轴复核
+
+使用同一份 Petite 输入分别运行 `arp_reference_axes_replay` 与 `arp_ik_vertex_replay`，对比左手组最大误差 0.001034 与 0.103935 mm。下一步从参考骨头尾坐标开始，逐步对照 Blender 的切线 Roll、轴矩阵及 `align_bone_x_axis` 两次方向评分。单换双精度累加会引入 nren 和导出夹具回归，已撤回。复测须包括两个角色、骨架生成与导出。
+
+## 2026-12-30 · Stage P0 R2 复验与 P1 派工
+
+对照 [R2 报告](projects/stage/docs/P0-R2-交付报告.md) 和 [07](蓝图/Stage/07-验收与交接.md)。基线 `7f824f1` 加未跟踪 Stage，无法仅凭 Git 回溯 R1 全量差异。复验点按路径排序依次拼接 `projects/stage/` 下 Cargo.lock、Cargo.toml、rust-toolchain.toml、src/*.rs、src/render/*.rs 共 10 个文件原始字节，SHA-256 为 `3d69548cdb14e950bb6b792eb13fb873640b15cd31b5da3715b109f718e917bd`。
+
+- R1-01 复跑原冲突命令，`workspace/tests/stage/P0/review2358/` 中预置 `.collision.png.tmp` 仍为 `review-only`，目标图 3×3 正常，无本次临时残留。独占冲突、并发、写失败、替换失败用例通过。测试辅助函数 `write_atomic_with_token` 建议收为模块私有，后续产品代码只调用 `write_atomic`。
+- R1-02 核对单测根 `workspace/tests/stage/P0/unit`、独占建目录、仅清理登记文件与空目录，预占目录保护用例通过。R1-03 核对先检查再创建纹理，768/767 字节边界通过。真实 16384×16384 需求 1073741824 字节超过设备上限 268435456，退出 1，无输出。
+- A01–A03 重查四个直接依赖。stable 格式替代、锁定构建、29/29 测试、Git 差异检查通过。按 P0.3 命令改用 `review2358/clear.png`，RTX 3050 Laptop Vulkan，独立解码全部 58101 像素一致。参数与路径错误分别返回 2、1。索引更新 7 文件 66 函数 85 符号。check 退出 1 的 185 行诊断均属 `workspace/tests/mesh-encoder-1230/`，总控单列外部问题，不授权清理或跳过下轮检查。无 GPU 环境未测。
+
+**P1 派工**　执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)，本条取代首次 P0 派工。仅按 [P1.1–P1.4](蓝图/Stage/03-P0-P1.md) 执行 A11–A14。允许写 Stage 的 scene、asset、render、基础 camera、lib/main/cli 接线、测试、相关导航与报告。集成人可为 gltf、glam 及必要图像解码 feature 调整本项目清单和锁文件，记录版本依据。先保存可回溯的本轮起点副本至独立测试目录，不覆盖已有工作。使用真实房间、桌子、杯子和两把同源椅子，提交资源计数、移动和移除对照、反转绘制顺序和损坏输入回归。复跑 P0 和 07。样本不全须列明，禁止改 Studio、提前做 P2 或清理他人数据。停在 P1 复核点。
+
+## 2026-12-30 · Stage P0 R1 复验与 R2 整改单
+
+基线 `7f824f1` 加当前未跟踪 Stage，入口见 [任务卡](蓝图/Stage/03-P0-P1.md)。按 [07](蓝图/Stage/07-验收与交接.md) 重跑。1.100.0 缺 rustfmt，替用 `cargo +stable fmt` 通过。锁定构建、19/19 测试、帮助和差异检查通过。按 P0.3 命令将输出改到 `workspace/tests/stage/P0/review2341/clear.png`，RTX 3050 Laptop Vulkan 每行 1536 → 1284 字节。Pillow 独立解码 321×181 全部 58101 像素为 RGBA(51,102,204,255)。零宽退出 2，目录和文件作为父路径退出 1。索引更新 7 文件 44 函数 62 符号，check 退出 1，本轮 185 行诊断均指向 `workspace/tests/mesh-encoder-1230/`，总控跟进，执行方不得修改该目录。
+
+R2 只修以下 P0 项，写域限 `projects/stage/src/image_io.rs`、`projects/stage/src/render/offscreen.rs`、相关测试与 Stage 导航和报告。保留现有证据，使用 `workspace/tests/stage/P0/` 下全新运行目录。
+
+1. R1-01，`write_atomic` 第 92–98 行。复现时在全新测试目录独占创建 `.collision.png.tmp` 写入 `review-only`，用 `--headless --size 3x3 --output <该目录>/collision.png`。退出 0 但原标记文件消失。改为同目录独占创建本次临时文件，失败只清理自己创建的文件。覆盖同名冲突、并发写、部分写入和替换失败，验证标记字节不变、旧目标在失败时不变、无本次半成品。
+2. R1-02，`image_io.rs` 第 206–213 行。测试使用系统临时目录加 PID，结束直接递归删除。改用指定测试根下独占创建的运行目录，不复用或递归清理来源未确认的目录。验证预置同名目录内无关文件不变。
+3. R1-03，`OffscreenTarget::create` 第 116–136 行。静态审查发现未校验回读缓冲上限。在分配纹理之前检查对齐后行宽乘高度与设备 `max_buffer_size`，超限返回带上下文错误。以模拟小上限测恰好等于及超限，不申请巨量显存。
+
+复跑 A01–A03 和 07。回报新增用例、原有用例、输出图与真实退出码。不得进入 P1，不改 Studio 或其他测试数据。
+
+## 2026-12-30 · Petite A/B/C 绑定策略对照
+
+设置 `MODEL_BONES_TEST_MODEL=D:/code/course/Petite-01-game.glb`，`MODEL_BONES_STUDIO_WORKDIR` 依次指向 `workspace/tests/validator-abc` 下 A、B、C 独立目录，分别运行 `cargo test --locked -p viewport-render --lib petite_strategies -- --ignored --nocapture`。使用相同标注及深度 7。A 全 Auto，B 仅头发刚性跟头，C 头发同 B、全部衣物 Surface。先跑 A 固定矩阵、五环面索引和报警掩码。逐面统计 154 个姿态中至少一次边长或面积报警，按同一面去重，不含碰撞和美观判断。
+
+## 2026-12-30 · 邻域联合求解回归
+
+沿用下方实验命令。joint 每五个姿态留一个做验证，joint_all 使用全部 154 个姿态，两者另测历史矩阵。拒绝任何新增报警、原报警加剧超过 5% 或目标峰值与历史拉伸未同时改善的候选。保留求解时的归一化权重，禁止二次归一化改变临界判定。后续优先比较分离绑定对袖片原始权重的影响。
+
 ## 2026-12-30 · 袖片修复实验复现
 
 按下方 Petite 对照设置隔离环境，另设 `STUDIO_TEST_REPAIR=1` 运行 `petite_validator`。对已知边五环内 113 顶点、240 面进行 4 步平滑、80 步调和重建和逐组步长限制。位置和原权重完全相同的同名网格重复点联动。按面、姿态和四项指标分别统计新增、消除、原报警加剧超过 5% 的次数，历史矩阵单独评估。后续尝试邻域联合求解并验证穿插，未达标前不写回。
@@ -11,6 +49,12 @@
 ## 2026-12-30 · Skin Validator 对照
 
 用 `MODEL_BONES_STUDIO_WORKDIR` 指向 `workspace/tests/skin-validator-1230`，`MODEL_BONES_TEST_MODEL` 指向 Petite-01-game.glb，运行 `cargo test --locked -p viewport-render --lib petite_validator -- --ignored --nocapture`。历史矩阵用同级 `shoulder-2030/mat.txt`。逐面四项峰值对照和逐项报警判定分开验证。488583 面、1954332 项，差异超过 1% × max(1, CPU 值) 为 0，峰值姿态无需完全相同。复核高亮截图、不同拓扑阈值与未覆盖动作。
+
+## 2026-12-30 · Petite 左手偏差分项验证
+
+- 使用 `petite-reopen-1230/pose-dq/poses.json` 分别运行 `arp_ik_vertex_replay` 与 `arp_reference_axes_replay`。后者仅供归因，禁止输出 Studio 体积基准。可设置 `ARP_TRACE_FRAME=switch/hand_l/fk` 查看左侧骨链。
+- 共享长度倒数修正后，Petite FK 与模式组通过。`ARP_TRACE_ROLL=1` 可采集原版对齐前后值，`ARP_TRACE_FRAME=hand_l/5` 可查看逐骨差值。左侧 mathutils 归一化仍有舍入差，单改点积或叉积精度均有回归，已撤回这两项实验。
+- 继续对照 Blender 极向角和上臂轴，核查左手第 5、10 帧肘部平面偏差。更正 26964 为上臂与前臂混合点，权重清单须按显式骨索引查询。
 
 ## 2026-12-30 · ARP GPU 保持体积回读
 
@@ -313,7 +357,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 
 ## P1 下颌连续轨迹（2026-12-23）
 
-`MODEL_BONES_JAW_UI_FIXTURE=1` 下运行原型 tools/jaw_preview.py。热扩散动作投影到参考下颌场，焊接边扩散及短边梯度限制。候选旋转 12°，按下巴后移 0.20、下移 0.41 个嘴宽反求滑动。边中点在嘴角 0.16 嘴宽内且原长超过 0.001 嘴宽时计入。role 满幅 P95 1.580/1.735，最大 2.092/2.635，nren P95 1.623/1.671，最大 2.035/2.050。以 --morph-pose __studio_heat_jaw_v1 --weight 分五档，--yaw 0.6，输出 workspace/tests/jaw-ui/arc/jaw-five.png。MODEL_BONES_JAW_TRACE=1 核对下牙顶点 3481/4951。索引检查仍报 manager.rs、turn_manager 入口与 contact_guard 旧引用。
+`MODEL_BONES_JAW_UI_FIXTURE=1` 下运行原型 tools/jaw_preview.py。热扩散动作投影到参考下颌场，焊接边扩散及短边梯度限制。候选旋转 12°，按下巴后移 0.20、下移 0.41 个嘴宽反求滑动。边中点在嘴角 0.16 嘴宽内且原长超过 0.001 嘴宽时计入。role 满幅 P95 1.580/1.735，最大 2.092/2.635，nren P95 1.623/1.671，最大 2.035/2.050。以 --morph-pose __studio_heat_jaw_v1 --weight 分五档，--yaw 0.6，输出 workspace/tests/jaw-ui/arc/jaw-five.png。MODEL_BONES_JAW_TRACE=1 核对下牙顶点 3481/4951。索引检查仍报 manager.rs 入口与 contact_guard 旧引用。
 
 ## P1 视口 jawOpen 热扩散预览（2026-12-23）
 
@@ -437,7 +481,7 @@ V2 特写验收发现，头壳口裂拉开后，口腔内壁缺少连续覆盖�
 ### 2026-12-21 脚本落位固定目录
 
 - 规则：新建脚本只落 `tools/`（仓库级）或 `projects/*/tools/`（项目级），`assets/`、`artifacts/`、项目根目录与源码目录不放脚本，产物仍写各自产物目录。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，取舍见 [ADR-008](决策记录/ADR-008-脚本落位与固定目录.md)。
-- 归位：`projects/turn_manager/setup_firered.py` 移到 `projects/turn_manager/tools/setup_firered.py`，模型根改为相对脚本上两级解析；`projects/ui-design/controller-example-assets/build-parts.ps1` 移到 `projects/ui-design/tools/build-parts.ps1`，产物仍写回 controller-example-assets。两处文档引用同步改写。
+- 归位：语音项目的模型准备脚本移到项目 `tools/` 目录，模型根改为相对脚本上两级解析；`projects/ui-design/controller-example-assets/build-parts.ps1` 移到 `projects/ui-design/tools/build-parts.ps1`，产物仍写回 controller-example-assets。两处文档引用同步改写。
 - 校验：`tools/ai-index/src/layout.rs` 新增脚本落位检查并挂进 `ai-index check`，扩展名 ps1、py、sh、bat、cmd、js、cjs、mjs 越界即报「脚本落位违规」并返回非零，例外只有设计稿的 demo.js。
 - 验证：`cargo test --locked --manifest-path tools/ai-index/Cargo.toml` 中新增 script_placement_is_enforced 通过，另有项目路由用例因并发中的视口改动未同步映射而失败，与本次改动无关。`tools\bin\ai-index.exe check --all` 只剩视口索引过期的既有失败；在视口产物目录放一个临时 py 后 check 立即报落位违规，验证后已删除。
 

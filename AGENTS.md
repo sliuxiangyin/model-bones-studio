@@ -30,4 +30,4 @@ tools\bin\ai-index.exe check --all
 
 脚本落位：新建脚本只放 `tools/`（仓库级）或 `projects/*/tools/`（项目级）；`assets/`、`artifacts/`、项目根目录和源码目录不放脚本，产物仍写各自的产物目录。脚本只留本地、不随库上传，只有 `tools/ai-index/` 的索引工具源码入库。口径见 [脚本落位规范](规范/脚本落位规范-V1.0.md)，`ai-index check` 会拦截越界脚本。
 
-交接按目标项目 .ai/HANDOFF.md 操作。新窗口可以直接说“继续 turn_manager 的 vad-delay，先核对项目和工作区”。不在项目间自动复制上下文。
+交接按目标项目 .ai/HANDOFF.md 操作。新窗口可以直接说“继续 studio 的 jaw 预览，先核对项目和工作区”。不在项目间自动复制上下文。

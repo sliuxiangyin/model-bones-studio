@@ -79,7 +79,7 @@ Rust 张嘴移植见 [face](modules/face.md) 的 `jaw_bind --native`、`jaw_rang
 | [形态键与修形](modules/morph.md) | 拖拽从 app 地图的 controls 到 sculpt_pointer，检查渲染同步查 sync_sculpt，写盘查 save_batch | `sculpt_pointer` |
 | [SHA](modules/skeleton.md) | 骨名与数量看 config，父子和轴向看 specs，生成异常对照 checks | `generate_draft_skeleton` |
 | [蒙皮与权重](modules/skinning.md) | 绑定选择查 load_glb_with_binding，原始绑定查 original，模板迁移查 smplx（用 tools/convert_smplx.py 转换官方 NPZ，启动自动查找 assets/smplx/neutral.smplx.json），标注分区与 BodyPix 回投查 loader/regions 和 tools/bodypix，蒙皮检查与分区看 skinning、pose/body_probes，热图、主导骨、拉伸和顶点查询看 ui/inspector/skin 与 viewport，绑定缓存看 loader/binding_cache，P0 蒙皮基线与性能复测看 p0_baseline | `apply_face_weight_rules` |
-| [姿态控制](modules/pose.md) | 交互查应用层，控制器定义、ARP 指节多轴求值、四肢扭转切换和命中查领域层，画错查后端 | `controller_by_id` |
+| [姿态控制](modules/pose.md) | 交互查应用层，控制器定义、ARP 指节多轴求值、四肢极向平面、扭转切换和命中查领域层，画错查后端 | `controller_by_id` |
 | [手部关节](modules/hand.md) | 检测失败看 landmarker，点落在表面看 hand_fit，握拳拉伸看 finger | `center_joints` |
 | [人体姿态检测](modules/pose_detect.md) | 检测失败看 detect 与 FFI，取景看 shot，索引对应看 mapping | `detect_pose` |
 | [标注与重算](modules/annotation.md) | 标注模式、草稿挂起与 Tab 看 app/modes，保存和取消留在原页看 app/annotations/session，自动绑定对象聚合看 app/parts，菜单看 topbar，单手框选看 hand_editor，自动校正、居中和贴肤看 correction，人工确认和分级复检看 app/correction 与 report，撤销看 app/history，保存失败看 regen/rollback，点位拖动从 app 查起，覆盖层看后端，保存与重算看 regen | `annotation_state` |

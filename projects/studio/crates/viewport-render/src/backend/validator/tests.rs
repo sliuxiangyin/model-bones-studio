@@ -1,4 +1,21 @@
 use super::*;
+#[path = "strategies.rs"]
+mod strategies;
+fn historical_palette(b: &RigBind, fixture: std::path::PathBuf) -> Result<JointsUniform> {
+    let mut mats = vec![glam::Mat4::IDENTITY; b.bone_count()];
+    for line in std::fs::read_to_string(fixture)?.lines() {
+        let (name, data) = line.split_once(' ').unwrap();
+        let values = data
+            .trim_matches(['[', ']'])
+            .split(',')
+            .map(|x| x.trim().parse::<f32>())
+            .collect::<Result<Vec<_>, _>>()?;
+        if let Some(i) = b.bone_index(name) {
+            mats[i] = glam::Mat4::from_cols_slice(&values);
+        }
+    }
+    Ok(JointsUniform::for_pose(b, &mats))
+}
 #[test]
 fn rigid_and_scaled() {
     let a = [Vec3::ZERO, Vec3::X, Vec3::Y];
@@ -62,28 +79,15 @@ fn petite_validator() -> Result<()> {
         .iter()
         .find(|(name, _)| name.starts_with("双臂斜举"))
         .unwrap();
-    // The historical probe used a separate set of joint targets. Replay its exact matrices.
-    // Independent holdout for the local repair experiment.
     let fixture = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?)
         .join("../shoulder-2030/mat.txt");
-    let mut mats = vec![glam::Mat4::IDENTITY; b.bone_count()];
-    for line in std::fs::read_to_string(fixture)?.lines() {
-        let (name, data) = line.split_once(' ').unwrap();
-        let values = data
-            .trim_matches(['[', ']'])
-            .split(',')
-            .map(|x| x.trim().parse::<f32>())
-            .collect::<Result<Vec<_>, _>>()?;
-        if let Some(i) = b.bone_index(name) {
-            mats[i] = glam::Mat4::from_cols_slice(&values);
-        }
-    }
-    let pal = JointsUniform::for_pose(b, &mats);
+    let pal = historical_palette(b, fixture)?;
     if std::env::var_os("STUDIO_TEST_REPAIR").is_some() {
         super::repair::compare(&r, &m, &palettes, &pal, &peaks)?;
     }
     let historical = gpu::run(&r.device, &r.queue, &m, std::slice::from_ref(&pal))?;
     let mut reproduced = false;
+    // Historical replay remains independent of the generated poses.
     for (name, range, base) in &m.parts {
         if name.contains("crop top")
             && range
@@ -144,6 +148,21 @@ fn petite_validator() -> Result<()> {
     let (_, lines, hits, _) = validation.status();
     assert!(hits > 0, "{lines:?}");
     eprintln!("total {}", lines[0]);
+    for line in lines
+        .iter()
+        .filter(|l| l.contains("衣物专项") || l.contains("峰值 "))
+    {
+        eprintln!("garment {line}");
+    }
+    for tag in ["新增穿插 · 峰值", "疑似急折 · 峰值"] {
+        let slot = lines
+            .iter()
+            .skip(lines.len() - hits)
+            .position(|l| l.contains("crop top") && l.contains(tag))
+            .expect("garment pose missing");
+        validation.select(Some(slot));
+        assert!(validation.preview().is_some());
+    }
     let index = lines
         .iter()
         .position(|l| {

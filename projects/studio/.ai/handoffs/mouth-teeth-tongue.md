@@ -12,7 +12,7 @@
 
 本任务改动 / 需要保留的其他修改：
 - 新增 `crates/model-core/src/loader/mouth.rs`；改 `crates/model-core/src/face/jaw_preview.rs`（口腔段、4 元组 Preview、多区间 append、rigid/mouth_part/blend）、`crates/model-core/src/face/jaw_range.rs`（factors）、`crates/model-core/src/loader.rs`、`crates/model-core/src/project.rs`、`crates/viewport-render/src/backend/sculpt.rs`、`src/cli.rs`、`tools/jaw_preview.py`（本地，已 gitignore）。
-- 这些文件在 git 里多为未跟踪（`??`）；工作区另有 316 项他人/历史变更（含 `projects/turn_manager/` 删除），不要清理。
+- 这些文件在 git 里多为未跟踪（`??`）；工作区另有大量他人/历史变更，不要清理。
 
 已试方案与结果：
 - `cargo +1.100.0 build --locked --manifest-path projects/studio/Cargo.toml` → exit 0（默认 toolchain 会因 gpui nightly `drop_guard` 报错）。

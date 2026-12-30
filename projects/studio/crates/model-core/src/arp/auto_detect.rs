@@ -135,14 +135,9 @@ impl Ctx<'_> {
         if length < 1e-9 || distance <= 0.0 {
             return None;
         }
-        let unit = dir / length;
-        let mut best: Option<f32> = None;
-        self.mesh.line(origin, unit, distance, |s, _dot| {
-            if s >= 0.0 && best.is_none_or(|b| s < b) {
-                best = Some(s);
-            }
-        });
-        best.map(|s| (origin + unit * s, s))
+        let unit = dir * length.recip();
+        self.mesh.watertight_hit(origin, unit, distance, false)
+            .map(|s| (origin + unit * s, s))
     }
 }
 

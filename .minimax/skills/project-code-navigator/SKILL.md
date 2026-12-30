@@ -75,4 +75,4 @@ description: 在本地仓库按功能定位代码、维护索引和跨窗口交�
 
 ## Windows (win32) platform notes
 
-从仓库根目录运行 `tools\bin\ai-index.exe --project turn_manager symbol TurnManager`；二进制不入库，本机用 build-ai-index.ps1 脚本生成，团队与新克隆用 `cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml`。子项目内用 `..\..\tools\bin\ai-index.exe` 可省略 `--project`。跨平台等价命令为 `cargo run -q --locked --manifest-path tools/ai-index/Cargo.toml -- --project turn_manager symbol TurnManager`。替换项目与子命令后检查退出码；首次构建需要本地 Cargo 依赖缓存或可访问依赖源。
+从仓库根目录运行 `tools\bin\ai-index.exe --project studio symbol sculpt_pointer`；二进制不入库，本机用 build-ai-index.ps1 脚本生成，团队与新克隆用 `cargo build --release --locked --manifest-path tools/ai-index/Cargo.toml`。子项目内用 `..\..\tools\bin\ai-index.exe` 可省略 `--project`。跨平台等价命令为 `cargo run -q --locked --manifest-path tools/ai-index/Cargo.toml -- --project studio symbol sculpt_pointer`。替换项目与子命令后检查退出码；首次构建需要本地 Cargo 依赖缓存或可访问依赖源。

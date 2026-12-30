@@ -1,4 +1,5 @@
 //! Read-only skin stress tests. No binding or cache writes.
+mod contact;
 mod diagnosis;
 mod gpu;
 mod poses;
@@ -84,6 +85,7 @@ impl Validator {
             Err(e) => return self.finish(id, Err(e)),
         };
         let job = Job {
+            garments: contact::Scan::new(r,&mesh),
             mesh,
             bind: RigBind::build(&r.skeleton),
             device: r.device.clone(),
@@ -364,6 +366,7 @@ fn summary(
     Report { lines, poses }
 }
 struct Job {
+    garments: contact::Scan,
     mesh: Mesh,
     bind: RigBind,
     device: wgpu::Device,
@@ -402,6 +405,7 @@ impl Job {
             &palettes,
             mode.into(),
         );
+        self.garments.append(&self.mesh,&palettes,&cases,&mut report);
         report.lines[0].push_str(&format!(" · 共 {:.2}s", start.elapsed().as_secs_f32()));
         Ok(report)
     }

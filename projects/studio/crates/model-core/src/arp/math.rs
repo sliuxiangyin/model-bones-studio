@@ -36,10 +36,20 @@ pub fn mat3_col(m: &BoneMat3, col: usize) -> Vec3 {
 pub fn normalized(v: Vec3) -> (Vec3, f32) {
     let len = v.length();
     if len > 0.0 {
-        (v / len, len)
+        // Match Blender's shared reciprocal. Component division rounds
+        // differently near parallel axes, amplified by acos in roll alignment.
+        (v * len.recip(), len)
     } else {
         (Vec3::ZERO, 0.0)
     }
+}
+
+#[test]
+fn normalized_uses_shared_reciprocal_for_roll() {
+    // Blender 5.2.3 arm_ref.r input; dividing per component changes X and Z.
+    let right = Vec3::new(0.6262758, -0.04027185, -0.49154997);
+    assert_eq!(normalized(right).0, Vec3::new(0.78563344, -0.050519135, -0.61662626));
+    assert_eq!(normalized(Vec3::ZERO), (Vec3::ZERO, 0.0));
 }
 
 /// `angle_v3v3`：两向量夹角；任一为零向量时返回 0。
@@ -138,11 +148,18 @@ pub fn ebone_roll_to_vector(head: Vec3, tail: Vec3, align_axis: Vec3, axis_only:
     }
     let mat = vec_roll_to_mat3_normalized(nor, 0.0);
     let z_axis = mat3_col(&mat, 2);
-    let mut align_proj = align_axis - nor * align_axis.dot(nor);
+    let mut align_proj = nor.cross(align_axis.cross(nor));
     if axis_only && angle_between(align_proj, z_axis) > FRAC_PI_2 {
         align_proj = -align_proj;
     }
-    let roll = angle_between(align_proj, z_axis);
+    // Blender angle_normalized_v3v3 uses the shorter chord near 0 and pi.
+    let (a, _) = normalized(align_proj);
+    let (b, _) = normalized(z_axis);
+    let roll = if a.dot(b) >= 0.0 {
+        2.0 * (0.5 * (a - b).length()).asin()
+    } else {
+        std::f32::consts::PI - 2.0 * (0.5 * (a + b).length()).asin()
+    };
     if z_axis.cross(align_proj).dot(nor) < 0.0 {
         -roll
     } else {

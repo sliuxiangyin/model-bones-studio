@@ -309,6 +309,41 @@ fn swing(from: Vec3, to: Vec3) -> Mat3 {
     Mat3::from_quat(Quat::from_rotation_arc(from.normalize(), to.normalize()))
 }
 
+// Blender aligns the projected root X axis to the pole before solving the
+// hinges. ARP's mirrored 0/pi pole angles select opposite signs of X.
+// Preserve the rest bend's signed offset from that axis as reach changes.
+pub(super) fn bend_direction(
+    upper: Vec3,
+    lower: Vec3,
+    rest_x: Vec3,
+    target_axis: Vec3,
+    pole: Vec3,
+) -> Vec3 {
+    let axis = (upper + lower).normalize_or_zero();
+    let normal = upper.cross(axis).normalize_or_zero();
+    let along = rest_x.dot(axis.cross(normal));
+    let across = rest_x.dot(normal);
+    if along.abs() < 1e-6 || !along.is_finite() || !across.is_finite() {
+        return pole;
+    }
+    (pole - pole.cross(target_axis) * (across / along)).normalize_or_zero()
+}
+
+#[test]
+fn pole_alignment_preserves_rest_twist_on_mirrored_chains() {
+    let upper = Vec3::new(1.0, 1.0, 0.0);
+    let lower = Vec3::new(-1.0, 1.0, 0.0);
+    let rest_x = Vec3::new(-1.0, 1.0, 0.25).normalize();
+    for x in [rest_x, -rest_x] {
+        let bend = bend_direction(upper, lower, x, Vec3::Z, Vec3::X);
+        assert!(bend.distance(Vec3::new(1.0, -0.25, 0.0).normalize()) < 1e-6);
+    }
+    assert_eq!(
+        bend_direction(Vec3::Y, Vec3::Y, rest_x, Vec3::Z, Vec3::X),
+        Vec3::X
+    );
+}
+
 fn plane(y: Vec3, normal: Vec3) -> Mat3 {
     Mat3::from_cols(y, normal, y.cross(normal))
 }

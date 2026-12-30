@@ -739,6 +739,7 @@ fn solve_with_foot_parent(
         for i in segments { pose.limb_lengths[i] = 1.0; }
         if let Some([(x, y), (tx, ty)]) = arp_ik::solve_plane(upper, lower, distance / length) {
             let factor = if auto && distance > (l1 + l2) * length { distance / tx.hypot(ty) } else { length };
+            let u = arp_ik::bend_direction(upper, lower, bind.bone_axes(root).x_axis, n, u);
             let joint = s + (n * x + u * y) * factor;
             let tip = s + (n * tx + u * ty) * factor;
             if arp_ik::apply_segments(
