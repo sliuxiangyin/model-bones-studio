@@ -4,6 +4,11 @@
 
 沿用 ABC 的 A 组固定矩阵和面集合。工作目录指向 validator-abc/C，设置 STUDIO_TEST_INPAINT=1 跑 petite_strategies 忽略测试，同进程先 C 后 D。需本地 projects/studio/tools/validator_inpaint.py 及 validator-abc/deps 的 NumPy、SciPy、libigl。后续定位短裤负值、上衣新增报警，扩展穿插深度和跨模型复核。
 
+## 2026-12-31 ARP 单指牵连复核
+
+- [x] 新骨架双角色 CPU/GPU 保持体积复验，局部手部绑定与默认权重单指动作对照。
+- [ ] 检查 nren 无名指弯曲时左右小指附近的导出采样点 45572 / 28435，核对网格连通和实际归属，再评估峰值回退。补指根、末节、掌侧及握拳变形检查。实验继续关闭。
+
 ## 2026-12-31 ARP 两次对轴复验
 
 用 `ARP_TRACE_ROLL` 对照原版模板、首次匹配和编辑骨重算。双面最近射线与统一逆缩放恢复 Petite 肩肘腕输入，模板 `arm_ref.l` 原值为 0.3444432318210602，七位小数快照损失一个浮点刻度。`aligned_x_roll` 保留单精度乘积、双精度累加与逐次单精度写回。`arp_ik_vertex_replay` 两角色均通过。接下来核对 nren 左手余量及更新后保持体积路径。

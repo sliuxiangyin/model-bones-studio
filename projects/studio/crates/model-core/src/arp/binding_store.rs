@@ -132,9 +132,20 @@ pub(super) fn solve(
     offsets: &[usize],
     resolution: i32,
 ) -> anyhow::Result<Solution> {
-    let local = resolution == 8 && std::env::var("MBS_LOCAL_HAND_BIND").as_deref() == Ok("1");
+    let requested = std::env::var("MBS_LOCAL_HAND_BIND").as_deref() == Ok("1");
+    // Compare against a depth-7 baseline without changing saved plans or production settings.
+    let depth7_probe = cfg!(test)
+        && resolution == 7
+        && std::env::var("MBS_TEST_LOCAL_HAND_DEPTH7").as_deref() == Ok("1");
+    let local = requested && (resolution == 8 || depth7_probe);
+    if requested && (!local || offsets.first() != Some(&labels.len())) {
+        eprintln!(
+            "ARP local hand skipped: resolution={resolution}, labels={}, body={:?}",
+            labels.len(), offsets.first()
+        );
+    }
     let regions = local.then_some(labels);
-    if std::env::var_os("ARP_VOXEL_DUMP").is_some() {
+    if (local && depth7_probe) || std::env::var_os("ARP_VOXEL_DUMP").is_some() {
         return bind_voxel_body(rig, scale, points, faces, offsets, resolution, regions);
     }
     let mut h = DefaultHasher::new();

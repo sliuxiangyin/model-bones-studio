@@ -2,6 +2,8 @@
 
 上臂静止轴精度按 `auto_detect::Ctx::ray_cast` → `match_ref::Fit::to_arm` → `math::aligned_x_roll` 排查。参考骨、编辑骨共享两次方向评分，原始模板 Roll 不可按七位小数截断。回归见 `arm_roll_matches_both_blender_alignment_passes` 和 `arp_ik_vertex_replay`。
 
+单指诊断用本地 `tools/arp_finger_isolation.py`，首参为 dq1231 采样目录，后续参数为同几何权重目录。深度 7 仅测试构建同时设置 `MBS_LOCAL_HAND_BIND=1` 与 `MBS_TEST_LOCAL_HAND_DEPTH7=1`，绕开绑定缓存。
+
 实验局部绑定由 `binding_store::solve` 隔离缓存，`body_export::refine_hand_weights` 按正式分区逐手调用 `solve_hand`，`leakage` 检查末节邻指权重，`blend_long` 只重分配四根长指的权重。
 
 `crates/model-core/src/arp/attachments.rs` 的 `resolve` 选择有效方案，`stage` 处理 Surface 和 Rigid。`body_source::bind_selected` 合并身体和 Auto 挂件并保留对象边界，`body_export::bind_voxel_body` 联合体素化，`weight_transfer::sample_sources` 按目标对象保留最近命中。`tools/arp_pose_dependencies.py` 仅在后台原版对照时采集对齐后的姿态依赖。
