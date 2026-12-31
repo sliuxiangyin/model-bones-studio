@@ -217,7 +217,7 @@ pub(super) fn prompt(s: &StudioPrototype, cx: &Cx) -> AnyElement {
     let w = s.partition.as_ref().unwrap();
     let (text, label, next) = match w.prompt {
         1 => (
-            "重新识别将替换当前身体分区。可撤销，确认重算前不会覆盖正式数据。",
+            "重新识别将替换当前身体分区。可撤销，确认分区前不会覆盖正式数据。",
             "重新识别",
             4,
         ),
@@ -227,8 +227,8 @@ pub(super) fn prompt(s: &StudioPrototype, cx: &Cx) -> AnyElement {
             5,
         ),
         _ => (
-            "将重新计算绑定，保留已保存的人工标注。骨架与手绘权重可能改变，提交前将备份原分区和当前权重。",
-            "确认重算",
+            "将校验分区并更新绑定。成功后才保存新分区，原分区与当前权重会备份。",
+            "确认分区",
             6,
         ),
     };
@@ -248,7 +248,7 @@ pub(super) fn prompt(s: &StudioPrototype, cx: &Cx) -> AnyElement {
         .child(action(cx, "继续编辑", 0))
         .child(action(cx, label, next));
     if w.prompt == 2 {
-        actions = actions.child(action(cx, "确认并重新计算绑定", 3));
+        actions = actions.child(action(cx, "确认身体分区", 3));
     }
     div()
         .size_full()

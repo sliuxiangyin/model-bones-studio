@@ -65,6 +65,9 @@ fn pending_parts_split_by_acceptance() {
     assert_eq!(report.accepted, vec!["衣服-主#0".to_string()]);
     assert_eq!(report.blocking, vec!["新出现的部件#0".to_string()]);
     assert!(!report.passed());
+    let text = format_pending(&report, &parts);
+    assert!(text.contains("1 blocking"));
+    assert!(!text.contains("will not follow"));
 }
 
 #[test]

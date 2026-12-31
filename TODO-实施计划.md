@@ -1,5 +1,161 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+ARP 难点每轮最多做两次有新证据支撑的尝试。仍超差时记录输入、误差、影响和下一步，切到独立待办。当前暂存极限 DQ 共享边、近伸直膝盖、原版 SHARP 7 骨热失败。验收阈值沿用原口径。
+
+- [ ] 极限扭转 DQ 共享边最近面。`arp_joint_motion.py` 用 `ARP_TRACE_DQ=1`、`ARP_NATIVE_REBIND=1`、`ARP_TWIST_CHANNELS=1` 采样，Studio 用 `ARP_TRACE_TRANSFER_DIR` 记录采样面。`arp_transfer_face_trace.py -- <transfer-trace.json> <input.json> <新输出.json> <samples-38623.json> 20436 12006` 对照原版支持角点；加 `ARP_TRACE_REVERSE_FACES=1` 复现面序敏感。以完整原版 Data Transfer 为准，保留 0.1 mm 与既有零成员夹具。
+
+- [x] 四肢 IK/FK 端点和局部角度记忆。沿用 `arp10-blend` 双角色 239 帧与独立 SHARP 8 权重执行 `arp_full_body_replay`，检查 `mode_cases` 和 `foot_combos`。实窗选左手 FK，修改上臂和前臂，切回 IK 后返回 FK、单关节归零。证据 `arp10-fk-panel-r1` 与 `arp10-replay-r2` 各角色 `fk-return.log`。
+- [x] FK 多轴与全局变换。沿用双角色 SHARP 8 身体采样，`arp_joint_motion.py` 设 `ARP_FK_CHANNELS=1` 和 `ARP_TRAJECTORY=1`，关闭扭转与脚趾专项。`attachment_native_motion` 使用同名开关及 `ARP_ATTACHMENT_MOTION` 指向 `fk-trajectory2`，每侧 8 帧包含切回 IK 与恢复 FK 角度。
+- [x] 从 IK 匹配到 FK。后台 Blender 执行 `projects/studio/tools/arp_snap_reference.py -- <同源 dump.json> <新 snap-length.json>`，设置 `ARP_SNAP_CAPTURE` 指向该文件，叠加双角色 239 帧独立 SHARP 8 参数执行 `arp_full_body_replay`。`snap-r2.log` 漏算 FK 第一段局部矩阵的均匀缩放，`snap-r3.log` 比较完整局部矩阵、长度和 68 骨。
+- [x] IK 匹配到 FK 的 GPU 顶点。后台 Blender 运行 `arp_snap_reference.py`，设 `ARP_REPLAY_SHARP8` 为同源权重，输出至新目录的 `match.json`。Studio 在对应副本设 `ARP_ATTACHMENT_MOTION` 为采样目录、`ARP_MATCH_FK=1`，执行 `cargo test --locked -p viewport-render --lib attachment_native_motion -- --ignored --nocapture`。两角色 `match-gpu` 各 24 帧通过。
+- [x] FK 匹配到 IK 常规回放。采样和回放用 `ARP_MATCH_IK=1`。双角色 `match-ik/neutral-match.log` 各 24 帧通过，中立 IK 求值补齐后 `hand_l-5`、`hand_r-1` 顶点在 0.1 mm 内。近伸直和补偿分支见下一条。
+- [ ] 补齐近伸直的反向匹配。采样用 `arp_snap_reference.py` 设置 `ARP_MATCH_IK=1`、`ARP_HINGES='-.17 -.16 -.155 -.15 -.145 -.14 -.13'` 和 `ARP_TRACE_POLE=1`。先用 `ARP_POSE_CAPTURE`、`ARP_HINGE_STAGES` 运行 `arp_hinge_plane_diagnostic -- --ignored --nocapture`，对照同输入下 Blender 原版三维无拉伸 IK 与当前平面求解在近奇异位置的差异。再核实 nren `foot_r-2` 至 `foot_r-6` 的极向角和 6 次循环。GPU 复验加同源权重，保持 0.1 mm。
+- [ ] 完成 IK/FK 连续混合验收。已接入比例滑条和独立编辑状态。后台运行 `projects/studio/tools/arp_limb_blend_probe.py -- <同源 dump.json> <新目录/blend.json>`，设置 `ARP_REPLAY_SHARP8` 采集原版顶点、`ARP_BLEND_STACK=1` 复查约束、`ARP_BLEND_STRETCH=1` 采集组合。Studio 设 `ARP_LIMB_BLEND_CAPTURE` 为 `blend.json`、`ARP_LIMB_BLEND_PALETTES` 为采样目录下的全新子目录、`ARP_LIMB_BLEND_PANEL=1`，执行 `cargo test --locked -p model-core --lib arp_limb_blend_replay -- --ignored --nocapture`。再设 `ARP_LIMB_BLEND_GPU` 为采样目录，运行 `cargo test --locked -p viewport-render --lib arp_limb_blend_gpu -- --ignored --nocapture`。补实窗 IK 拖动、Alt+G、端点往返，以及全局缩放和脚掌滚动组合，沿用 0.1 mm。
+- [x] FK 长度与脚趾面板及 Petite 实窗验收。手、脚长度分别按原版模板的 0.5–4.0 和 0.1–4.0 调节。覆盖 FK 100%、48.9% 混合档、IK 往返、左右脚独立、脚趾三轴及归零。求解复用 `change_arp_fk_length` 和 `change_arp_fk_toes`，双角色原版混合采样通过，实窗证据见 `workspace/tests/arp-fk-panel-petite-r1`。
+- [ ] nren 实窗补验。上两次在截图前丢失前台焦点，保留 `arp10-nren-live-r1`。待有稳定前台时，按原实窗脚本补验混合档 IK 拖动、Alt+G、端点往返和 FK 长度、脚趾控件。
+- [x] 修复混合缩放下的 nren 骨轴差。`limb-blend-roll-scale` 右脚 1.15 倍组的 6 帧超差来自未操作四肢遗漏中立求值。复验在面板回放上加 `ARP_BLEND_EVALUATE_NEUTRAL=1`，默认、滚脚缩放及转身滚脚缩放两角色共 144 帧通过原骨轴与逐顶点门槛。
+- [x] 双角色连续切档叠加全局转身。采样加 `ARP_BLEND_YAW=1`，GPU 逐点回放 `limb-blend-turn` 和 `limb-blend-turn-scale`，并检查每档 IK 控制目标。转身本身的单位缩放组全过，放大组骨轴差沿用上一条跟踪。
+- [x] 双角色混合档重心移动与旋转。采样设 `ARP_BLEND_COG=1`、`ARP_BLEND_STRETCH=1`，回放加 `ARP_BLEND_EVALUATE_NEUTRAL=1`。两角色 `limb-blend-cog` 各 24 帧通过，IK 目标与原版对照。
+- [x] 混合档重心叠加缩放、滚脚及脚趾。采样另加 `ARP_BLEND_SCALE=1`、`ARP_BLEND_ROLL=1`，两角色 `limb-blend-cog-scale` 各 24 帧通过。
+- [x] 混合档重心与全局转身同时变化。在上组开关基础上加 `ARP_BLEND_YAW=1`，两角色 `limb-blend-cog-turn` 各 24 帧通过，逐档检查同源 IK 目标。
+- [x] Petite 左手、左脚混合档的实窗拖动、Alt+G 和两个端点，另验中立姿态全部复位。证据 `arp10-neutral-live-r1` 和 `arp10-foot-live-r1`。左脚在自动拉伸 0% 和 75% 检查拖动与归零，往返保留 75%。
+
+- [x] ARP-10 默认脚掌滚动和侧倾。使用双角色 239 帧 `arp_full_body_replay`，检查滚动后目标、后续拖动及复位。实窗选脚 IK，切侧、组合调节、拖动及脚掌复位见 `workspace/tests/arp10-foot-panel-r1`。
+- [x] 接入 `c_toes_ik` 三轴和独立归零。双角色 239 帧回放中原 6 个脚趾样本改走交互路径。后台 `arp_joint_motion.py` 设置 `ARP_TOE_CHANNELS=1` 和 `ARP_REPLAY_SHARP8` 原版权重，用 `arp10-blend` 角色目录和新采样目录。Studio 设置 `ARP_TOE_CHANNELS=1` 及 `ARP_ATTACHMENT_MOTION` 指向采样目录，用匹配的隔离工程运行 `cargo test --locked -p viewport-render --lib attachment_native_motion -- --ignored --nocapture`。与扭转专项分开运行。
+- [x] 核对连续滚动、转身与根缩放组合。按上方脚趾流程在采样和回放两端都加 `ARP_TRAJECTORY=1`。对照 `trajectory/controls.txt` 的缩放及绕 Z 旋转，验证控制器原点和手脚目标、两种蒙皮逐顶点差异。复位与非零重心见 `trajectory_composes_about_origin_after_cog_motion`。
+
+- [x] ARP-10 鼠标拖动被打断时回滚。`ARP_PANEL_CASE` 指向新测试目录名，使用 `arp_ik_panel_check.py` 的 `start` 启动隔离窗口，进入姿态面板选左手后执行 `after interruptions`，核对两侧测试对象各四种取消与一次正常提交，最后执行 `exit close`。窗口布局按 1920 像素宽主屏，脚部测量范围覆盖整个移动路径。验证记录 `arp10-interrupt-r1/verify5.log`。
+
+- [x] ARP-10 空工程重开骨架。对 `workspace/tests/arp-portable-dk2gnymx` 两个角色目录分别设 `MODEL_BONES_STUDIO_WORKDIR` 与副本 `MODEL_BONES_TEST_MODEL`。在各新子目录设置 `ARP_REOPEN_RIG=<目录>/rig.json`、`ARP_POSE_DUMP=<目录>/input.json`，运行 `cargo test --locked -p model-core --lib dump_saved_pose_input -- --ignored --nocapture`，随后后台 Blender `-b --factory-startup --python-exit-code 1 --python projects/studio/tools/arp_reopen_rig.py -- <目录>`。比对原版编辑骨父级与连接、运行时轴和端点，精简父级仅与重新拟合的解剖链核对。保留 `reopen-r1` 的内部轴差异，复验见 `reopen-r2`。
+
+- [ ] 继续极限 DQ。按 Blender `mat4_to_dquat(DualQuat*, basemat, mat)` 完整实现采样 `baseRS`、scale、R、S、trans，再逐骨和逐顶点比 `workspace/tests/arp-twist-rjncy6x8` 的失败帧。当前只完成 `orthogonalize_m4(axis=1)` 路径，失败保留，不改阈值。
+
+- [ ] 极限扭转 DQ 继续单独处理。先复刻 Blender 5.2.3 `mat4_to_dquat` 逐骨分解与 `add_weighted_dq_dq` 半球条件，比较 `character.wgsl` / `volume.rs` 与原版点积、四元数和 dual 部分。保持 `workspace/tests/arp-twist-27wmr1fg` 失败证据，不改阈值和角色规则。
+
+- [x] ARP-10 IK 拖动最终落点。原生 child HWND 类名 `ModelBonesStudioViewport`，测试用 `FindWindowExW` 将坐标映射后发送 `WM_LBUTTON*`。`pose_pointer_up(position)` 在确认前调用 `image_pixels` 和 `apply_pose_modal_at(point, true)`。修复前 `workspace/tests/arp10-ik-panel-r6/compare.png`，修复后 `arp10-ik-panel-r7/compare.png`。用 `arp_ik_panel_check.py` 的 `native:` 和 `release:` 两种序列，保持相同的按下和释放坐标。
+
+- [ ] ARP-10 近半圈大腿 DQ 方向差异单独处理。`workspace/tests/arp-twist-27wmr1fg` 各 `*-twist-gpu.log` 有超差数量、峰值部件、运行时及原版索引。Petite SHARP 8 `foot_r-6` 运行时 57079、原版 27079，五骨顺序已一致。nren 6 `foot_l-6` 原版 66299。后续分别固定原版权重、原版矩阵，核对 `mat4_to_dquat` 和逐项累加点积；不得按帧或模型修正。`arp-twist-ukodu1x9` 是保序后首轮，首次失败保留在 `arp-twist-_vt79fzc`。
+- 复测用本地 `projects/studio/tools/arp_joint_motion.py` 后台开启 `ARP_TWIST_CHANNELS=1`，SHARP 8 另设 `ARP_REPLAY_SHARP8` 为 `arp05-joint` 同源原版权重；联合绑定设 `ARP_NATIVE_REBIND=1` 重新拟合并绑定。`arp_twist_gpu.py` 跑两套身体及三组联合的 `twist-gpu` 和旧 `motion2`，另设 `ARP_ATTACHMENT_MOTION=<联合目录>/twist-native` 跑 `cargo test --locked -p viewport-render --lib attachment_native_motion -- --ignored --nocapture`。`ARP_TEST_SORT` 仅用于原版单变量诊断，正式采样不设置。
+
+- [x] ARP-10 手脚 IK 扭转与归零。后台 Blender 设 `ARP_TWIST_CHANNELS=1` 调用下方 `arp_stretch_channels.py` 同源采样流程，输出新文件 `twist.json`。将 `ARP_STRETCH_CAPTURE` 指向该文件运行 `arp_full_body_replay`。核实每侧 11 帧、每帧 twist 属性与 68 根变形骨、端点目标及原 239 帧。窗口分别调手脚、换侧、扭转归零和全部复位。
+
+- [x] ARP-07 / 10 区分实际挂件、分类待确认和失败恢复。新隔离工程仅放 `body-binding-draft.json`，设置 `MODEL_BONES_TEST_MODEL` 和 `MODEL_BONES_STUDIO_WORKDIR`，运行 `cargo test --locked -p model-core --lib failed_plan_reports_actual_binding -- --ignored --nocapture`。另在隔离 nren 副本中保留上次有效混合 SHARP 6、确认文件改为相同选择的 7，`studio-check --input <副本> --check-binding` 应列出实际 Auto SHARP 6、挂件方案 FAIL、退出 1。分类未确认时仍按原验收规则处理。
+
+- [x] ARP-10 空工程身体链路复测。用 `projects/studio/tools/arp_portable_check.py` 将 Studio、studio-check 和 MediaPipe DLL、人体与手部 task 放到新目录。依次执行 `--auto-detect`、`--bake-hands`、`--show-hands`、两个程序的 `--check-binding` 与 Studio `--check`。检查 `results.json`、双手回读、68 骨及运行时报告。另设 `ARP_BLENDER`，对各新角色目录运行 `projects/studio/tools/arp_portable_reference.py <角色目录>`，由保存的标注生成原版参考，按骨名比较应用缓存完整权重。不要将同名测试项目并发打开。
+- [ ] Petite 空工程 `arp-portable-dk2gnymx/Petite-01-game/binding.log` 17 项阻塞，含头发、双眼、眉毛、睫毛、牙和 11 个衣裤材质部件。单独核查分类与挂件确认边界，保留原判，不自动确认、不放宽规则。断网隔离退出 5 仍另列。
+
+- [x] ARP-07 / 10 挂件全权重。设置 `ARP_BLENDER` 为 Blender 5.2.3 LTS 路径，运行本地 `projects/studio/tools/arp_joint_audit.py`，分别传 `nren6`、`petite`、`petite_raw`。从 `workspace/tests/arp-offline-ho9j_ji1` 复制输入及确认方案至新目录。后台原版 `arp_petite_compare.py` 使用 input.json 的 resolution。每组将 `MODEL_BONES_STUDIO_WORKDIR` 设为新目录、`MODEL_BONES_TEST_MODEL` 设为副本 GLB、`ARP_ATTACHMENT_REFERENCE` 指向 `combined.json`。在 Studio 依次运行 `cargo test --locked -p model-core --lib audit_selected_plan -- --ignored --nocapture` 和 `cargo test --locked -p viewport-render --lib attachment_pose_readback -- --ignored --nocapture`。同工程串行以免争用工程锁。
+- [x] 挂件动态对照。逐个沿用上述工程与 GLB，设置 `ARP_ATTACHMENT_MOTION=1` 和 `ARP_POSE_DUMP=<隔离工程>/motion-input.json`，运行 `cargo test --locked -p model-core --lib dump_saved_pose_input -- --ignored --nocapture`。后台 Blender `-b --factory-startup --python-exit-code 1 --python projects/studio/tools/arp_joint_motion.py -- <隔离工程> <新采样目录>`。将 `ARP_ATTACHMENT_MOTION` 改为新采样目录绝对路径，运行 `cargo test --locked -p viewport-render --lib attachment_native_motion -- --ignored --nocapture`。按对象名及静止坐标映射完整材质块，检查 24 帧各两种蒙皮。原版脚本仅在后台进程启用原生 `set_fingers`，无手指标注时应得到 30 骨，有完整手指标注时为 68 骨。
+- [x] 挂件叠加脚趾、FK 和全局变换。沿用三组原版联合权重，加 `ARP_TRAJECTORY=1` 并分别设 `ARP_TOE_CHANNELS=1` 或 `ARP_FK_CHANNELS=1`。按 `motion-toe-trajectory`、`motion-fk-trajectory` 采样与回放，核对身体及 Auto 挂件全部运行时顶点，三组合计 144 帧通过。
+- [x] 挂件连续 IK/FK。采样和回放都设 `ARP_FK_BLEND=1`、`ARP_FK_CHANNELS=1`、`ARP_TRAJECTORY=1`。三组 `motion-blend-trajectory` 各 32 帧通过两种蒙皮逐点回放，中间档核对 IK 控制点，0% 返回与 FK 恢复均纳入同一序列。
+- [x] 挂件混合档叠加脚掌和脚趾。沿用连续 IK/FK 的开关，再设 `ARP_BLEND_FOOT=1`。三组 `motion-blend-foot` 各 16 帧通过；离开 100% FK 后先切 IK 再编辑 IK 通道，保持面板行为。
+
+- [x] ARP-10 长度与自动拉伸双滑块。用 Blender `-b --factory-startup --python-exit-code 1 --python projects/studio/tools/arp_stretch_channels.py -- <同源 dump.json> <新 channels.json>`。沿用下文 `arp_full_body_replay` 的 SHARP 8 与 `arp10-blend` 239 帧参数，增设 `ARP_STRETCH_CAPTURE` 指向新文件，查 `ARP stretch: 44 frames x 68 bones, mismatches []` 和整套回放结果。两次单独切换的窗口截图见 `arp10-ik-panel-r4/repeat.png` 及 `reset.png`。
+- [ ] ARP-10 首次窗口切换复查。`arp10-ik-panel-r4/panel.png` 左手选中，跨进程重新激活窗口后 `length.png` 左脚选中。自动化使用最小化、还原和 PostMessage，连续同批操作未复现。后续独立核查焦点与真实指针事件，不据此判定滑块串值。
+
+- [ ] ARP-10 指针落点复核。`workspace/tests/arp10-ik-panel-r3` 的 Petite 左手窗口消息 (895,525) → (1010,490)，控制框约 (1099,556)，左脚 (816,748) → (925,771) 后框约 (1097,556)。两次均用 PostMessage，未同步物理鼠标。需区分消息注入、DPI 与实际鼠标取点，检查 `apply_pose_modal_at` 与 `world_per_px`。保留切档及复位验收，单独验证指针跟随。
+
+- [ ] ARP-10 手脚 IK 自动拉伸面板交互验收。隔离 Petite 副本切至姿态模式，展开姿态抽屉，左手逐档切换再设为 75%，左脚设为 50%，回到左手检查独立记忆。拖到臂长以外切换 75% / 0% / 100%，比对控制框和腕部，再复位全部。位置与旋转独立重置用 `arp_stretch_on_loaded_character` 复核。`workspace/tests/arp10-ik-panel-r2` 的 `steps.png` 与 `drag.png` 为修复控制框前截图。该副本 `skin/body-binding.json` 的 selected 为空，未绑定衣袖随动不在本例验收范围内。
+- 原版核对使用 Blender MCP 读取 `arp10-blend` 的 `poses.json`，比 `c_hand_ik`、`c_foot_ik` 与 `hand`、`foot` 各自的矩阵平移，控制器与变形骨须分开对照。双角色复测目录 `workspace/tests/arp10-replay-r2`。生成新 DQ 输入时只设 `ARP_DQ_CAPTURE` 和 `ARP_DQ_AXES` 并保留 native，运行 GPU 测试时再设置 `ARP_VOLUME_DIR`，同时写入会报文件已存在。首次失败保留在 `arp10-ik-panel-r1`。
+- 复杂差异先登记同源输入、复现步骤、峰值、影响与后续项，保持原阈值。混合 SHARP 7 两端失败、断网隔离退出 5 及历史 HEAT_MAP 超差按原记录单列。未经验证不改判。
+
+## ARP-10 三轴自动拉伸和联合空权重复验（2026-12-31）
+
+沿用 `workspace/tests/arp05-joint` 两角色的 dump 和 SHARP 8 权重。在空目录中使用 `ARP_IK_GRID=1`、`ARP_NATIVE_LBS` 调用 `projects/studio/tools/arp_pose_dependencies.py`，保持体积另开目录设置 `ARP_NATIVE_DQ=1`。采样文件同级放同源 dump.json。按下文独立绑定流程执行 `arp_full_body_replay` 和 `arp_volume_gpu_sequence`，后者也设 `ARP_IK_GRID=1`。逐项核验 16 骨轴锁定、角度限位开关、64 组模式、全部 239 帧。旧 191 帧另跑。证据在 `workspace/tests/arp10-ik3d` 各角色的 `axes-check.log`、`legacy-check.log`、`scaled/grid.log`、`scaled/gpu.log`。239 帧的 points.bin 在三个计数后另写 f32 模型缩放，使用 `scaled` 子目录。先验证 world 为均匀缩放，再对原版与 CPU、GPU 的缩放后顶点逐一检查 <0.1 mm。旧 17、191 帧格式不变。
+
+混合方案先比对模型字节及除分辨率外的选择项，再用 `dump_bind_input` 采集输入。Blender 后台运行 `arp_petite_compare.py -- <新隔离目录> <插件目录> PSEUDO_VOXELS`，核对 `mixed7-check/binding-result.json` 与 `combined.json`。空行全覆盖时保留脚本失败及 Rust 的未确认状态，不得记为绑定成功。
+
+骨热分段诊断时，Blender 设 `ARP_PROXY_BEFORE_HEAT=1`，Studio 测试将同名变量设为新输出目录，并另设 `ARP_VOXEL_DUMP` 绕开权重缓存。用 `arp_proxy_heat_audit.py <原版前> <原版后> <Studio 代理> <Studio 矩阵行>` 检查同一代理及无热源块。原版 19,412 个代理行在骨热后已全空，Studio 16 和 8 顶点块无热源，继续保留失败判定。
+
+原版连通块 A/B 另设 `ARP_PROXY_ISLAND_AB=1`，只在后台诊断副本各自重新运行 `ARMATURE_AUTO`。核对 `proxy-island-ab.json` 后仍以原输入的失败退出为准。`island-ab-r2` 证明 8 点块触发原版全局失败，16 点块仍不产生权重。
+
+## ARP-10 上臂与自动拉伸复验（2026-12-31）
+
+`ARP_TRACE_DEPTH=1` 配合 `arp_real_sample_compare.py` 采集 Smart 射线边界，`ARP_TRACE_ROLL=1` 配合 `arp_pose_dependencies.py` 与 Rust 测试对照两次对齐点积。`repeated_x_alignment_matches_blender_edit_bone` 和 `stretch_realigns_the_nostr_tip_before_solving` 固定原版回归。`arp_full_body_replay` 指定 `ARP_NATIVE_FRAMES` 后同步核对模型与局部空间。原生 LBS 与 DQS 回放应分别使用对应修改器输出，轴与动作须重新采集。证据见 `workspace/tests/arp10-hand10`。
+
+## ARP-10 同次检测对照（2026-12-31）
+
+开发机设置 `ARP_BLENDER` 为 Blender 可执行文件绝对路径，运行 `python projects/studio/tools/arp_offline_check.py --studio --paired`。独立 Rust 测试用 `ARP_CAPTURE_PAIR=1` 在新测试目录保存同一次检测的 `sharp-input.json`、`sharp-actual.json` 和代理。退出后才由开发脚本调用 Blender 生成 `paired.json`，再分别运行 `compare_captured_sharp` 和 `sharp_proxy_heat_reference`。原始和归一化误差均须 ≤1e-5，组序和成员完全一致。`ARP_REFERENCE_DIR` 仍可额外检查旧参考，失败保留。单独的 CLI rig.json 来自另一轮检测，不能直接当作同源输入。此流程不证明已断网。
+
+## 2026-12-31 · ARP 独立绑定逐帧对照
+
+`workspace/tests/arp05-joint` 中两套输入分别取自 `arp-audit-1229/dump.json` 和 `petite-reopen-1230/pose-dq/dump.json`。原版后台先用 `projects/studio/tools/arp_detect_sharp_reference.py` 生成 SHARP 8 权重。再用 `arp_pose_dependencies.py`，`ARP_NATIVE_LBS` 指向原版权重，输出至独立目录的 poses.json，旁边放同源 dump.json。保持体积另开空目录并加 `ARP_NATIVE_DQ=1`。不要与重新检测得到的不同标记混用。
+
+按原隔离工程及模型运行 `arp_full_body_replay`，设 `ARP_REPLAY_SHARP8` 为原版权重、`ARP_POSE_CAPTURE` 为同源 poses.json。LBS 用 `ARP_NATIVE_FRAMES` 指向 native 子目录。保持体积另用 `ARP_DQ_CAPTURE` 指向含 native 的新目录，同时设 `ARP_DQ_AXES` 为该目录下尚不存在的 axes.bin，随后 `ARP_VOLUME_DIR` 指向该目录，`ARP_DQ_FULL=1` 运行 `arp_volume_gpu_sequence`。比较四槽与扩展行，保留原测试的局部空间阈值及独立的模型空间读数。17 帧旧夹具现在也需 axes.bin，重新采样自动生成。复测旧数据请用 `workspace/tests/arp05-joint` 下各角色 `short` 副本，按旧 weights.json 骨名重排同源 Rust 轴。
+
+## 2026-12-31 · Stage P6 R2+A63-3 复验通过、P6 放行与 P7 派工
+
+**Stage P6 R2+A63-3 复验通过、P6 放行与 P7 派工**　Stage 进入 P7 R1（现实时间与集成）。派工内容：A71 采样宿主本地时间与时区并与镜头单调时钟分离，注入午夜前后、时区变化、系统时间回拨、休眠恢复，镜头不倒退且不产生无效矩阵；A72 固定机位清晨/正午/黄昏/夜间四张图与参数表，验证午夜连续，关闭自动后时间变化不改变手动灯光，真实界面可用；A73 保存后更换测试时钟重开保留作者设置，运行模式取当前时间且旧固定时刻不恢复，开发固定时刻可复现且不带入运行；复验 A44 与 A52。首版使用非天文连续日周期演示预设 `demo_cycle`，默认手动，自动为独立开关；兼容边界只增加可选环境字段 `daylight`，缺省旧场景保持手动原效果且不改旧字段语义，不持久化固定或现实采样时刻，不覆盖手动灯参数。写域限 `projects/stage/`（含 tests/docs/.ai/报告/交接）与根 STATUS/TODO 同步；证据只用全新 `workspace/tests/stage/P7/`；脚本只放 `projects/stage/tools/`；不新增运行时依赖、不覆盖旧证据、不建分支/改 git 索引/清理 target；超出写域或需求先报总控。交付报告、交接、VALIDATION/ROUTER/modules 与 07 日志齐备后停在 P7 评审点待复验，不进入 P8。其他线现状不变。
+
+## 2026-12-31 · Stage P5 R1 复验通过、P5 放行与 P6 派工
+
+**Stage P5 R1 复验通过、P5 放行与 P6 派工**　Stage 进入 P6 R1（摆放可信，镜头避障）。派工内容：P6.1 世界包围盒粗筛加目标几何/明确组合碰撞体精查，变换后旧查询失效，A61 同时检查桌面、桌腿与空桌下，桌下射线不命中虚构实体盒；P6.2 放置时排除正在移动物体及子树，沿落下方向取最近有效支撑面，按变换后底部求位移并回父空间，无命中不改已确认位置，A62 检查旋转缩放物体、桌边、桌下、隐藏物体、撤销和重开，记录杯底与桌面有符号距离；P6.3 镜头路径考虑近裁面占用和薄墙并检查连续路径，不只测起终点，受阻采用可验证安全路径或明确切镜，终点无效保留最后可用机位并提示，A63 对照直通、薄墙、拐角及无效终点的序列帧和路径查询结果。写域限 `projects/stage/`（含 tests/docs/.ai/报告/交接）与根 STATUS/TODO 同步；证据只用全新 `workspace/tests/stage/P6/`；脚本只放 `projects/stage/tools/`；不新增运行时依赖、不覆盖旧证据、不建分支/改 git 索引/清理 target，保留显式父子关系不自动绑定，不实现角色、寻路或完整刚体，不实现绕行寻路。交付报告、交接、VALIDATION/ROUTER/modules 与 07 日志齐备后停在 P6 评审点待复验，不进入 P7。其他线现状不变。
+
+## 2026-12-31 · Stage P4 R2 复验通过、P4 放行与 P5 派工
+
+**Stage P4 R2 复验通过、P4 放行与 P5 派工**　Stage 进入 P5 R1（观看者控制镜头）。派工内容：P5.1 自由飞行/轨道/固定/目标观察，三处机位与默认机位创建/编辑/删除/保存，FOV∈(0,180)/near>0/far>near 校验，A51 空进程重开后投影/视图矩阵对照与目标丢失保留最后有效姿态并提示；P5.2 以当前实际姿态插值位置和 FOV、旋转四元数最短弧，中途换机位以当前插值结果为起点，零时长直切，A52 提交 0/25/50/75/100% 帧与数值并验证端点、跨 ±180°、中断及不同帧率等时刻一致；P5.3 窗口比例与输出画幅分离，验证 16:9/9:16、缩放、最小化恢复，A53 圆形不拉伸、运行模式可观察且不覆盖作者配置或默认机位，回归 A21、A34，无遮挡路径/穿墙归 P6。写域限 `projects/stage/`（含 tests/docs/.ai/报告/交接）与根 STATUS/TODO 同步；证据只用全新 `workspace/tests/stage/P5/`；脚本只放 `projects/stage/tools/`；不新增运行时依赖、不覆盖旧证据；交付报告、交接、VALIDATION/ROUTER/modules 与 07 日志齐备后停在 P5 评审点待复验，不进入 P6。其他线现状不变。
+
+## 2026-12-31 · Stage P4 R1 复验退回与 P4 R2 局部整改
+
+**Stage P3 R5 通过保留，P4 整改中**　总控保留 P4 R1 已验收部分，退回三项局部整改：P4-R1-01 两轮界面布置与灯光改动保存退出重开（最终二进制、新目录可复建种子、保留初始副本与事先确定摘要、内容断言不放宽）；P4-R1-02 保存回读校验修正（优先 serde_json 现版本 `float_roundtrip` 恢复严格比较并核实兼容，否则可靠限制真实 ULP，补零附近与重复保存回归）；P4-R1-03 补齐缺图默认、线性通道、手性、灯光单位与衰减、实际偏移设置与接触漏光具体位置观察，明确拾取与可见性差异。执行方停在 P4 评审点，不进入 P5；其他线现状不变。
+
+## 2026-12-31 · Stage P3 R5 复验通过、P3 放行与 P4 派工
+
+**P3 R5 复验通过**　总控独立复跑全量测试 250 passed / 0 failed / 0 ignored，stable fmt、`cargo check --workspace --all-targets --locked` 与 `git diff --check` 通过；R5 另存新根按资产身份重算引用、跨根无法表达时拒绝且不切换当前文档，正例重开两资产零缺失，R2 完整 A34 两对同机位图无差异；`ai-index check` 外部目录违规单列。P3 放行，进入 P4。
+
+**P4 派工**　执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)、[01 协作规则](蓝图/Stage/01-协作规则.md)、[02 架构与数据](蓝图/Stage/02-架构与数据.md)、[05 画面与空间](蓝图/Stage/05-P4-P6.md) 中 P4 与 [07 验收与交接](蓝图/Stage/07-验收与交接.md)。写域为 `projects/stage/` 的 render、asset、environment 及对应灯光面板、场景描述、storage、入口装配、必要测试工具与交接导航；允许向后兼容的 v1 `lights`/`environment` 扩展，保持旧文件及原机位语义，字段单位、默认值与验证写清。先保留 P1 原始画面基准，固定机位、分辨率、时间、曝光与采样，每次只改一项。须完成：A41 同网格金属、布料粗糙度、法线方向、自发光的固定镜头离屏对照与通道、颜色空间说明；A42 玻璃前后遮挡、镂空叶片、双面背面、斜边抗锯齿及拾取验证，说明透明排序限制；A43 方向光、点光、聚光可分别控制，逐灯开关和阴影对照覆盖桌腿、杯底和墙角，记录偏移、漏光和支持范围；A44 HDRI 背景与照明独立、IBL 漫反射和镜面、曝光色调映射、粗糙度阶梯与环境旋转对照，灯光环境保存后重跑 A31 与 A34 两轮独立进程重开；按 07 记录既有 250 项与新增回归、实际结果和未测范围，提交交付报告并停在 P4 评审点，不进入 P5。资料及证据按规范隔离到 `workspace/tests/stage/P4/` 新目录，样本记录来源许可。冻结契约冲突、额外依赖或跨域需求按 01、07 提请总控；使用现有主目录，不建分支/worktree、不改 git 索引、不提交推送、不改 `.gitignore`、不清理 `target/`、不覆盖旧证据，不改 Studio、蓝图、规范或其他线。
+
+## 2026-12-31 · Stage P3 R4 复验退回与 P3 R5 派工
+
+**P3 R5 派工**　P3 R4 复验中 243 passed / 0 failed / 0 ignored 与五组预检拒写覆盖接受、P3-R1-01-c 关闭，但 A31/A32 发现真实缺陷退回局部整改，停在 P3 评审点，不进入 P4。执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)、[P3 场景保存](蓝图/Stage/04-P2-P3.md)、[02 场景文件基线](蓝图/Stage/02-架构与数据.md) 与 [07 验收与交接](蓝图/Stage/07-验收与交接.md)。退回问题：打开场景资产在 `persist::build_document` 无条件沿用旧 `relative_path`，另存到新根（R4 样例 `workspace/tests/stage/P3/r4-run01/after/headless-normal-save-as/other/a.json` 写 `assets/chair.glb`/`assets/table.glb`，实际两文件只在 `project/assets`）后新进程重开丢资源（缺失占位）或误用同名不同资产。整改要求：先以独立进程只读重开该样例确认；已加载资产在新根下能用合法相对路径表达时按资产身份重算，无法表达时写入前明确拒绝且不切换当前文档；不自动复制资产、不放宽越界限制；保留缺失占位与整工程移动语义；正常另存正例选同目录新文件或能覆盖源资产的合法新根，并重开检查资源非占位、路径对应原资产、对象变换一致；补同级空目录与同名不同资产反例；同步修正 R4 把跨根写出当正常另存的测试与报告，保留 `workspace/tests/stage/P3/r4-run01/` 原始记录和五组预检拒写覆盖；回归 UI、无头、另存后继续保存和原地重复保存。须以当前 R4 二进制在隔离副本用新建合成样本实测修复前反例，新增回归测试修复前失败、修复后通过，按 07 记录退出码、比较口径、自动检查与未测项。证据只写全新目录 `workspace/tests/stage/P3/r5-run01/`（`before/`、`after/`、`check07/`），旧证据不覆盖；测试运行目录在 `workspace/tests/stage/P3/unit` 独占子目录并只清理自己；失败注入只对副本。写域限原写域 `projects/stage` 的存储路径、持久化桥接、测试、验证工具、导航、报告与交接；依赖仍只既有 serde 1.0.230（derive）与 serde_json 1.0.157，不新增其他依赖；不动 Studio、蓝图、规范与其他开发线；不建分支/worktree、不改 git 索引、不提交推送、不改 `.gitignore`、不清理 `target/`。更新交付报告、交接、VALIDATION 与模块地图；根状态与计划仅追加本次退回与派工，不写本轮结论。
+
+## 2026-12-31 · Stage P3 R3 复验退回与 P3 R4 派工
+
+**P3 R4 派工**　P3 R3 复验中 P3-R1-01-c 缺失败证据退回局部整改，停在 P3 评审点，不进入 P4。执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)、[P3 场景保存](蓝图/Stage/04-P2-P3.md)、[02 场景文件基线](蓝图/Stage/02-架构与数据.md) 与 [07 验收与交接](蓝图/Stage/07-验收与交接.md)。退回要点：先实测核心脚本 `open project/scene.json → set chair-a=-1.2,0,0,0,1,1,1 → save other/a.json → save → open project/scene.json` 与界面预期失败后继续（`!save`/`!click file-save` 后继续 `save`/`open`）及无头路径是否漏保护当前文档 A；若漏保护须修根因，不能假定路径可解析等于保存成功，要安全覆盖保存失败后保留原文档或无文档分支，不能只加资产根特判；同时保留正常另存、重复原地保存与既往证据。须用当前 R3 二进制在隔离副本以新建合成样本实测修复前反例，新增回归测试修复前失败、修复后通过，并提供修复后 UI 与无头命令对照和正向对照；按 07 记录退出码、固定比较口径、自动检查与未测项。证据只写全新目录 `workspace/tests/stage/P3/r4-run01/`（`before/`、`after/`、`check07/`），旧 `r3-run01`、`r2-run01`、`r1-run01` 与 P0/P1/P2 证据不覆盖；测试运行目录在 `workspace/tests/stage/P3/unit` 独占子目录并只清理自己；失败注入只对副本。写域限原写域 `projects/stage` 的共享脚本预检、界面启动预检、测试、验证工具、导航、报告与交接；依赖仍只既有 serde 1.0.230（derive）与 serde_json 1.0.157，不新增其他依赖；不动 Studio、蓝图、规范与其他开发线；不建分支/worktree、不改 git 索引、不提交推送、不改 `.gitignore`、不清理 `target/`。更新交付报告、交接、VALIDATION 与模块地图；根状态与计划仅追加本次退回与派工，不写本轮结论。
+## 2026-12-31 · Stage P3 R2 复验退回与 P3 R3 派工
+
+**P3 R3 派工**　P3 R2 复验中 P3-R1-02、03 接受，P3-R1-01 退回局部整改，停在 P3 评审点，不进入 P4。执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)、[P3 场景保存](蓝图/Stage/04-P2-P3.md)、[02 场景文件基线](蓝图/Stage/02-架构与数据.md) 与 [07 验收与交接](蓝图/Stage/07-验收与交接.md)。退回问题三项：一、已有文档时界面 `click file-save` 必须按当前文档原地保存纳入共享 `ScriptIo` 预检，点击保存后脚本重新 `open` 同名场景必须在写入前拒绝；二、原地保存豁免只对首次原地保存之前登记的成功打开当前文档本体生效，同路径第二次保存不得追溯豁免后续同名 `open` 输入，重复原地保存仍须通过；三、保存目标父目录缺失时 `NotFound` 不得视为可更新文档，失败首次保存不得把目标记为当前文档，后续保存或点击不得绕过脚本/资产/证据输出冲突（含 `steps.json`）。各项须以当前 R2 二进制在隔离副本实测修复前反例，新增回归测试修复前失败、修复后通过，并提供修复后 UI 点击/无头命令对照与正向对照；按 07 记录退出码、固定比较口径、自动检查与未测项。证据只写全新目录 `workspace/tests/stage/P3/r3-run01/`（`before/`、`after/`、`check07/`），旧 `r2-run01`、`r1-run01` 与 P0/P1/P2 证据不覆盖；单测运行目录在 `workspace/tests/stage/P3/unit` 独占子目录并只清理自己；失败注入只对副本。写域限原写域 `projects/stage` 的共享脚本预检、界面启动预检、测试、验证工具、导航、报告与交接；依赖仍只既有 serde 1.0.230（derive）与 serde_json 1.0.157，不新增其他依赖；不动 Studio、蓝图、规范与其他开发线；不建分支/worktree、不改 git 索引、不提交推送、不改 `.gitignore`、不清理 `target/`。更新交付报告、交接、VALIDATION 与模块地图；根状态与计划仅追加本次退回与派工，不写本轮结论。
+## 2026-12-31 · Stage P3 R1 复验退回与 P3 R2 派工
+
+**P3 R2 派工**　P3 R1 复验退回局部整改，停在 P3 评审点，不进入 P4。执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)、[P3 场景保存](蓝图/Stage/04-P2-P3.md)、[02 场景文件基线](蓝图/Stage/02-架构与数据.md) 与 [07 验收与交接](蓝图/Stage/07-验收与交接.md)。P3-R1-01：`session_run` 与脚本 I/O 预检仅豁免成功打开的当前文档原地保存；保存保护目标磁盘已有未知版本（不支持版本、损坏或未知目标不得被覆盖）；界面脚本 open/relink/save 与无文档首次保存路径保护脚本、资产主文件/声明外部 buffer 与贴图、报告和界面证据输出。P3-R1-02：`validate_author` 校验 cameras ID 唯一与 `default_camera` 引用闭合；打开场景按有效默认机位恢复视角与 FOV，仅无默认机位才 `frame_bounds`；错误引用给出诊断且不替换现有会话；修正报告中将 R1 cycle3 取景误称为默认机位的表述，重新用同机位与自由临时镜头对照证据验证 A34。P3-R1-03：新建无文档场景的界面首次保存路径及真实点击操作、磁盘与新进程重开证据。各项须提供修复前反例与修复后回归/保护证据（脚本、资产外部资源与证据输出均不得覆盖；与后续输入同名目标不得创建或覆盖）；按 07 记录退出码、固定比较口径、自动检查、目视结论与未测项，不看完结果放宽判据。证据只写全新目录 `workspace/tests/stage/P3/r2-run01/`，旧 `r1-run01` 与 P0/P1/P2 证据不覆盖；单测运行目录在 `workspace/tests/stage/P3/unit` 独占子目录并只清理自己；失败注入只对副本。写域为 `projects/stage` 的 storage/、资产定位、编辑器打开/保存/重关联命令、必要入口装配、测试、验证工具、导航与交接报告；依赖仍只既有 serde 1.0.230（derive）与 serde_json 1.0.157，不新增其他依赖；不动 Studio、蓝图、规范与其他开发线；不建分支/worktree、不改 git 索引、不提交推送、不改 `.gitignore`、不清理 `target/`。更新交付报告、交接、VALIDATION 与模块地图；根状态与计划仅追加本次退回与派工，不写本轮结论。
+
+## 2026-12-31 · 检测直连 SHARP 8 完整权重对照
+
+- 在 `workspace/tests` 的独立副本运行 `arp_offline_check.py --studio` 生成 `rig-<模型名>/rig.json`。开发期 Blender 后台按 `-b --factory-startup --python-exit-code 1 -P projects/studio/tools/arp_detect_sharp_reference.py -- <rig.json> <独立目录>/<模型名>.json` 重建原版骨架及绑定。使用性能核，保持 MediaPipe 手指标记为共同输入。输出路径必须未占用。
+- 设置 `ARP_REFERENCE_DIR` 为上述独立目录再运行 `arp_offline_check.py --studio`。复核两次 mesh、manual_markers、settings 相同，严格比较 68 组顺序、成员存在性和每顶点全部原始、归一化权重（均 ≤1e-5）。测试输出见 `rig-*-offline_detect_to_skin.log`。
+- 定位代理阶段时 `ARP_SHARP_STAGES` 指向采样 JSON，运行 Studio 二进制测试 `sharp_proxy_heat_reference -- --ignored --nocapture`，使用同名 `.bones.json`、`.mesh.json`、`.tris.json`、`.heat.json`。该诊断不替代检测直连验收。
+
+## 2026-12-31 · ARP 参数与独立库验证
+
+- 本地 `projects/studio/tools/arp_vertex_selection_probe.py` 分别加 `--sharp` 与 `--voxel`，采集三组掩码后用 `check_voxel_masks` 对照。多对象探针追加 `--transform --sharp` 校验非活动对象世界坐标。离线工具加 `--studio` 使用隔离资源验证命令行与 `offline_detect_to_skin`，`arp_real_sample_compare.py` 只读同输入对照，不执行含面部写回或导出的命令。
+- 后台运行 `projects/studio/tools/arp_multi_bind_probe.py`，分别使用 `--sharp`、`--voxel` 加隔离输出目录。用 `multi_sharp_matches_blender_transfer_order`、`multi_voxel_matches_blender_transfer_order` 比较对象流程与打包前的权重、组序和代理点数。另核对对象父级与活动对象。
+- `projects/studio/tools/arp_decimate_probe.py` 默认、`--regular` 和 `--large` 分别采集扰动、规则和大网格。设置 `ARP_DECIMATE_LARGE` 后显式执行忽略项 `large_decimate_matches_blender`。
+- `python projects/studio/tools/arp_offline_check.py` 在 `workspace/tests` 新建副本，仅向 Rust 测试进程开放系统 PATH。设置 `ARP_OPENVDB_ROOT` 时随程序复制 OpenVDB 和 TBB 三个 DLL。区分 nren7 失败保护和成功绑定。撤选按最初无方案时的双手状态恢复深度，逐项比较四槽与完整权重。
+
+Blender 后台使用 `arp_pipeline_fixture.py -- --reduced-digits <隔离目录>`、`arp_spine_switch_probe.py -- <隔离目录>`、`arp_multi_bind_probe.py -- <隔离目录>`。重放 `legacy_digits_match_blender_pipeline`、`spine_switch_matches_blender`、`multi_heat_matches_blender_view_layer_order`，核对六组手指、五步脊柱和 skin_body → z_outer → a_inner。原版多对象顺序取自 `auto_rig.py:13957`。用 `arp_twist_switch_probe.py -- <隔离目录>` 生成左右臂腿四轮独立切换夹具，执行 `twist_switch_matches_blender`。
+
+`arp_vdb_probe.py -- --sharp <隔离目录>` 采集深度 8。`ARP_SHARP_TOPOLOGY` 指向 sharp-topology.json 后单独执行 `sharp_topology_matches_blender -- --ignored`。`sharp_reference_sources` 仅用于诊断。独立验收用 `sharp_high_binding_matches_blender`。测试子进程分别限定逻辑核 0、2、10、12、16、18，六次峰差 1.013279e-6。原版分核采样在 `workspace/tests/arp-goal-1231-0226/blender-core-{0,18}`，核对 sharp-bones、sharp-topology、sharp-14594 和 sharp-high-bind。双库命令 `cargo test --locked --offline --manifest-path projects/studio/Cargo.toml -p model-core -p viewport-render --lib`，另执行 `cargo check --locked --offline --manifest-path projects/studio/Cargo.toml --workspace --all-targets`。
+
+`arp_toe_pipeline_probe.py` 在输出目录参数前加 `--matrix`，独立目录采集四组脚趾组合。`arp_group_update_probe.py` 采集姿态骨世界坐标、显式零成员和组顺序，重放 `group_updates_match_blender`。`arp_vdb_probe.py` 分别加 `--large` 与 `--high-bind`，前者用 ARP_VDB_LARGE 指向 vdb-large.json，执行 `merge_matches_blender -- --ignored` 对照五轮计数、33768 个坐标和 55112 个面。后者走 `voxel_binding_matches_blender` 第二例，对照七轮合并后 35166 个代理点、53446 个面及原网格全部权重。
+
+`projects/studio/tools/` 下 `arp_neck_switch_probe.py`、`arp_toe_switch_probe.py`、`arp_toe_pipeline_probe.py` 对照颈部连续切换、脚趾开关和整套生成。用 Blender 后台 `--factory-startup --python-exit-code 1 -P` 分别执行 `arp_vertex_selection_probe.py`、`arp_vdb_probe.py`，末尾 `--` 后给 `workspace/tests/arp-goal-1231-0226` 绝对路径。组合选区 160 面等于阈值，84 个顶点。独立 VOXEL 合成身体保留全部 67 组，权重最大差 1.2665987e-7。
+
+开发依赖来自官方 blender 和 lib-windows_x64 的 v5.2.3 标签，提交分别为 e13b728c6880 和 60d6e96b9175。设置 ARP_OPENVDB_ROOT 为隔离目录下 blender-libs 绝对路径，PATH 加入其 openvdb/bin 和 tbb/bin，ARP_VDB_CAPTURE 指向隔离目录下 vdb.json。以 `cargo test --locked --offline --manifest-path projects/studio/Cargo.toml -p model-core --lib` 分别追加 `voxel_matches_blender -- --ignored --nocapture`、`voxel_binding_matches_blender -- --nocapture`。核对执行数为 1，禁止将未启用后端时的 0 项当作通过。
+
+## 2026-12-31 · ARP-02 至 07 默认动作与绑定
+
+沿用下节两套输入，完整验收使用 `arp_full_body_replay`。对两份 dq1231 分别设 ARP_VOLUME_DIR 并运行 viewport-render 的 `arp_volume_sequence` 和 `arp_volume_gpu_sequence`。P0 测试中不得以部分输入回放代替完整测试。
+
+`workspace/tests/arp-goal-1231-0226` 为 nren 输入，reference 为原版端点与 Roll 对照，petite 为第二模型。用 `dump_bind_input`、Blender 后台 `arp_bind_timing.py` 和 `arp_binding_motion_compare.py` 对照归一化完整权重、位置重复点、17 帧复合和 22 帧手指。原版和 Studio 共用动作矩阵隔离权重影响。Sharp 7 混合衣鞋失败后仅对测试草稿另设 Sharp 6 复验。保留 3.7 原结论。
+
+## 2026-12-31 · ARP-01 / 02 自算轴回放
+
+在 workspace/tests 下分别用 petite-reopen-1230 的 Petite-01-game.glb、pose-dq/poses.json 与 arp-audit-1229 的 nren-12_preview.glb、pose-sequence.json。每组设置 MODEL_BONES_STUDIO_WORKDIR、MODEL_BONES_TEST_MODEL 和 ARP_POSE_CAPTURE，不设 ARP_VOLUME_DIR，运行 `cargo test --locked --manifest-path projects/studio/Cargo.toml -p model-core --lib arp_ik_vertex_replay -- --ignored --nocapture`。两组 17 帧序列顶点最大差依次 0.001368、0.052865 mm，24 帧切换为 0.001730、0.067530 mm。下一轮逐项核查控制器与原版采样覆盖及最差帧。
+
+## 2026-12-31 · 袖片择优复现
+
+在 validator-abc 隔离工程依次对 A、B、C 运行 petite_strategies，设置 STUDIO_REGION_EXPORT=1，C 另开 STUDIO_TEST_INPAINT=1 同时生成 D。清除两个实验变量后，仅在 A 设置 STUDIO_REGION_SELECT=1 重跑。核对指纹、八圈渐变边界及独立历史动作。实验严重压缩统计边长缩至 1/4 或面积缩至 1/6，面板阈值未改。后续补充边界逐面退化检查和多区域验证。
+
 ## 2026-12-31 · 衣物补全隔离回归
 
 沿用 ABC 的 A 组固定矩阵和面集合。工作目录指向 validator-abc/C，设置 STUDIO_TEST_INPAINT=1 跑 petite_strategies 忽略测试，同进程先 C 后 D。需本地 projects/studio/tools/validator_inpaint.py 及 validator-abc/deps 的 NumPy、SciPy、libigl。后续定位短裤负值、上衣新增报警，扩展穿插深度和跨模型复核。
@@ -16,6 +172,26 @@
 ## 2026-12-31 ARP 左肘静止轴复核
 
 使用同一份 Petite 输入分别运行 `arp_reference_axes_replay` 与 `arp_ik_vertex_replay`，对比左手组最大误差 0.001034 与 0.103935 mm。下一步从参考骨头尾坐标开始，逐步对照 Blender 的切线 Roll、轴矩阵及 `align_bone_x_axis` 两次方向评分。单换双精度累加会引入 nren 和导出夹具回归，已撤回。复测须包括两个角色、骨架生成与导出。
+
+## 2026-12-31 · Stage P2 R3 复验与 P3 派工
+
+**P2 R3 复验通过，放行 P3 A31–A34。** GPT 用 cargo +1.100.0 check/test --locked 复跑 203/0/0，stable fmt、diff/cached 通过；外部文件冲突拒写，ui-r3-final 蓝轴越界 156 到 0，拖动撤销与取消回到 14/1，证据 `workspace/tests/stage/P2/r3-run01/`；索引外部错误 Stage 0，Studio `--check` 与三份 artifacts 哈希未测。
+
+**P3 R1 派工**　执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)。按 [P3 场景保存](蓝图/Stage/04-P2-P3.md) 与 [02 场景文件基线](蓝图/Stage/02-架构与数据.md) 执行 A31–A34（P3.1–P3.4），停在 P3 评审点，不进入 P4。写域为 `projects/stage` 的 `storage/`、资产定位、编辑器打开/保存/重新关联命令、必要入口装配、测试、验证工具、导航和交接报告；允许新增直接依赖 `serde = "1.0.230"`（derive）与 `serde_json = "1.0.157"`，未新增其他依赖。证据写入全新目录 `workspace/tests/stage/P3/r1-run01/`，单测在 `workspace/tests/stage/P3/unit` 独占子目录，失败注入只针对测试副本，不覆盖真实工程、源模型和旧证据。A31 双椅 v1 往返，ID、父子、顺序、引用、显隐、锁定逐项相等，矩阵按逐元素容差 ≤1e-5；A32 工程路径相对化，移动整份测试工程后换工作目录仍可打开，缺失主资产生成占位并可重新关联（保留位置与 ID），绝对越界、链接越界和损坏输入给出诊断；A33 记录原文件前后摘要与内存快照，模拟写失败/替换失败、非法版本、循环父级、未知资产 ID，失败不破坏已有内容，运行模式调用保存也被拒；A34 从 UI 布置后保存、退出进程、从空进程重开并重复一次，提供两次加载摘要与同机位前后图，选择、历史和临时镜头不写入，复核同时检查磁盘文件和新进程结果。按 07 记录退出码、声明固定比较口径、给出自动检查与目视结论并明确未测项，不得看完结果放宽判据。更新报告、交接与导航；根状态与计划只追加总控已定事实与本次派工，不写本轮功能结论。保留 P1/P2 未提交改动与证据，不建分支、不动 git 索引、不提交推送、不清理 `target/`，不动 Studio 与其他开发线目录。
+
+## 2026-12-31 · Stage P2 R2 总控复验退回与 P2 R3 派工
+
+**P2 R3 派工**　GPT P2 R2 复验退回局部整改，P2 R3 仅修以下问题并回归，不进 P3。f714d53 工作区，GPT 用 cargo +1.100.0 check/test --locked 190/0/0，stable fmt、两项 diff check 通过，原 P2-R1-01..05 基本修复。新阻断 P2-R2-01：src/session_run.rs preflight 仅收集脚本、ImportAsset 主文件，遗漏 glTF 外部 buffer/图片，而 run 在脚本失败时也会 write_atomic 写报告。若 --report 指向外部 bin/贴图，会覆盖输入，违反 P1-R1-01。对齐 main.rs 的 declared_external_inputs 和文件身份预检，检查 UI 取证输出 steps.json 等是否有同类问题并保护。只用全新可丢弃样本复现，保留前后摘要，成功/失败、硬链接及正常报告回归。P2-R2-02：r2-run01/ui-final/step-28.png 蓝轴从视口左缘 x309 溢出绘到层级面板 x239，请将三轴叠加裁剪到视口，补同位置截图和边缘拾取验证。补跑 drag-real 验证实际拖动和取消，保留 UI 退出码。按07重跑、旧证据不覆盖。更新交接报告及 STATUS、TODO 仅追加本次退回与派工。此前写域及 Git 约束不变，停在 P2 评审点。
+
+## 2026-12-31 · Stage P2 R1 总控退回与 P2 R2 派工
+
+**P2 R2 派工**　总控退回 P2 R1，未放行 P3，按 P2 R2 处理。执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)。逐项修复 P2-R1-01 至 P2-R1-05：group 分组失败必须完全原子（矩阵、层级、选择、历史均不变，含多成员中途失败）；导入后 undo / redo 必须同步 session.assets 与 Scene，覆盖撤销、重做、换源重导入与重做分支废弃；duplicate 必须做锁定检查，禁止在锁定父级下通过复制子节点新增成员；数值输入只改被输入的分量，未改失焦不产生历史，0.1 度小角度可提交；补 A21 同批命令双模式与完整快照检查、实际 UI 事件派发层验证（可用框架事件测试，不操控用户桌面），确认截图步骤与断言吻合及进程退出码。各项提供修复前反例与修复后回归。重跑 07 通用检查含 cached diff 与 P0/P1 回归，明确 Stage 对应检查入口与 artifacts 缺口，不改 Studio。修正 P2 报告第 10 节危险整文件 checkout 口径（会抹掉 P1 未提交改动），写明按差异保留、不实际执行。总控裁定：固定版本 gpui-kit、语义轴色与固定尺寸本轮接受，快捷键保留非键盘入口。保留原样本与证据，写域和 Git 约束不变；根状态与计划仅追加总控 R1 退回及 R2 派工。停在 P2 评审点，不进入 P3。
+
+## 2026-12-31 · Stage P1 R2 复验与 P2 派工
+
+P1 R2 复验通过，放行 P2 A21–A24。GPT 复跑 `cargo test --manifest-path projects/stage/Cargo.toml --workspace --locked` 117/0/0。`workspace/tests/stage/P1/review0252/` 中 321x181 清屏退出 0；nested.png 与 nested.png/report.json 冲突退出 1 且无残留。A13 追加 another=同源椅子，第三实例移除后 5 逻辑 4 物理 8/8/4，与 review0113/base.png 差 0 像素；独立副本 9/9/5。索引检查退出 1 仅外部 2591 条，Stage 0，单列例外。无 GPU 未测，KayKit 限本地。
+
+**P2 R1 派工**　执行 AI 兼本批集成人，先读 [Stage 入口](蓝图/Stage/README.md)。按 [P2.1–P2.4](蓝图/Stage/04-P2-P3.md) 执行 A21–A24。写域为 `projects/stage` 的 editor、app、基础 spatial、必要场景命令与入口装配、测试、导航与报告，证据写入全新目录 `workspace/tests/stage/P2/`。允许为蓝图指定 UI 接入必要兼容依赖并记录版本与用途；跨项目依赖或冻结接口变动先报总控。禁止只隐藏按钮宣称权限完成，禁止用跳过或占位替代验收。保留 P0/P1 证据与既有测试，未测项明确。停在 P2 评审点，不进入 P3。
 
 ## 2026-12-31 · Stage P1 R1 总控复验与 P1 R2 整改单
 

@@ -9,7 +9,7 @@
 | `crates/model-core/src/loader/fence.rs` | 单笔可写顶点、肢体隐式镜像和躯干单平面裁剪 |
 | `crates/model-core/src/loader/ring_direction.rs` | 局部连通采样、主轴与相邻截面估计、候选方向评分 |
 | `crates/model-core/src/loader/ring_fit.rs` | 固定法向局部网格求交、闭环校验与椭圆包围 |
-| `crates/model-core/src/loader/partition.rs` | 正式分区初始化、文件签名、草稿、修订冲突检查与确认备份 |
+| `crates/model-core/src/loader/partition.rs` | 正式分区初始化、损坏记录恢复与备份、`NeedsPartition` 分流、文件签名、草稿、修订冲突检查与确认备份 |
 | `crates/model-core/src/loader/regions/coarse.rs` | 首次几何与 BodyPix 提示，`from_labels` 从正式标签提取手腕、指尖候选和手部遮罩依据 |
 | `crates/model-core/src/loader/regions/wrist.rs` | 绑定姿态腕点、局部截面与左右偏移校验，独立于蒙皮过渡带 |
 | `crates/model-core/src/loader/regions.rs` | 标注骨段分区，校验可选 BodyPix 票与左右归属，约束上肢权重 |

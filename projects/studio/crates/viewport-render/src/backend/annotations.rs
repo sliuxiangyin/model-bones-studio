@@ -161,7 +161,11 @@ pub use face_preview::FacePreview;
 
 impl AnnotationOverlayState {
     pub fn touch(&mut self) {
-        if self.face_preview.as_ref().is_some_and(|p| !p.matches(&self.points)) {
+        if self
+            .face_preview
+            .as_ref()
+            .is_some_and(|p| !p.matches(&self.points))
+        {
             self.face_preview = None;
             self.saved_shape_sets.clear();
             self.shape_weights.clear();
@@ -174,7 +178,10 @@ impl AnnotationOverlayState {
             self.control_hover = None;
             self.preview_index = 0;
         }
-        if self.preview_controls.is_none(){self.custom_slider=None;self.control_drag=None;}
+        if self.preview_controls.is_none() {
+            self.custom_slider = None;
+            self.control_drag = None;
+        }
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -187,7 +194,10 @@ impl AnnotationOverlayState {
     }
 
     pub fn find_mut(&mut self, key: &str) -> Option<&mut AnnotationPoint> {
-        self.points.iter_mut().chain(&mut self.locators).find(|point| point.key == key)
+        self.points
+            .iter_mut()
+            .chain(&mut self.locators)
+            .find(|point| point.key == key)
     }
 
     pub fn current_position(&self, key: &str) -> Option<Vec3> {
@@ -472,11 +482,15 @@ pub(crate) fn build_annotation_instances(
     }
     if state.show_face {
         if state.show_face_bones
-            && let Some(preview) =
-                state.preview_pose().filter(|_| state.preview_controls.is_none())
+            && let Some(preview) = state
+                .preview_pose()
+                .filter(|_| state.preview_controls.is_none())
         {
             for &[a, b] in &preview.lines {
-                if let (Some(start), Some(end)) = (project_point(a, view_projection), project_point(b, view_projection)) {
+                if let (Some(start), Some(end)) = (
+                    project_point(a, view_projection),
+                    project_point(b, view_projection),
+                ) {
                     push_line(&mut out, start, end, 1.8, rgba([44, 222, 190], 0.92));
                     push_dot(&mut out, start, 2.2, rgba([255, 201, 88], 0.95));
                 }
@@ -498,9 +512,14 @@ pub(crate) fn build_annotation_instances(
     }
 
     // Follow the same jaw landmark fallback as the baked displacement field.
-    if let Some((i, neck)) = state.locators.iter().enumerate().find(|(_, p)| p.index == 112)
+    if let Some((i, neck)) = state
+        .locators
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.index == 112)
         && let Some(end) = projected[state.points.len() + i]
-        && let Some(start) = face_index[usize::from(neck.name != "neck_anchor_chin")].and_then(|k| projected[k])
+        && let Some(start) =
+            face_index[usize::from(neck.name != "neck_anchor_chin")].and_then(|k| projected[k])
     {
         push_line(&mut out, start, end, 1.6, rgba(neck.color(), 0.75));
     }
@@ -510,7 +529,13 @@ pub(crate) fn build_annotation_instances(
     {
         for j in [24, 25] {
             if let Some(end) = face_index[j].and_then(|k| projected[k]) {
-                push_line(&mut out, center, end, 1.3, rgba(state.locators[i].color(), 0.55));
+                push_line(
+                    &mut out,
+                    center,
+                    end,
+                    1.3,
+                    rgba(state.locators[i].color(), 0.55),
+                );
             }
         }
     }
@@ -547,11 +572,20 @@ pub(crate) fn build_annotation_instances(
     out
 }
 
-fn push_control_widgets(out: &mut Vec<OverlayInstance>, state: &AnnotationOverlayState, view_projection: Mat4) {
+fn push_control_widgets(
+    out: &mut Vec<OverlayInstance>,
+    state: &AnnotationOverlayState,
+    view_projection: Mat4,
+) {
     let mut axes = state.control_axes();
-    if !axes.is_empty() && let Some(layout) = &state.control_layout && let Some(c) = state.effective_controls() {
+    if !axes.is_empty()
+        && let Some(layout) = &state.control_layout
+        && let Some(c) = state.effective_controls()
+    {
         if let Some(hover) = &state.control_hover {
-            axes.sort_by_key(|(name, _)| (state.control_selected.as_ref() == Some(name), name == hover));
+            axes.sort_by_key(|(name, _)| {
+                (state.control_selected.as_ref() == Some(name), name == hover)
+            });
         }
         layout.attach_widgets(&c, &mut axes);
     }
@@ -599,17 +633,28 @@ fn push_control_widgets(out: &mut Vec<OverlayInstance>, state: &AnnotationOverla
     }
 }
 
-
 impl GpuRenderer {
     /// 在临时角色上计算。只上传身体部件的关节和权重，保留当前材质、姿态与表情缓冲。
     pub(crate) fn refresh_face_parts(&mut self, path: &std::path::Path) -> anyhow::Result<()> {
         let loaded = crate::loader::load_glb(path)?;
-        anyhow::ensure!(loaded.part_signature == self.part_signature && loaded.indices == self.all_indices
-            && loaded.parts.iter().map(|p| (p.source_node, p.primitive, p.is_body, p.vertex_count))
-                .eq(self.parts.iter().map(|p| (p.source_node, p.primitive, p.is_body, p.vertex_count))),
-            "模型或身体主体范围已改变，无法仅刷新面部部件");
+        anyhow::ensure!(
+            loaded.part_signature == self.part_signature
+                && loaded.indices == self.all_indices
+                && loaded
+                    .parts
+                    .iter()
+                    .map(|p| (p.source_node, p.primitive, p.is_body, p.vertex_count))
+                    .eq(self.parts.iter().map(|p| (
+                        p.source_node,
+                        p.primitive,
+                        p.is_body,
+                        p.vertex_count
+                    ))),
+            "模型或身体主体范围已改变，无法仅刷新面部部件"
+        );
         (self.face_snap, self.preview_geometry) = super::expression_mesh::capture(&loaded);
-        self.face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
+        self.face_locators =
+            std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         self.expression_gpu = None;
         self.annotation_overlay.clear_face_preview();
         self.classifications = loaded.classifications;
@@ -622,55 +667,95 @@ impl GpuRenderer {
         path: &std::path::Path,
         plan: &model_core::arp::attachments::Plan,
     ) -> anyhow::Result<String> {
-        use model_core::arp::attachments::{eligible, key, Plan};
+        use model_core::arp::attachments::{Plan, eligible, key};
         use std::mem::{offset_of, size_of};
         let mut candidate = crate::loader::load_glb(path)?;
         plan.validate(&self.part_signature, &self.classifications)?;
         model_core::arp::runtime::attach_with_plan(path, &mut candidate, Some(plan))?;
-        anyhow::ensure!(candidate.indices == self.all_indices
-            && candidate.vertices.len() * size_of::<Vertex>() == self.vertex_buffer.size() as usize
-            && candidate.parts.len() == self.parts.len()
-            && candidate.skeleton.bones.iter().map(|b| &b.name).eq(self.skeleton.bones.iter().map(|b| &b.name)),
-            "当前网格或骨架已变化，请重新加载模型");
+        anyhow::ensure!(
+            candidate.indices == self.all_indices
+                && candidate.vertices.len() * size_of::<Vertex>()
+                    == self.vertex_buffer.size() as usize
+                && candidate.parts.len() == self.parts.len()
+                && candidate.skeleton.bones.iter().map(|b| &b.name).eq(self
+                    .skeleton
+                    .bones
+                    .iter()
+                    .map(|b| &b.name)),
+            "当前网格或骨架已变化，请重新加载模型"
+        );
         let old = Plan::read(path, false)?;
         let mut ranges = Vec::new();
         for (i, part) in candidate.parts.iter().enumerate() {
             let class = &candidate.classifications[i];
             let k = key(class);
-            if !plan.selected.contains_key(&k) && !old.as_ref().is_some_and(|p| p.selected.contains_key(&k)) { continue; }
+            if !plan.selected.contains_key(&k)
+                && !old.as_ref().is_some_and(|p| p.selected.contains_key(&k))
+            {
+                continue;
+            }
             let current = &self.parts[i];
-            anyhow::ensure!(eligible(class.kind) && eligible(self.classifications[i].kind)
-                && !part.is_body && !current.is_body && k == key(&self.classifications[i])
-                && part.source_node == current.source_node && part.vertex_start == current.vertex_start
-                && part.vertex_count == current.vertex_count && part.vertex_start + part.vertex_count <= candidate.vertices.len(),
-                "部件已变化，请重新核对 {}", part.node);
+            anyhow::ensure!(
+                eligible(class.kind)
+                    && eligible(self.classifications[i].kind)
+                    && !part.is_body
+                    && !current.is_body
+                    && k == key(&self.classifications[i])
+                    && part.source_node == current.source_node
+                    && part.vertex_start == current.vertex_start
+                    && part.vertex_count == current.vertex_count
+                    && part.vertex_start + part.vertex_count <= candidate.vertices.len(),
+                "部件已变化，请重新核对 {}",
+                part.node
+            );
             ranges.push(part.vertex_start..part.vertex_start + part.vertex_count);
         }
         // Auto selection changes the shared voxel proxy. Preserve manually painted
         // rows, and refresh untouched body slots together with the selected parts.
-        let skin = full_skin::PreviewSkin::new(&self.device, &candidate.parts, &candidate.vertices,
-            std::mem::take(&mut candidate.full_skin))?;
+        let skin = full_skin::PreviewSkin::new(
+            &self.device,
+            &candidate.parts,
+            &candidate.vertices,
+            std::mem::take(&mut candidate.full_skin),
+        )?;
         let mut slots = skin.baseline.clone();
-        anyhow::ensure!(slots.len() == self.body_slots.len() && candidate.parts.iter().zip(&self.parts)
-            .all(|(a,b)| a.is_body == b.is_body && a.vertex_start == b.vertex_start && a.vertex_count == b.vertex_count),
-            "主体范围变化，请重新加载模型");
+        anyhow::ensure!(
+            slots.len() == self.body_slots.len()
+                && candidate
+                    .parts
+                    .iter()
+                    .zip(&self.parts)
+                    .all(|(a, b)| a.is_body == b.is_body
+                        && a.vertex_start == b.vertex_start
+                        && a.vertex_count == b.vertex_count),
+            "主体范围变化，请重新加载模型"
+        );
         let mut body = 0;
         for p in candidate.parts.iter().filter(|p| p.is_body) {
             let range = p.vertex_start..p.vertex_start + p.vertex_count;
             for gpu in range.clone() {
                 if self.body_slots[body] != self.full_skin.baseline[body] {
                     slots[body] = self.body_slots[body];
-                    (candidate.vertices[gpu].joints, candidate.vertices[gpu].weights) = slots[body];
+                    (
+                        candidate.vertices[gpu].joints,
+                        candidate.vertices[gpu].weights,
+                    ) = slots[body];
                     skin.sync(&self.queue, body, gpu, slots[body]);
                 }
                 body += 1;
             }
             ranges.push(range);
         }
-        let mut sculpt = self.sculpt.as_ref().map(|s| s.lock()).transpose()
+        let mut sculpt = self
+            .sculpt
+            .as_ref()
+            .map(|s| s.lock())
+            .transpose()
             .map_err(|_| anyhow::anyhow!("雕刻编辑状态不可用"))?;
         plan.save(path, false)?;
-        if let Some(s) = sculpt.as_mut() { s.refresh_binding(&candidate.vertices); }
+        if let Some(s) = sculpt.as_mut() {
+            s.refresh_binding(&candidate.vertices);
+        }
         drop(sculpt);
         self.body_slots = slots;
         self.weights = candidate.weights;
@@ -679,8 +764,11 @@ impl GpuRenderer {
         for i in ranges.into_iter().flatten() {
             let start = offset_of!(Vertex, joints);
             let end = offset_of!(Vertex, weights) + size_of::<[f32; 4]>();
-            self.queue.write_buffer(&self.vertex_buffer, (i * size_of::<Vertex>() + start) as u64,
-                &bytemuck::bytes_of(&candidate.vertices[i])[start..end]);
+            self.queue.write_buffer(
+                &self.vertex_buffer,
+                (i * size_of::<Vertex>() + start) as u64,
+                &bytemuck::bytes_of(&candidate.vertices[i])[start..end],
+            );
         }
         Ok("身体部件绑定已应用".into())
     }
@@ -690,9 +778,21 @@ impl GpuRenderer {
     /// re-uploads only the buffers that depend on the skeleton/weights; GPU
     /// devices, pipelines, surface and morph data stay untouched.
     pub fn reload_body(&mut self, model_path: &std::path::Path) -> anyhow::Result<String> {
+        self.reload_binding(model_path, false)
+    }
+
+    pub(crate) fn reload_binding(
+        &mut self,
+        model_path: &std::path::Path,
+        force: bool,
+    ) -> anyhow::Result<String> {
         let mut loaded = crate::loader::rebuild_body_binding(model_path)?;
-        model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
-            .map_err(|error| anyhow::anyhow!("ARP 身体骨架重算失败：{error:#}"))?;
+        let summary = if force {
+            model_core::arp::runtime::recalculate(model_path, &mut loaded)
+        } else {
+            model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
+        }
+        .map_err(|error| anyhow::anyhow!("ARP 身体骨架重算失败：{error:#}"))?;
         // New hand chains can add fifteen bones per side.
         anyhow::ensure!(
             loaded.vertices.len() * std::mem::size_of::<Vertex>() as usize
@@ -704,7 +804,10 @@ impl GpuRenderer {
             "重算后的索引与当前网格不一致"
         );
         let full_skin = full_skin::PreviewSkin::new(
-            &self.device, &loaded.parts, &loaded.vertices, std::mem::take(&mut loaded.full_skin),
+            &self.device,
+            &loaded.parts,
+            &loaded.vertices,
+            std::mem::take(&mut loaded.full_skin),
         )?;
         let sources = resources::bone_octa_sources(&loaded.skeleton);
         anyhow::ensure!(
@@ -735,14 +838,21 @@ impl GpuRenderer {
             .write_buffer(&self.weight_heat_buffer, 0, bytemuck::cast_slice(&words));
         self.cached_weight_heat = None;
         // 部件指定会改变支点及参与烘焙的网格，即使顶点和索引完全不变。
-        if loaded.part_signature != self.part_signature || loaded.classifications.iter().map(|c| c.kind)
-            .ne(self.classifications.iter().map(|c| c.kind)) {
+        if loaded.part_signature != self.part_signature
+            || loaded
+                .classifications
+                .iter()
+                .map(|c| c.kind)
+                .ne(self.classifications.iter().map(|c| c.kind))
+        {
             (self.face_snap, self.preview_geometry) = super::expression_mesh::capture(&loaded);
-            self.face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
+            self.face_locators =
+                std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
             self.expression_gpu = None;
             self.annotation_overlay.clear_face_preview();
         }
         self.rig_bind = RigBind::build(&loaded.skeleton);
+        self.rig_bind.foot_rolls = summary.foot_rolls;
         self.skeleton = loaded.skeleton;
         self.body_mesh = loaded.body_mesh;
         self.weights = loaded.weights;
@@ -903,10 +1013,20 @@ mod tests {
         assert!(build_annotation_instances(&state, vp).is_empty());
         state.show_face = true;
         for (i, x) in [(24, -0.1), (25, 0.1)] {
-            state.points.push(sample_point(AnnotationSet::Face, i, "jaw_hinge", Vec3::X * x));
+            state.points.push(sample_point(
+                AnnotationSet::Face,
+                i,
+                "jaw_hinge",
+                Vec3::X * x,
+            ));
         }
         let before = build_annotation_instances(&state, vp).len();
-        state.locators.push(sample_point(AnnotationSet::Face, 102, "jaw_axis", Vec3::ZERO));
+        state.locators.push(sample_point(
+            AnnotationSet::Face,
+            102,
+            "jaw_axis",
+            Vec3::ZERO,
+        ));
         assert!(build_annotation_instances(&state, vp).len() >= before + 3);
         state.show_face = false;
         assert!(build_annotation_instances(&state, vp).is_empty());

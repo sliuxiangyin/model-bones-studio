@@ -39,6 +39,14 @@ fn run_stage(args: &[String]) -> std::process::Output {
         .expect("启动 stage 二进制失败")
 }
 
+fn run_stage_in(directory: &Path, args: &[String]) -> std::process::Output {
+    stage_command()
+        .current_dir(directory)
+        .args(args)
+        .output()
+        .expect("启动 stage 二进制失败")
+}
+
 fn code(output: &std::process::Output) -> i32 {
     output
         .status
@@ -394,4 +402,177 @@ fn cli_inspect_distinct_report_succeeds_and_keeps_inputs_unchanged() {
     assert_eq!(fs::read(&gltf).unwrap(), gltf_before);
     assert_eq!(fs::read(&bin).unwrap(), bin_before);
     assert_eq!(fs::read(&image).unwrap(), image_before);
+}
+
+#[test]
+fn preflight_rejects_ancestor_output_conflict_and_keeps_similar_prefix() {
+    let run = TestRunDir::acquire("r2-ancestor-conflict");
+    let parent_as_output = run.file("a.png");
+    let child_as_report = run.file("a.png/report.json");
+    let error = preflight::check_io(
+        &[],
+        &[
+            io_output("--output", &parent_as_output),
+            io_output("--report", &child_as_report),
+        ],
+    )
+    .unwrap_err();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("路径冲突") && message.contains("必需目录"),
+        "{message}"
+    );
+    assert!(
+        fs::symlink_metadata(&parent_as_output).is_err(),
+        "冲突时不得创建文件或目录"
+    );
+
+    let error = preflight::check_io(
+        &[],
+        &[
+            io_output("--output", &child_as_report),
+            io_output("--report", &parent_as_output),
+        ],
+    )
+    .unwrap_err();
+    assert!(format!("{error:#}").contains("路径冲突"));
+    assert!(fs::symlink_metadata(&parent_as_output).is_err());
+
+    let similar = run.file("a.png2");
+    let sibling = run.file("a.png.report.json");
+    preflight::check_io(
+        &[],
+        &[
+            io_output("--output", &parent_as_output),
+            io_output("--report", &similar),
+        ],
+    )
+    .expect("相似文件名前缀不是目录祖先，不应误伤");
+    preflight::check_io(
+        &[],
+        &[
+            io_output("--output", &parent_as_output),
+            io_output("--report", &sibling),
+        ],
+    )
+    .expect("同目录兄弟文件名不应误伤");
+    assert!(!parent_as_output.exists() && !similar.exists() && !sibling.exists());
+}
+
+#[test]
+fn cli_scene_output_and_report_ancestor_conflicts_create_nothing() {
+    let run = TestRunDir::acquire("r2-cli-ancestor");
+    for (output, report) in [
+        (run.file("a.png"), run.file("a.png/report.json")),
+        (run.file("b.png/report.json"), run.file("b.png")),
+    ] {
+        let result = run_stage(&[
+            "--headless".into(),
+            "--size".into(),
+            "32x18".into(),
+            "--output".into(),
+            path_text(&output),
+            "--report".into(),
+            path_text(&report),
+        ]);
+        assert_eq!(code(&result), 1, "{}", stderr(&result));
+        let message = stderr(&result);
+        assert!(
+            message.contains("路径冲突") && message.contains("必需目录"),
+            "{message}"
+        );
+    }
+    for ancestor in [run.file("a.png"), run.file("b.png")] {
+        assert!(
+            fs::symlink_metadata(&ancestor).is_err(),
+            "两端均不得创建：{}",
+            ancestor.display()
+        );
+    }
+}
+
+#[test]
+fn declared_external_inputs_matches_gltf_uri_schemes() {
+    let run = TestRunDir::acquire("r2-external-uri-schemes");
+    let spaced = run.file("tex space.png");
+    fs::write(&spaced, png_fixture()).unwrap();
+
+    let absolute = run.file("absolute.gltf");
+    let uri = format!("file:{}", path_text(&spaced).replace('\\', "/"));
+    write_external_texture_gltf(&absolute, &uri).unwrap();
+    let inputs = declared_external_inputs(&absolute);
+    assert_eq!(inputs.len(), 2, "{inputs:?}");
+    assert!(
+        inputs
+            .iter()
+            .any(|path| { path.canonicalize().ok() == spaced.canonicalize().ok() }),
+        "file: 绝对路径应记录为外部输入：{inputs:?}"
+    );
+
+    let relative = run.file("relative.gltf");
+    write_external_texture_gltf(&relative, "tex%20space.png").unwrap();
+    let inputs = declared_external_inputs(&relative);
+    assert_eq!(inputs.len(), 2, "{inputs:?}");
+    assert!(
+        inputs.iter().any(|path| path.ends_with("tex space.png")),
+        "无 scheme 的相对 URI 应做百分号解码：{inputs:?}"
+    );
+
+    let unsupported = run.file("unsupported.gltf");
+    write_external_texture_gltf(&unsupported, "https://example.com/a.png").unwrap();
+    let inputs = declared_external_inputs(&unsupported);
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    assert!(inputs[0].ends_with("data.bin"));
+}
+
+#[test]
+fn cli_inspect_file_uri_uses_process_cwd_and_conflicts_with_report() {
+    let run = TestRunDir::acquire("r2-cli-file-uri");
+    let nested = run.path().join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    let gltf = nested.join("model.gltf");
+    write_external_texture_gltf(&gltf, "file:cwd.png").unwrap();
+    let cwd_image = run.file("cwd.png");
+    fs::write(&cwd_image, png_fixture()).unwrap();
+    let before = fs::read(&cwd_image).unwrap();
+
+    let ok_report = run.file("inspect-file-ok.json");
+    let success = run_stage_in(
+        run.path(),
+        &[
+            "--headless".into(),
+            "--inspect".into(),
+            path_text(&gltf),
+            "--report".into(),
+            path_text(&ok_report),
+        ],
+    );
+    let success_code = code(&success);
+    let success_stderr = stderr(&success);
+    let ok_text = fs::read_to_string(&ok_report).unwrap_or_default();
+
+    let conflict = run_stage_in(
+        run.path(),
+        &[
+            "--headless".into(),
+            "--inspect".into(),
+            path_text(&gltf),
+            "--report".into(),
+            path_text(&cwd_image),
+        ],
+    );
+    let conflict_code = code(&conflict);
+    let conflict_stderr = stderr(&conflict);
+    let after = fs::read(&cwd_image).unwrap();
+
+    let _ = fs::remove_file(&gltf);
+    let _ = fs::remove_file(nested.join("data.bin"));
+    let _ = fs::remove_dir(&nested);
+
+    assert_eq!(success_code, 0, "{success_stderr}");
+    assert!(ok_text.contains("\"images\":1"), "{ok_text}");
+    assert_eq!(conflict_code, 1, "{conflict_stderr}");
+    assert!(conflict_stderr.contains("路径冲突"), "{conflict_stderr}");
+    assert!(conflict_stderr.contains("外部资源"), "{conflict_stderr}");
+    assert_eq!(before, after, "外部贴图字节不得改变");
 }

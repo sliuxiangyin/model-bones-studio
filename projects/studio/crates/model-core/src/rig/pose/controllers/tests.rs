@@ -287,7 +287,10 @@ fn two_bone_ik_reaches_target_and_clamps_reach() {
 // Blender 5.2.3 / ARP 3.78.46 after _set_inverse. Neutral c_traj, default
 // Child Of. Only use rest and location channels to generate the world target.
 fn control_target(case: &serde_json::Value, step: usize) -> Vec3 {
-    let input: [f32; 3] = serde_json::from_value(case["inputs"][step].clone()).unwrap();
+    control_position(case, serde_json::from_value(case["inputs"][step].clone()).unwrap())
+}
+
+fn control_position(case: &serde_json::Value, input: [f32; 3]) -> Vec3 {
     let matrix: [[f32; 4]; 3] = serde_json::from_value(case["control"].clone()).unwrap();
     Vec3::from_array(matrix.map(|[x, y, z, t]| t + x * input[0] + y * input[1] + z * input[2]))
 }
@@ -324,11 +327,180 @@ fn arp_cog_and_global_reset_independently() {
     let mut only_global = pose.clone();
     only_global.reset_arp_body(&bind, "cog", false);
     only_global.reset_arp_body(&bind, "cog", true);
-    assert!(only_global.translation(0).abs_diff_eq(Vec3::X, 1e-5));
+    let global = compute_joint_matrices(&bind, &only_global)[0];
+    assert!(global.transform_point3(Vec3::ZERO).abs_diff_eq(Vec3::X, 1e-5));
+    only_global.set_arp_root_scale(&bind, 0.8);
+    assert!(compute_joint_matrices(&bind, &only_global)[0].transform_point3(Vec3::Z)
+        .abs_diff_eq(Vec3::X + Vec3::Z * 0.8, 1e-5));
+    only_global.set_arp_root_scale(&bind, 1.0);
     assert!(Mat3::from_mat4(compute_joint_matrices(&bind, &only_global)[0]).abs_diff_eq(Mat3::from_rotation_z(0.35), 1e-5));
     pose.reset_arp_body(&bind, "root", true);
     pose.reset_arp_body(&bind, "root", false);
     assert!(compute_joint_matrices(&bind, &pose)[0].abs_diff_eq(compute_joint_matrices(&bind, &cog)[0], 1e-5));
+}
+
+#[test]
+fn trajectory_composes_about_origin_after_cog_motion() {
+    let bind = bind_of(vec![bone("root.x", None, Vec3::new(0.27, -0.16, 1.13))]);
+    let mut pose = PoseState::rest(1);
+    pose.apply_arp_cog(&bind, Vec3::new(0.03, 0.1, -0.2), Mat3::from_rotation_x(0.23));
+    let cog = compute_joint_matrices(&bind, &pose)[0];
+    let shift = Vec3::new(0.2, -0.1, 0.3);
+    pose.translations[0] += shift;
+    let before = pose.clone();
+    pose.rotate_arp_root_local(&bind, Mat3::from_rotation_z(0.35));
+    pose.update_arp_rotation(&bind, &before, 0);
+    for scale in [0.8, 1.15, 0.9, 1.0] {
+        pose.set_arp_root_scale(&bind, scale);
+        let expected = glam::Mat4::from_translation(shift) * glam::Mat4::from_rotation_z(0.35)
+            * glam::Mat4::from_scale(Vec3::splat(scale)) * cog;
+        let joints = compute_joint_matrices(&bind, &pose);
+        assert!(joints[0].abs_diff_eq(expected, 1e-5));
+        let root = controller_by_id("root").unwrap();
+        assert!(pose.control_anchor(&bind, &joints, root).unwrap().abs_diff_eq(shift, 1e-5));
+    }
+    pose.reset_arp_body(&bind, "root", false);
+    pose.reset_arp_body(&bind, "root", true);
+    assert!(compute_joint_matrices(&bind, &pose)[0].abs_diff_eq(cog, 1e-5));
+}
+
+fn check_stretch_controls(bind: &RigBind, chain: [&str; 3]) {
+    let def = controllers_in_group(ControllerGroup::Body)
+        .find(|def| def.ik_chain == Some(chain)).unwrap();
+    let [root, mid, end] = chain.map(|name| bind.bone_index(name).unwrap());
+    let mut pose = PoseState::rest(bind.bone_count());
+    let rest = bind.world_rotation(end, &pose);
+    let origin = bind.bone_head(end);
+    let pole = if chain[2].starts_with("hand.") { Vec3::Y } else { -Vec3::Y };
+    let reach = origin - bind.bone_head(root);
+    let mut target = origin + reach * 0.3;
+    solve_two_bone_ik(bind, &mut pose, chain, target, pole);
+    for value in [0.25, 0.5, 0.75, 1.0, 0.0, 1.0] {
+        pose.change_arp_stretch(bind, chain, 1.0, value);
+        assert_eq!(pose.arp_stretch(end), Some((1.0, value)));
+        let control = ik_end_position(bind, &pose, chain).unwrap();
+        let joints = compute_joint_matrices(bind, &pose);
+        let handle = pose.control_anchor(bind, &joints, def).unwrap();
+        assert!(handle.distance(target) < 1e-4, "{chain:?} handle drift at {value}");
+        if value == 0.0 {
+            assert!(handle.distance(joints[end].transform_point3(origin)) > reach.length() * 0.1);
+        }
+        assert!(control.distance(target) < 1e-4, "{chain:?} {value}: {control} vs {target}");
+        if value == 1.0 { assert!(pose.limb_lengths[root] > 1.0); }
+        target = control + Vec3::Y * reach.length() * 0.01;
+        solve_two_bone_ik(bind, &mut pose, chain, target, pole);
+    }
+    for length in [0.85, 1.12, 1.2, 1.0] {
+        pose.change_arp_stretch(bind, chain, length, 1.0);
+        assert_eq!(pose.arp_stretch(end), Some((length, 1.0)));
+        assert!(ik_end_position(bind, &pose, chain).unwrap().distance(target) < 1e-4);
+    }
+    let before = pose.clone();
+    pose.rotate_arp_local(bind, end, Mat3::from_rotation_x(0.25));
+    pose.update_arp_rotation(bind, &before, end);
+    let rotated = bind.world_rotation(end, &pose) * pose.ik_offset(end).1;
+    let mut moved = pose.clone();
+    moved.reset_arp_ik(bind, chain, false);
+    let restored = ik_end_position(bind, &moved, chain).unwrap();
+    assert!(restored.distance(origin) < 1e-4, "{chain:?}: {restored} vs {origin}");
+    assert!((bind.world_rotation(end, &moved) * moved.ik_offset(end).1).abs_diff_eq(rotated, 1e-4));
+    pose.reset_arp_ik(bind, chain, true);
+    assert!(ik_end_position(bind, &pose, chain).unwrap().distance(target) < 1e-4);
+    let axes = bind.world_rotation(end, &pose) * pose.ik_offset(end).1;
+    assert!(axes.abs_diff_eq(rest, 1e-4), "{chain:?} {axes:?} vs {rest:?}");
+    pose.reset_arp_ik(bind, chain, false);
+    assert!(ik_end_position(bind, &pose, chain).unwrap().distance(origin) < 1e-4);
+    assert_eq!(pose.arp_stretch(end), Some((1.0, 1.0)));
+    for i in [root, bind.parent_index[mid].unwrap(), mid, bind.parent_index[end].unwrap()] {
+        assert!((pose.limb_lengths[i] - 1.0).abs() < 1e-4, "{chain:?} {i}: {}", pose.limb_lengths[i]);
+    }
+    pose.reset_all();
+    assert_eq!(pose.arp_stretch(end), Some((1.0, 0.0)));
+    if def.id.starts_with("hand_") {
+        let side = usize::from(def.id == "hand_r");
+        let other = if side == 0 { "hand_r" } else { "hand_l" };
+        assert!(pose.set_arp_arm_twist(other, -0.2, 0.05));
+        assert!(pose.set_arp_arm_twist(def.id, 0.0, -0.12));
+        assert!(pose.set_arp_stretch_influence(end, 0.85, 0.375));
+        solve_two_bone_ik(bind, &mut pose, chain, target, pole);
+        let original = compute_joint_matrices(bind, &pose);
+        for angle in [0.43, -0.43, 0.0] {
+            pose.change_arp_ik_twist(bind, def.id, angle);
+            assert_eq!(pose.arm_twist_offset[side], -0.12);
+            assert_eq!(pose.arp_ik_twist(other), Some(-0.2));
+            assert_eq!(pose.arp_stretch(end), Some((0.85, 0.375)));
+            assert!(ik_end_position(bind, &pose, chain).unwrap().distance(target) < 1e-4);
+        }
+        let restored = compute_joint_matrices(bind, &pose);
+        assert!(original.iter().zip(restored).all(|(a, b)| a.abs_diff_eq(b, 1e-4)));
+    }
+}
+
+#[test]
+#[ignore = "requires isolated ARP character and landmarks"]
+fn arp_stretch_on_loaded_character() -> anyhow::Result<()> {
+    let path = crate::runtime::test_model_path()?;
+    let mut loaded = crate::loader::load_glb(&path)?;
+    crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?;
+    let bind = RigBind::build(&loaded.skeleton);
+    for id in ["hand_l", "hand_r", "foot_l", "foot_r"] {
+        check_stretch_controls(&bind, controller_by_id(id).unwrap().ik_chain.unwrap());
+    }
+    Ok(())
+}
+
+#[test]
+fn fk_joint_rotation_is_independent_of_root_scale() {
+    let mut bones = vec![
+        bone("root.x", None, Vec3::Z),
+        bone("thigh_twist.l", Some("root.x"), Vec3::new(0.1, 0.0, 0.9)),
+        bone("thigh_stretch.l", Some("thigh_twist.l"), Vec3::new(0.1, 0.0, 0.9)),
+        bone("leg_stretch.l", Some("thigh_stretch.l"), Vec3::new(0.1, -0.04, 0.5)),
+        bone("leg_twist.l", Some("leg_stretch.l"), Vec3::new(0.1, -0.04, 0.5)),
+        bone("foot.l", Some("leg_twist.l"), Vec3::new(0.1, 0.0, 0.1)),
+    ];
+    let incomplete = bind_of(bones.clone());
+    let mut missing_toe = PoseState::rest(incomplete.bone_count());
+    let before = missing_toe.clone();
+    assert!(!missing_toe.match_arp_fk(&incomplete, "foot_l"));
+    assert!(missing_toe == before);
+    bones.push(bone("toes_01.l", Some("foot.l"), Vec3::new(0.1, -0.12, 0.05)));
+    let bind = bind_of(bones);
+    let angles = [Vec3::new(0.19, -0.12, 0.23), Vec3::X * 0.48, Vec3::Y * -0.21];
+    let mut neutral = PoseState::rest(bind.bone_count());
+    let mut matched = neutral.clone();
+    let chain = controller_by_id("foot_l").unwrap().ik_chain.unwrap();
+    let target = Vec3::new(0.13, -0.07, 0.21);
+    let end = bind.bone_index("foot.l").unwrap();
+    assert!(matched.set_arp_stretch_influence(end, 1.12, 0.0));
+    assert!(matched.solve_arp_limb(&bind, "foot_l", target, Mat3::IDENTITY, None));
+    assert!(matched.match_arp_fk(&bind, "foot_l"));
+    assert_eq!(matched.arp_fk_length("foot_l"), Some(1.12));
+    assert!(!matched.match_arp_fk(&bind, "foot_l"));
+    assert!(matched.switch_arp_fk(&bind, "foot_l", false));
+    assert!(ik_end_position(&bind, &matched, chain).unwrap().distance(target) < 1e-4);
+    assert!(matched.switch_arp_fk(&bind, "foot_l", true));
+    assert_eq!(matched.arp_fk_length("foot_l"), Some(1.12));
+    assert!(matched.match_arp_ik(&bind, "foot_l"));
+    assert!(!matched.arp_fk_active("foot_l"));
+    assert_eq!(matched.arp_stretch(end), Some((1.12, 0.0)));
+    assert!(!matched.match_arp_ik(&bind, "foot_l"));
+    matched.reset_all();
+    assert_eq!(matched.arp_fk_length("foot_l"), Some(1.0));
+    assert!(neutral.switch_arp_fk(&bind, "foot_l", true));
+    assert!(neutral.change_arp_fk_angles(&bind, "foot_l", angles));
+    for scale in [0.8, 1.15] {
+        let mut expected = neutral.clone();
+        expected.set_arp_root_scale(&bind, scale);
+        let mut actual = PoseState::rest(bind.bone_count());
+        actual.set_arp_root_scale(&bind, scale);
+        assert!(actual.switch_arp_fk(&bind, "foot_l", true));
+        assert!(actual.change_arp_fk_angles(&bind, "foot_l", angles));
+        let expected = compute_joint_matrices(&bind, &expected);
+        for (a, b) in compute_joint_matrices(&bind, &actual).iter().zip(expected) {
+            assert!(a.abs_diff_eq(b, 1e-5));
+        }
+    }
 }
 
 #[test]
@@ -354,6 +526,7 @@ fn arp_ik_translation_matches_blender() {
             }
             joint
         }).collect());
+        check_stretch_controls(&bind, chain);
         let mut worst_axis = 0.0_f32;
         let frames = data[id]["frames"].as_array().unwrap();
         assert_eq!(frames.len(), if id.starts_with("hand") { 11 } else { 10 });
@@ -422,7 +595,7 @@ fn audit_arm_skin() -> anyhow::Result<()> {
     let bind = RigBind::build(&loaded.skeleton);
     let part = loaded.parts.iter().find(|p| p.is_body).unwrap();
     assert_eq!(part.vertex_count, 70241);
-    assert_eq!(loaded.full_skin.range(..part.vertex_count).count(), 5669);
+    assert_eq!(loaded.full_skin.range(..part.vertex_count).filter(|(_, row)| row.len() > 4).count(), 5669);
     assert_eq!(loaded.full_skin.values().map(Vec::len).max(), Some(8));
     for (id, axis) in [("hand_l", Vec3::X), ("hand_r", -Vec3::X)] {
         let mut pose = PoseState::rest(bind.bone_count());
@@ -605,23 +778,93 @@ fn arp_foot_roll_params_match_blender() -> anyhow::Result<()> {
 #[test]
 #[ignore = "requires ARP_POSE_CAPTURE from arp_pose_dependencies.py and its matching model"]
 fn arp_ik_vertex_replay() -> anyhow::Result<()> {
-    replay_character(false)
+    replay_character(false, false)
+}
+
+#[test]
+#[ignore = "requires ARP_POSE_CAPTURE and ARP_HINGE_STAGES from arp_snap_reference.py"]
+fn arp_hinge_plane_diagnostic() -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    let read = |key| -> anyhow::Result<serde_json::Value> {
+        let path = std::env::var(key)?;
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    };
+    let native = read("ARP_HINGE_STAGES")?;
+    let rest = read("ARP_POSE_CAPTURE")?;
+    ensure!(native["source"].is_string() && native["source"] == rest["source_sha256"]);
+    let scale = rest["world"][0][0].as_f64().context("armature scale")? as f32;
+    let point = |v: &serde_json::Value| -> anyhow::Result<Vec3> {
+        Ok(Vec3::from_array(serde_json::from_value(v.clone())?))
+    };
+    let head = |name: &str| -> anyhow::Result<Vec3> {
+        let m: [[f32; 4]; 4] = serde_json::from_value(rest["bones"][name]["rest"].clone())?;
+        Ok(Vec3::new(m[0][3], m[1][3], m[2][3]))
+    };
+    let mut count = 0;
+    for case in native["cases"].as_array().context("cases")? {
+        let id = case["id"].as_str().context("id")?;
+        let Some(side) = id.strip_prefix("foot_") else { continue };
+        let upper = format!("thigh_ik_nostr.{side}");
+        let lower = format!("leg_ik_nostr.{side}");
+        let foot = format!("foot_ik_target.{side}");
+        let lower_tip = head(&format!("foot_ref.{side}"))?;
+        let a = head(&upper)?;
+        let b = head(&lower)?;
+        let stages = &case["pole_steps"][0]["stages"];
+        let start = point(&stages[&upper]["head"])?;
+        let goal = point(&stages[&foot]["head"])?;
+        let middle = point(&stages[&lower]["head"])? - start;
+        let tip = point(&stages[&lower]["tail"])? - start;
+        let axis = (goal - start).normalize();
+        let length = goal.distance(start);
+        let bend = (middle - axis * middle.dot(axis)).normalize();
+        let native_points = [middle, tip].map(|v| glam::Vec2::new(v.dot(axis), v.dot(bend)));
+        let solved = arp_ik::solve_plane(b - a, lower_tip - b, length).context("IK plane")?;
+        let error = |i: usize| (glam::Vec2::from(solved[i]) - native_points[i]).length() * scale * 1000.0;
+        eprintln!("{id}-{} distance={length} native={native_points:?} studio={solved:?} knee_mm={} tip_mm={} len_error_mm={}",
+            case["step"], error(0), error(1), ((tip - middle).length() - (lower_tip - b).length()).abs() * scale * 1000.0);
+        count += 1;
+    }
+    ensure!(count == 14);
+    Ok(())
+}
+
+#[path = "arp_coverage.rs"]
+mod arp_coverage;
+#[path = "arp_independent.rs"]
+mod arp_independent;
+
+#[test]
+#[ignore = "requires complete ARP_POSE_CAPTURE and matching isolated model"]
+fn arp_full_body_replay() -> anyhow::Result<()> {
+    replay_character(false, true)
 }
 
 #[test]
 #[ignore = "diagnostic only: isolate rest-axis differences using ARP_POSE_CAPTURE"]
 fn arp_reference_axes_replay() -> anyhow::Result<()> {
     anyhow::ensure!(std::env::var_os("ARP_VOLUME_DIR").is_none(), "do not overwrite Studio matrices");
-    replay_character(true)
+    replay_character(true, false)
 }
 
-fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
+fn replay_character(reference_axes: bool, complete: bool) -> anyhow::Result<()> {
     use glam::Mat4;
     let path = crate::runtime::test_model_path()?;
     let mut loaded = crate::loader::load_glb(&path)?;
-    crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?;
+    let independent = complete.then(|| std::env::var_os("ARP_REPLAY_SHARP8")).flatten();
+    let runtime = if independent.is_some() {
+        let mut plan = crate::arp::attachments::Plan::suggested(&loaded.part_signature, &loaded.classifications);
+        plan.selected.clear();
+        plan.voxel_resolution = 8;
+        crate::arp::runtime::attach_with_plan(&path, &mut loaded, Some(&plan))?
+    } else {
+        crate::arp::runtime::attach_runtime_rig(&path, &mut loaded)?
+    };
     let capture_path = std::env::var("ARP_POSE_CAPTURE")?;
     let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(&capture_path)?)?;
+    if complete {
+        arp_coverage::validate(&capture)?;
+    }
     // Only rest bases and input channels belong here. The bundled translation
     // fixture has another character's limb lengths and control origins.
     let mut cases: serde_json::Value = serde_json::from_slice(include_bytes!(
@@ -640,6 +883,10 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
         }
     }
     let scale = capture["world"][0][0].as_f64().unwrap() as f32;
+    if capture["ik_grid"] == true {
+        let world: [[f32; 4]; 4] = serde_json::from_value(capture["world"].clone())?;
+        assert_eq!(Mat4::from_cols_array_2d(&world), Mat4::from_scale(Vec3::splat(scale)));
+    }
     // 脚部支点由 Studio 按 ARP 原版公式从骨架生成，Blender 采样只用于对照。
     let dump: serde_json::Value = serde_json::from_slice(&std::fs::read(
         std::path::Path::new(&capture_path).with_file_name("dump.json"),
@@ -671,7 +918,8 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
             }
         }
     }
-    let bind = RigBind::build(&loaded.skeleton);
+    let mut bind = RigBind::build(&loaded.skeleton);
+    bind.foot_rolls = runtime.foot_rolls;
     let bones: Vec<_> = capture["bones"].as_object().unwrap().iter()
         .filter(|(_, b)| b["deform"] == true)
         .map(|(name, b)| {
@@ -686,6 +934,93 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
         })
         .collect();
     assert_eq!(bones.len(), 68);
+    if let Some(path) = std::env::var_os("ARP_SNAP_CAPTURE") {
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        assert_eq!(data["source"], capture["source_sha256"]);
+        let frames = data["cases"].as_array().unwrap();
+        assert_eq!(frames.len(), 24);
+        let mut failed = 0;
+        for (index, frame) in frames.iter().enumerate() {
+            let id = ["hand_l", "hand_r", "foot_l", "foot_r"][index / 6];
+            assert_eq!(frame["id"], id);
+            assert_eq!(frame["step"], index % 6);
+            let mut pose = PoseState::rest(bind.bone_count());
+            let target = control_position(&cases[id], serde_json::from_value(frame["location"].clone())?) * scale;
+            let turn = Mat3::from_rotation_z(frame["turn"].as_f64().unwrap() as f32);
+            let end = bind.bone_index(controller_by_id(id).unwrap().bone).unwrap();
+            assert!(pose.set_arp_stretch_influence(end,frame["stretch"].as_f64().unwrap() as f32,frame["auto"].as_f64().unwrap() as f32));
+            assert!(pose.solve_arp_limb(&bind,id,target,turn,None));
+            if id.starts_with("foot") {
+                let v = |key: &str| Vec3::from_array(serde_json::from_value(frame[key].clone()).unwrap());
+                assert!(pose.change_arp_foot_cursor(&bind,id,v("cursor")));
+                assert!(pose.change_arp_toe_rotation(&bind,id,v("toe")));
+            }
+            assert!(pose.match_arp_fk(&bind,id));
+            let mut peak = [0.0_f32; 3];
+            for (j,v) in pose.arp_fk_angles(id).unwrap().iter().enumerate() {
+                let expected: [[f32; 3]; 3] = serde_json::from_value(frame["rotations"][j].clone())?;
+                // Blender drives the first FK control's uniform matrix_basis scale.
+                let factor = if j == 0 { pose.arp_fk_length(id).unwrap() } else { 1.0 };
+                let actual = Mat3::from_rotation_z(v.z)*Mat3::from_rotation_y(v.y)*Mat3::from_rotation_x(v.x) * factor;
+                let diff = actual - Mat3::from_cols_array_2d(&expected).transpose();
+                peak[0] = diff.to_cols_array().into_iter().map(f32::abs).fold(peak[0], f32::max);
+            }
+            let joints = compute_joint_matrices(&bind,&pose);
+            for &(i,name,inverse) in &bones {
+                let diff = joints[i] * inverse.inverse() - matrix(&frame["bones"][name]);
+                assert!(diff.is_finite());
+                peak[1] = peak[1].max(diff.w_axis.length()/scale);
+                peak[2] = Mat3::from_mat4(diff).to_cols_array().into_iter().map(f32::abs).fold(peak[2],f32::max);
+            }
+            let length_error = (pose.arp_fk_length(id).unwrap() - frame["length"].as_f64().unwrap() as f32).abs();
+            eprintln!("snap {id} {} {peak:?} length {length_error}",index%6);
+            failed += usize::from(peak[0]>=1e-3 || peak[1]>=1e-4 || peak[2]>=1e-3 || length_error>=1e-4);
+        }
+        assert_eq!(failed,0);
+    }
+    if let Some(path) = std::env::var_os("ARP_STRETCH_CAPTURE") {
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        assert_eq!(data["source"], capture["source_sha256"]);
+        assert_eq!(data["scale"].as_f64().unwrap() as f32, scale);
+        let mut mismatches = Vec::new();
+        for id in ["hand_l", "hand_r", "foot_l", "foot_r"] {
+            let def = controller_by_id(id).unwrap();
+            let chain = def.ik_chain.unwrap();
+            let mut pose = PoseState::rest(bind.bone_count());
+            let frames = data["cases"][id].as_array().unwrap();
+            assert_eq!(frames.len(), 11);
+            let target = control_position(&cases[id], [0.03, 0.07, -0.04]) * scale;
+            assert!(pose.solve_arp_limb(&bind, id, target, Mat3::IDENTITY, None));
+            for (step, frame) in frames.iter().enumerate() {
+                let length = frame["length"].as_f64().unwrap() as f32;
+                let influence = frame["influence"].as_f64().unwrap() as f32;
+                pose.change_arp_stretch(&bind, chain, length, influence);
+                if let Some(angle) = frame["twist"].as_f64() {
+                    pose.change_arp_ik_twist(&bind, id, angle as f32);
+                    assert_eq!(pose.arp_ik_twist(id), Some(angle as f32));
+                    assert_eq!(pose.arp_stretch(bind.bone_index(chain[2]).unwrap()), Some((length, influence)));
+                }
+                let joints = compute_joint_matrices(&bind, &pose);
+                let expected = Vec3::from_array(serde_json::from_value(frame["target"].clone())?);
+                let handle = pose.control_anchor(&bind, &joints, def).unwrap();
+                assert!((handle / scale).distance(expected) < 1e-4, "{id} step {step}");
+                let mut peak = [0.0_f32; 2];
+                for &(i, name, inverse) in &bones {
+                    let got = joints[i] * inverse.inverse();
+                    let reference = matrix(&frame["bones"][name]);
+                    assert!(got.is_finite() && reference.is_finite());
+                    peak[0] = peak[0].max(got.w_axis.distance(reference.w_axis) / scale);
+                    let delta = Mat3::from_mat4(got - reference);
+                    peak[1] = delta.to_cols_array().into_iter().map(f32::abs).fold(peak[1], f32::max);
+                }
+                if peak[0] >= 1e-4 || peak[1] >= 1e-3 {
+                    mismatches.push((id, step, length, influence, peak));
+                }
+            }
+        }
+        eprintln!("ARP stretch: 44 frames x 68 bones, mismatches {mismatches:?}");
+        assert!(mismatches.is_empty());
+    }
     let vertices: Vec<_> = loaded.parts.iter().filter(|part| part.is_body)
         .flat_map(|p| &loaded.vertices[p.vertex_start..p.vertex_start + p.vertex_count]).collect();
     assert!(!vertices.is_empty());
@@ -698,16 +1033,20 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
         (p, row)
     }).collect();
     eprintln!("{} body vertices, {} extended rows", samples.len(), loaded.full_skin.len());
+    let mut audit = independent.map(|p| arp_independent::Audit::load(p, &bind, &samples, scale, capture["ik_grid"] == true)).transpose()?;
+    let mut check = |label: &str, a: &[Mat4], b: &[Mat4]| {
+        if let Some(test) = &mut audit { test.frame(label, &samples, a, b); }
+    };
     let mut failures = Vec::new();
     for group in ["sequence_cases", "switch_cases", "thumb_cases", "twist_cases", "finger_cases"] {
         if capture.get(group).is_some() {
-            if let Err(error) = super::arp_finger::replay(&bind, &bones, &samples, &capture, group, scale, matrix) {
+            if let Err(error) = super::arp_finger::replay(&bind, &bones, &samples, &capture, group, scale, matrix, &mut check) {
                 failures.push(format!("{group}: {error}"));
             }
         }
     }
     if let Some(modes) = capture["mode_cases"].as_array() {
-        assert_eq!(modes.len(), 16);
+        assert_eq!(modes.len(), if capture["ik_grid"] == true { 64 } else { 16 });
         let mut pose = PoseState::rest(bind.bone_count());
         let mut worst = [0.0_f32; 3];
         for case in modes {
@@ -716,12 +1055,37 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
             let mode = case["mode"].as_str().unwrap();
             if mode == "fk" { pose.reset_all(); }
             let end = bind.bone_index(controller_by_id(id).unwrap().bone).unwrap();
-            pose.set_arp_stretch(end, if mode == "length" { 1.12 } else { 1.0 }, mode == "auto");
+            let length = case["length"].as_f64().unwrap_or(if mode == "length" { 1.12 } else { 1.0 });
+            let influence = case["influence"].as_f64().unwrap_or(if mode == "auto" { 1.0 } else { 0.0 });
+            assert!(pose.set_arp_stretch_influence(end, length as f32, influence as f32));
             let rotations: [[[f32; 3]; 3]; 3] = serde_json::from_value(case["rotations"].clone())?;
-            let fk = (mode == "fk").then(|| rotations.map(|m| Mat3::from_cols_array_2d(&m).transpose()));
-            let target = control_target(&cases[id], if matches!(mode, "fk"|"ik_return") { 4 } else { 6 }) * scale;
-            assert!(pose.solve_arp_limb(&bind, id, target, Mat3::IDENTITY, fk));
+            let target = control_position(&cases[id], serde_json::from_value(case["location"].clone())?) * scale;
+            if mode == "fk" {
+                assert!(pose.solve_arp_limb(&bind, id, target, Mat3::IDENTITY, None));
+                assert!(pose.switch_arp_fk(&bind, id, true));
+                let angles = rotations.map(|m| {
+                    let (z, y, x) = Mat3::from_cols_array_2d(&m).transpose().to_euler(glam::EulerRot::ZYX);
+                    Vec3::new(x, y, z)
+                });
+                assert!(pose.change_arp_fk_angles(&bind, id, angles));
+                assert_eq!(pose.arp_fk_angles(id), Some(angles));
+            } else if mode == "ik_return" {
+                let saved = pose.arp_fk_angles(id);
+                assert!(pose.switch_arp_fk(&bind, id, false));
+                assert_eq!(pose.arp_fk_angles(id), saved);
+            } else {
+                assert!(pose.solve_arp_limb(&bind, id, target, Mat3::IDENTITY, None));
+            }
+            assert_eq!(pose.arp_fk_active(id), mode == "fk");
             let actual = compute_joint_matrices(&bind, &pose);
+            if mode != "fk" {
+                let def = controller_by_id(id).unwrap();
+                let handle = pose.control_anchor(&bind, &actual, def).unwrap();
+                let control = label.split_once('/').unwrap().0;
+                let expected = matrix(&capture["frames"][label][control]).w_axis.truncate();
+                let error = handle.distance(expected) / scale;
+                assert!(error < 0.0001, "{label} IK control error {error}");
+            }
             let mut reference = vec![Mat4::IDENTITY; bind.bone_count()];
             for &(i, name, inverse) in &bones {
                 let expected = matrix(&capture["frames"][label][name]);
@@ -734,14 +1098,8 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
                 worst[0] = worst[0].max(pos);
                 worst[1] = worst[1].max(rot);
             }
-            for (p, row) in &samples {
-                let mut delta = Vec3::ZERO;
-                for &(j, w) in row {
-                    delta += (actual[j].transform_point3(*p) - reference[j].transform_point3(*p)) * w;
-                }
-                assert!(delta.is_finite());
-                worst[2] = worst[2].max(delta.length() / scale);
-            }
+            check(label, &actual, &reference);
+            arp_coverage::vertex_peak(&samples, &actual, &reference, scale, label, &mut worst[2]);
         }
         eprintln!("mode position/axis/vertex {worst:?}");
         if !(worst[0] < 0.0001 && worst[1] < 0.001 && worst[2] < 0.0001) {
@@ -791,14 +1149,32 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
                 let axis = case["axis"].as_u64().unwrap() as usize;
                 let amount = case["angle"].as_f64().unwrap() as f32;
                 let mut cursor = Vec3::ZERO;
-                let mut toe = Mat3::IDENTITY;
+                let mut toe = Vec3::ZERO;
                 if control == format!("c_foot_roll_cursor.{side}") { cursor[axis] = amount; }
                 else {
                     assert_eq!(control, format!("c_toes_ik.{side}"));
-                    toe = Mat3::from_axis_angle([Vec3::X, Vec3::Y, Vec3::Z][axis], amount);
+                    toe[axis] = amount;
                 }
                 check_stages(side, rig.stages(cursor).unwrap());
-                assert!(pose.solve_arp_foot_roll(&bind, &format!("foot_{side}"), &rig, cursor, toe));
+                let id = format!("foot_{side}");
+                if cursor != Vec3::ZERO {
+                    let chain = controller_by_id(&id).unwrap().ik_chain.unwrap();
+                    let target = ik_end_position(&bind, &pose, chain).unwrap();
+                    assert!(pose.change_arp_foot_cursor(&bind, &id, cursor));
+                    assert_eq!(pose.arp_foot_cursor(&bind, &id), Some(cursor));
+                    assert!(ik_end_position(&bind, &pose, chain).unwrap().distance(target) < 1e-5);
+                    let mut moved = pose.clone();
+                    let next = target + Vec3::new(0.01, -0.02, 0.03) * scale;
+                    solve_two_bone_ik(&bind, &mut moved, chain, next, -Vec3::Y);
+                    assert!(ik_end_position(&bind, &moved, chain).unwrap().distance(next) < 1e-5);
+                    assert!(moved.change_arp_foot_cursor(&bind, &id, Vec3::ZERO));
+                    assert!(ik_end_position(&bind, &moved, chain).unwrap().distance(next) < 1e-5);
+                    moved.reset_all();
+                    assert_eq!(moved.arp_foot_cursor(&bind, &id), Some(Vec3::ZERO));
+                } else {
+                    assert!(pose.change_arp_toe_rotation(&bind, &id, toe));
+                    assert_eq!(pose.arp_toe_rotation(&bind, &id), Some(toe));
+                }
             }
             if input("shift") != 0.0 || input("turn") != 0.0 {
                 pose.apply_arp_cog(&bind, Vec3::Z * input("shift") * scale, Mat3::from_rotation_z(input("turn")));
@@ -808,10 +1184,29 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
                 let rig = generated_rolls[usize::from(side == "r")];
                 let cursor = Vec3::from_array(serde_json::from_value(case["cursor"].clone())?);
                 let location = Vec3::from_array(serde_json::from_value(case["location"].clone())?);
-                let local = Mat4::from_translation(location * scale) * Mat4::from_rotation_z(input("yaw"));
                 let id = format!("foot_{side}");
                 check_stages(side, rig.stages(cursor).unwrap());
-                assert!(pose.solve_arp_foot_ik(&bind, &id, &rig, local, cursor, Mat3::from_rotation_x(input("toe"))));
+                let chain = controller_by_id(&id).unwrap().ik_chain.unwrap();
+                let target = control_position(&cases[&id], location.to_array()) * scale;
+                assert!(pose.solve_arp_limb(&bind, &id, target, Mat3::from_rotation_z(input("yaw")), None));
+                assert!(pose.change_arp_foot_cursor(&bind, &id, cursor));
+                assert!(pose.change_arp_toe_rotation(&bind, &id, Vec3::X * input("toe")));
+                let actual = ik_end_position(&bind, &pose, chain).unwrap();
+                let expected = matrix(&frame[format!("c_foot_ik.{side}")]).w_axis.truncate();
+                assert!(actual.distance(expected) / scale < 1e-4, "{label}: {actual} vs {expected}");
+                let mut switched = pose.clone();
+                assert!(switched.switch_arp_fk(&bind, &id, true));
+                let angles = [Vec3::Z * 0.23, Vec3::X * 0.48, Vec3::Y * -0.21];
+                assert!(switched.change_arp_fk_angles(&bind, &id, angles));
+                assert!(switched.switch_arp_fk(&bind, &id, false));
+                assert_eq!(switched.arp_fk_angles(&id), Some(angles));
+                assert_eq!(switched.arp_foot_cursor(&bind, &id), Some(cursor));
+                assert_eq!(switched.arp_toe_rotation(&bind, &id), Some(Vec3::X * input("toe")));
+                let before = compute_joint_matrices(&bind, &pose);
+                let after = compute_joint_matrices(&bind, &switched);
+                for (i, (a, b)) in before.iter().zip(after).enumerate() {
+                    assert!(a.abs_diff_eq(b, 1e-4), "{label} roundtrip {}", bind.names[i]);
+                }
             }
             for id in ["spine_01", "spine_02", "chest"] {
                 if combo { break; }
@@ -849,14 +1244,8 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
                 worst[0] = worst[0].max(pos);
                 worst[1] = worst[1].max(rot);
             }
-            for (p, row) in &samples {
-                let mut delta = Vec3::ZERO;
-                for &(j, w) in row {
-                    delta += (actual[j].transform_point3(*p) - reference[j].transform_point3(*p)) * w;
-                }
-                assert!(delta.is_finite());
-                worst[2] = worst[2].max(delta.length() / scale);
-            }
+            check(label, &actual, &reference);
+            arp_coverage::vertex_peak(&samples, &actual, &reference, scale, label, &mut worst[2]);
         }
         if combos.is_some() {
             eprintln!("8 combo position/axis/vertex {combo_worst:?}");
@@ -884,6 +1273,19 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
             let mut pose = PoseState::rest(bind.bone_count());
             drive_arp_frame(&bind, &mut pose, &cases[id], step, scale, chain);
             let actual = compute_joint_matrices(&bind, &pose);
+            if complete {
+                for &(i, name, inverse) in &bones {
+                    let expected = matrix(&frame[name]);
+                    let got = actual[i] * inverse.inverse();
+                    let pos = got.w_axis.distance(expected.w_axis) / scale;
+                    let axis = Mat3::from_mat4(got - expected).to_cols_array()
+                        .into_iter().map(f32::abs).fold(0.0_f32, f32::max);
+                    if !got.is_finite() || !expected.is_finite() || pos >= 0.0001 || axis >= 0.001 {
+                        failures.push(format!("{id}/{step} {name}: position {pos} axis {axis}"));
+                    }
+                }
+            }
+            check(&format!("c_{limb}_ik.{side}/{step}"), &actual, &reference);
             if std::env::var("ARP_TRACE_FRAME").as_deref() == Ok(format!("{id}/{step}").as_str()) {
                 for &(i, name, inverse) in &bones {
                     let diff = (actual[i] - reference[i]) * inverse.inverse();
@@ -899,8 +1301,11 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
                 let error = delta.length() / scale;
                 assert!(error.is_finite());
                 sum += f64::from(error).powi(2);
-                worst = worst.max(error);
                 if error > peak.0 { peak = (error, vertex); }
+            }
+            if peak.0 > worst {
+                worst = peak.0;
+                eprintln!("{id}/{step} peak vertex {} error {} m", peak.1, worst);
             }
             if peak.0 >= 0.0001 {
                 failures.push(format!("{id}/{step} vertex {} maximum {} m", peak.1, peak.0));
@@ -910,6 +1315,7 @@ fn replay_character(reference_axes: bool) -> anyhow::Result<()> {
         eprintln!("{id} {count} samples max {worst} rms {}", (sum / count as f64).sqrt());
     }
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
+    if let Some(test) = audit { test.finish(&capture); }
     Ok(())
 }
 

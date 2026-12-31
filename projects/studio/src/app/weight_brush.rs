@@ -143,6 +143,10 @@ impl Default for WeightBrushState {
 }
 
 impl WeightBrushState {
+    pub(crate) fn has_uncommitted_weights(&self) -> bool {
+        self.active.is_some() || !self.queue.is_empty() || self.save.busy() || self.save.dirty()
+    }
+
     pub(crate) fn with_channel(channel: WeightBrush) -> Self {
         Self {
             channel,

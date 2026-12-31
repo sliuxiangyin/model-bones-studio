@@ -24,14 +24,23 @@ impl GpuRenderer {
 
     /// Inventory of the primitives in the loaded file.
     /// Rest-space points from the same loaded snapshot as the offscreen draw.
-    pub fn region_points(&self, region: crate::loader::BodyRegion) -> impl Iterator<Item = glam::Vec3> + '_ {
+    pub fn region_points(
+        &self,
+        region: crate::loader::BodyRegion,
+    ) -> impl Iterator<Item = glam::Vec3> + '_ {
         let bit = region.bit();
-        self.body_mesh.positions.iter().zip(&self.region_bits)
+        self.body_mesh
+            .positions
+            .iter()
+            .zip(&self.region_bits)
             .filter_map(move |(&point, &label)| (label == bit).then_some(point))
     }
 
     pub fn rest_landmark(&self, id: &str) -> Option<glam::Vec3> {
-        self.landmarks.iter().find(|p| p.id == id).map(|p| p.position)
+        self.landmarks
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.position)
     }
 
     pub fn parts(&self) -> &[MeshPart] {
@@ -41,36 +50,56 @@ impl GpuRenderer {
     /// Baked ARKit BlendShape names, in sidecar order. Empty when the model has
     /// no morph sidecar.
     pub fn morph_names(&self) -> &[String] {
-        self.morph_runtime
-            .as_ref()
-            .map_or(&[], |runtime| {
-                let names = runtime.names.as_slice();
-                if names.last().map(String::as_str) == Some(model_core::face::morph::jaw_preview::SLOT) {
-                    &names[..model_core::face::morph::jaw_preview::visible(names)]
-                } else {
-                    names
-                }
-            })
+        self.morph_runtime.as_ref().map_or(&[], |runtime| {
+            let names = runtime.names.as_slice();
+            if names.last().map(String::as_str) == Some(model_core::face::morph::jaw_preview::SLOT)
+            {
+                &names[..model_core::face::morph::jaw_preview::visible(names)]
+            } else {
+                names
+            }
+        })
     }
 
     /// Exercise the same jaw routing as interactive drags for isolated skin snapshots.
     pub fn set_auto_jaw_snapshot(&mut self, amount: f32, slider: bool) -> bool {
         use model_core::face::morph::jaw_preview;
-        let Some(pivot) = self.sculpt.as_ref().and_then(|s| s.lock().ok()?.jaw_preview.as_ref()?.2.clone()) else {return false};
+        let Some(pivot) = self
+            .sculpt
+            .as_ref()
+            .and_then(|s| s.lock().ok()?.jaw_preview.as_ref()?.2.clone())
+        else {
+            return false;
+        };
         if std::env::var("MODEL_BONES_JAW_NATIVE").as_deref() == Ok("1") {
-            if !pivot.set_native(true) { return false; }
+            if !pivot.set_native(true) {
+                return false;
+            }
             self.sync_sculpt();
         }
         if let Ok(value) = std::env::var("MODEL_BONES_JAW_RANGE") {
-            let Ok(level) = value.parse::<usize>() else { return false };
-            if !pivot.set_range(level) { return false; }
+            let Ok(level) = value.parse::<usize>() else {
+                return false;
+            };
+            if !pivot.set_range(level) {
+                return false;
+            }
             self.sync_sculpt();
         }
-        let Some(rt) = self.morph_runtime.as_ref() else {return false};
-        if pivot.automatic.is_none() || pivot.automatic!=Some(pivot.selected()) || jaw_preview::visible(&rt.names)+12!=rt.names.len() {return false;}
+        let Some(rt) = self.morph_runtime.as_ref() else {
+            return false;
+        };
+        if pivot.automatic.is_none()
+            || pivot.automatic != Some(pivot.selected())
+            || jaw_preview::visible(&rt.names) + 12 != rt.names.len()
+        {
+            return false;
+        }
         let mut weights = vec![0.; jaw_preview::visible(&rt.names)];
         let control = if slider {
-            let Some(i) = rt.index_of("jawOpen") else { return false };
+            let Some(i) = rt.index_of("jawOpen") else {
+                return false;
+            };
             weights[i] = amount;
             0.
         } else {
@@ -84,7 +113,10 @@ impl GpuRenderer {
             return false;
         }
         self.clear_morph_weights();
-        weights.into_iter().enumerate().all(|(i,w)|self.morph_state.set(i,w))
+        weights
+            .into_iter()
+            .enumerate()
+            .all(|(i, w)| self.morph_state.set(i, w))
     }
 
     /// Set one shape's weight (0..=1) by name. Unknown names are ignored and
@@ -226,8 +258,18 @@ impl GpuRenderer {
                 view_projection: view_projection.to_cols_array_2d(),
                 shading_mode: [
                     shading.as_u32() as f32,
-                    if camera.orthographic { 9.99 * self.radius / (camera.distance(self.radius) * 0.8284271) } else { 0.0 },
-                    if std::env::var_os("MBS_LEGACY_UNBAKE").as_deref() == Some(std::ffi::OsStr::new("1")) { 1.0 } else { 0.0 },
+                    if camera.orthographic {
+                        9.99 * self.radius / (camera.distance(self.radius) * 0.8284271)
+                    } else {
+                        0.0
+                    },
+                    if std::env::var_os("MBS_LEGACY_UNBAKE").as_deref()
+                        == Some(std::ffi::OsStr::new("1"))
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    },
                     0.0,
                 ],
                 view: view.to_cols_array_2d(),
@@ -465,10 +507,10 @@ impl GpuRenderer {
             pass.set_pipeline(&self.overlay_pipeline);
             pass.set_bind_group(2, &self.overlay_params_group, &[]);
             pass.set_bind_group(3, &self.overlay_depth_group, &[]);
-            if let Some(lines)=&self.partition_lines {
-                if !lines.is_empty(){
-                    pass.set_vertex_buffer(0,self.gizmo_buffer.slice(..));
-                    pass.draw(0..6,0..lines.len() as u32);
+            if let Some(lines) = &self.partition_lines {
+                if !lines.is_empty() {
+                    pass.set_vertex_buffer(0, self.gizmo_buffer.slice(..));
+                    pass.draw(0..6, 0..lines.len() as u32);
                 }
             } else if !self.sculpt_active {
                 // Pose-mode controllers sit above the skeleton overlay.
@@ -585,14 +627,21 @@ impl GpuRenderer {
         // FXAA so they are not blurred or haloed by post-processing.
         if let Some(text) = self.overlay_text.clone() {
             let format = if surface_view.is_some() {
-                self.active_surface_format
-                    .context("text overlay requires prepare_surface_format before rendering into a surface")?
+                self.active_surface_format.context(
+                    "text overlay requires prepare_surface_format before rendering into a surface",
+                )?
             } else {
                 wgpu::TextureFormat::Rgba8Unorm
             };
             // The offscreen readback stores BGRA bytes in an Rgba8Unorm texture,
             // so text and panel colours swap R/B there.
-            self.draw_text_overlay(&mut encoder, fxaa_target, format, surface_view.is_none(), &text)?;
+            self.draw_text_overlay(
+                &mut encoder,
+                fxaa_target,
+                format,
+                surface_view.is_none(),
+                &text,
+            )?;
         }
         // Post-FXAA 2D view gizmo: transparent pass over the scene, no box
         // fill; only the disc, axes, dots and labels write pixels.
@@ -604,7 +653,13 @@ impl GpuRenderer {
             } else {
                 wgpu::TextureFormat::Rgba8Unorm
             };
-            self.draw_gizmo_overlay(&mut encoder, fxaa_target, format, surface_view.is_none(), camera)?;
+            self.draw_gizmo_overlay(
+                &mut encoder,
+                fxaa_target,
+                format,
+                surface_view.is_none(),
+                camera,
+            )?;
         }
         // Surface present skips the colour readback entirely — the FXAA pass
         // already wrote into the swapchain texture. Only the offscreen path
@@ -716,8 +771,17 @@ impl GpuRenderer {
         text: &str,
     ) -> Result<()> {
         let (width, height) = (self.width, self.height);
-        if self.text_layer.as_ref().is_none_or(|layer| layer.format() != format) {
-            self.text_layer = Some(text::OverlayTextLayer::new(&self.device, format, width, height)?);
+        if self
+            .text_layer
+            .as_ref()
+            .is_none_or(|layer| layer.format() != format)
+        {
+            self.text_layer = Some(text::OverlayTextLayer::new(
+                &self.device,
+                format,
+                width,
+                height,
+            )?);
         }
         let layer = self.text_layer.as_mut().expect("text layer created above");
         layer.queue(&self.device, &self.queue, text, swizzle_rb, width, height)?;
@@ -758,7 +822,10 @@ impl GpuRenderer {
                 crate::config::HEIGHT as f32,
             )
         } else {
-            (self.surface_pixel_size.0 as f32, self.surface_pixel_size.1 as f32)
+            (
+                self.surface_pixel_size.0 as f32,
+                self.surface_pixel_size.1 as f32,
+            )
         };
         if self
             .gizmo_layer
@@ -773,7 +840,10 @@ impl GpuRenderer {
             )?);
         }
         let state = self.view_gizmo;
-        let layer = self.gizmo_layer.as_mut().expect("gizmo layer created above");
+        let layer = self
+            .gizmo_layer
+            .as_mut()
+            .expect("gizmo layer created above");
         layer.queue(
             &self.device,
             &self.queue,

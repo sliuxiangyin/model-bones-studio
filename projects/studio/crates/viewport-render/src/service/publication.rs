@@ -32,7 +32,7 @@ pub(super) fn publish_rig(renderer: &GpuRenderer, shared_rig: &SharedRigHandle) 
         sculpt: renderer.sculpt.clone(),
         morph_owner,
         skeleton: renderer.skeleton.clone(),
-        bind: RigBind::build(&renderer.skeleton),
+        bind: renderer.rig_bind.clone(),
         center: renderer.center,
         radius: renderer.radius,
         components: renderer.components().to_vec(),

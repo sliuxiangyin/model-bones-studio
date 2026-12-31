@@ -47,7 +47,7 @@ fn rail_top_rect(app: &StudioPrototype) -> Option<(f32, f32, f32)> {
     if w <= 0. || h <= 0. {
         return None;
     }
-    Some((rail_top(h), COLLAPSED_WIDTH, RAIL_HEIGHT * 2.))
+    Some((rail_top(h), COLLAPSED_WIDTH, RAIL_HEIGHT * 3.))
 }
 
 /// 收起状态按钮对应的原生子窗口让位矩形。
@@ -120,6 +120,21 @@ pub(crate) fn rail_button(
                             app.prepare_partition(path, true, cx);
                         }
                     })),
+            )
+            .child(
+                Button::new("recalculate-body-binding")
+                    .ghost()
+                    .size(px(22.))
+                    .h(px(row))
+                    .p_0()
+                    .rounded_md()
+                    .text_color(palette::muted())
+                    .icon(Icon::new(IconName::RotateCcw).with_size(px(13.)))
+                    .accessibility_label("重新计算绑定")
+                    .disabled(busy)
+                    .tooltip("重新计算绑定 · 使用已确认的身体分区和已保存的手绘权重")
+                    .tooltip_placement(Placement::Right)
+                    .on_click(cx.listener(|app, _, _, cx| app.recalculate_binding(cx))),
             )
             .into_any_element(),
     )

@@ -64,7 +64,7 @@ impl GpuRenderer {
         let mut load_tick = crate::backend::LoadTick::start();
         let (mut loaded, file, images) = model;
         // 3.6：与首次加载同一套运行时骨架挂接。
-        model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
+        let summary = model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
             .context("ARP 运行时骨架挂接失败")?;
         // Morph sidecar next to the GLB, same naming rule as the first load.
         let snapshot = defer.then(|| loaded.clone());
@@ -72,7 +72,12 @@ impl GpuRenderer {
         let (face_snap, preview_geometry) = expression_mesh::capture(&loaded);
         let face_locators = Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         let region_bits = skin_view::region_bits(&loaded.display_regions);
-        let full_skin = full_skin::PreviewSkin::new(&self.device, &loaded.parts, &loaded.vertices, loaded.full_skin)?;
+        let full_skin = full_skin::PreviewSkin::new(
+            &self.device,
+            &loaded.parts,
+            &loaded.vertices,
+            loaded.full_skin,
+        )?;
         let LoadedCharacter {
             vertices,
             indices,
@@ -140,24 +145,32 @@ impl GpuRenderer {
                 record.publish(model_path, &self.body_slots, &names, &ranges)?;
             }
         }
-        let vertex_buffer = super::resources::checked_buffer(&self.device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-vertices"),
-            size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
-        let index_buffer = super::resources::checked_buffer(&self.device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-indices"),
-            size: (indices.len() * std::mem::size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::INDEX
-                | wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
-        self.queue.write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
-        self.queue.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
+        let vertex_buffer = super::resources::checked_buffer(
+            &self.device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-vertices"),
+                size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
+        let index_buffer = super::resources::checked_buffer(
+            &self.device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-indices"),
+                size: (indices.len() * std::mem::size_of::<u32>()) as u64,
+                usage: wgpu::BufferUsages::INDEX
+                    | wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
+        self.queue
+            .write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
+        self.queue
+            .write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
         self.streaming = streaming;
         self._texture_array = texture_array;
         self.light = light;
@@ -187,6 +200,7 @@ impl GpuRenderer {
         self.body_mesh = body_mesh;
         self.weights = weights;
         self.rig_bind = RigBind::build(&self.skeleton);
+        self.rig_bind.foot_rolls = summary.foot_rolls;
         self.body_slots = crate::service::inspection::body_slots(&parts, &vertices);
         self.region_bits = region_bits;
         self.region_masks = [0; 2];

@@ -100,8 +100,7 @@ pub(super) fn build_geometry(
     let frame = GizmoFrame::new(state.panel_scale, view_width, view_height, swizzle_rb);
     let mut instances = Vec::with_capacity(MAX_INSTANCES);
     push_disc(&mut instances, &frame);
-    let mut ordered: Vec<(usize, ViewGizmoAxis)> =
-        axes.iter().copied().enumerate().collect();
+    let mut ordered: Vec<(usize, ViewGizmoAxis)> = axes.iter().copied().enumerate().collect();
     ordered.sort_by(|(_, a), (_, b)| a.depth.total_cmp(&b.depth));
     push_axis_lines(&mut instances, &frame, &ordered, state.hover);
     push_axis_dots(&mut instances, &frame, &ordered, state.hover);
@@ -358,7 +357,10 @@ mod tests {
         let (instances, labels) =
             build_geometry(0.4, 0.2, visible, WIDTH as f32, HEIGHT as f32, false);
         assert_eq!(instances.len(), 15, "disc+border+6 lines+6 dots+1 halo");
-        assert!(instances[0].color[3] < 1.0, "disc fill must stay translucent");
+        assert!(
+            instances[0].color[3] < 1.0,
+            "disc fill must stay translucent"
+        );
         assert_eq!(labels.len(), 6);
         let hidden = ViewGizmoState {
             hover: None,

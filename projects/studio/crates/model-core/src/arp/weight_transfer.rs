@@ -154,6 +154,13 @@ pub fn transfer_vgroup_weights(
         return Ok(());
     }
     let samples = sample_sources(src, src_faces, &dst.vertices, mapping)?;
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("ARP_TRACE_TRANSFER_DIR") {
+        if dst.vertices.len() > src.vertices.len() {
+            let path = std::path::Path::new(&path).join(format!("samples-{}.json", dst.vertices.len()));
+            serde_json::to_writer(std::io::BufWriter::new(std::fs::File::create(path)?), &samples)?;
+        }
+    }
     let mut map: Vec<(usize, usize)> = Vec::with_capacity(src.groups.len());
     for (idx_src, name) in src.groups.iter().enumerate() {
         let idx_dst = match dst.group_index(name) {

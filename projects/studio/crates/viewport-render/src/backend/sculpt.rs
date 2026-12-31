@@ -262,7 +262,10 @@ impl StudioSculpt {
 
     fn load_jaw(&mut self, path: &Path) {
         self.jaw_preview = model_core::face::morph::jaw_preview::Preview::load(
-            path, &self.project.positions, &self.map, &self.mouth,
+            path,
+            &self.project.positions,
+            &self.map,
+            &self.mouth,
         );
     }
     /// Swap only the evaluated poses. Leave all manual sculpt edits intact.
@@ -271,7 +274,11 @@ impl StudioSculpt {
         self.rebuild = true;
         self.jaw_preview = Some(preview);
     }
-    pub fn activate_with_jaw(&mut self, path: &Path, preview: model_core::face::morph::jaw_preview::Preview) {
+    pub fn activate_with_jaw(
+        &mut self,
+        path: &Path,
+        preview: model_core::face::morph::jaw_preview::Preview,
+    ) {
         self.project.relocate(path);
         self.install_jaw(preview);
     }
@@ -487,7 +494,10 @@ impl GpuRenderer {
             return false;
         };
         let mut s = shared.lock().unwrap();
-        let range_changed = s.jaw_preview.as_ref().and_then(|p| p.2.as_ref())
+        let range_changed = s
+            .jaw_preview
+            .as_ref()
+            .and_then(|p| p.2.as_ref())
             .is_some_and(|pivot| pivot.take_range_change());
         if range_changed {
             s.rebuild = true;

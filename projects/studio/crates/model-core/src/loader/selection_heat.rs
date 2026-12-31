@@ -60,9 +60,28 @@ pub(super) fn auto_raw_columns<'a>(
     ensure!(vertices.iter().all(|p| p.is_finite()), "绑定坐标溢出");
     #[cfg(test)]
     let timer = std::time::Instant::now();
-    let rows = super::heat_rows(vertices, faces, &bones, true);
+    // meshlaplacian.cc 269–282 inserts H before every triangle contribution.
+    let rows = surface_with_sources(vertices, faces, true, |rows| {
+        let ids: Vec<_> = faces.iter().flatten().map(|&i| i as u32).collect();
+        let tree = crate::correction::mesh::Mesh::new((vertices, &ids));
+        for (row, &p) in rows.iter_mut().zip(vertices) {
+            super::source(row, p, &bones, &tree, true);
+        }
+    });
     #[cfg(test)]
     eprintln!("heat rows {:?}", timer.elapsed());
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("ARP_PROXY_BEFORE_HEAT") {
+        let output = std::path::Path::new(&path).join(format!("heat-{}.json", rows.len()));
+        let records: Vec<_> = rows
+            .iter()
+            .map(|row| (row.heat, row.diag, &row.neighbors))
+            .collect();
+        serde_json::to_writer(
+            std::io::BufWriter::new(std::fs::File::create_new(output)?),
+            &records,
+        )?;
+    }
     let rhs = solve_columns(&rows, &bones, false).map_err(|err| {
         if err.is::<SingularHeat>() {
             err.context("ARP 骨热 SparseLU 分解失败，请调整体素分辨率或检查参与绑定的网格")
@@ -90,6 +109,40 @@ impl std::error::Error for SingularHeat {}
 // Round each triangle contribution in f32 before sparse accumulation. Multiplying
 // the completed row by its area loses the original diagonal rounding at seams.
 pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
+    surface_with_sources(v, faces, false, |_| {})
+}
+
+// Blender math_vector.cc angle_v3v3v3 and angle_normalized_v3v3.
+fn obtuse_corner(points: [Vec3; 3]) -> Option<usize> {
+    (0..3).find(|&i| {
+        let unit = |v: Vec3| if v.length_squared() > 1e-35 { v.normalize() } else { Vec3::ZERO };
+        let a = unit(points[i] - points[(i + 1) % 3]);
+        let b = unit(points[i] - points[(i + 2) % 3]);
+        let angle = if a.dot(b) >= 0.0 {
+            2.0 * (a.distance(b) * 0.5).min(1.0).asin()
+        } else {
+            std::f32::consts::PI - 2.0 * (a.distance(-b) * 0.5).min(1.0).asin()
+        };
+        angle > std::f32::consts::FRAC_PI_2
+    })
+}
+
+#[test]
+fn arp_obtuse_area_survives_cotangent_cutoff() {
+    // Binary-exact lengths isolate angle classification from cyclic cross-product rounding.
+    let unit = 1.0 / 8192.0;
+    let vertices = [Vec3::ZERO, Vec3::X * (2.0 * unit), Vec3::new(-unit, unit, 0.0)];
+    let size = vertices[1].cross(vertices[2]).length();
+    assert!(size > 0.0 && size < f32::EPSILON);
+    for tri in [[0, 1, 2], [1, 2, 0], [2, 0, 1]] {
+        let rows = surface_with_sources(&vertices, &[tri], true, |_| {});
+        assert_eq!(rows[0].area, f64::from(size * 0.5));
+        assert_eq!(rows[1].area, f64::from(size * 0.25));
+        assert_eq!(rows[2].area, rows[1].area);
+    }
+}
+
+fn surface_with_sources(v: &[Vec3], faces: &[[usize; 3]], arp: bool, init: impl FnOnce(&mut [Row])) -> Vec<Row> {
     let mut rows = vec![Row::default(); v.len()];
     let mut counts = BTreeMap::new();
     let edge = |a: usize, b: usize| (a.min(b), a.max(b));
@@ -112,8 +165,12 @@ pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
             let len = v[j].distance(v[k]);
             weighted[i] = cot[i] * (len * len);
         }
+        // Blender tests the angle independently of the FLT_EPSILON cotangent cutoff.
+        let obtuse = if arp { obtuse_corner([a, b, c]) } else { None };
         for i in 0..3 {
-            let area = if cot.iter().any(|&x| x < 0.) {
+            let area = if let Some(corner) = obtuse {
+                size * if corner == i { 0.5 } else { 0.25 }
+            } else if !arp && cot.iter().any(|&x| x < 0.) {
                 size * if cot[i] < 0. { 0.5 } else { 0.25 }
             } else {
                 (weighted[(i + 1) % 3] + weighted[(i + 2) % 3]) * 0.25
@@ -123,6 +180,7 @@ pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
         }
         terms.push(cot);
     }
+    init(&mut rows);
     let mut edges = vec![BTreeMap::new(); v.len()];
     for (&ids, cot) in faces.iter().zip(terms) {
         for i in 0..3 {
@@ -149,6 +207,15 @@ pub(super) fn surface(v: &[Vec3], faces: &[[usize; 3]]) -> Vec<Row> {
 /// 解出每个骨段一列的原始解（`rhs[b * n + i]`），不筛选不 remap。
 fn solve_columns(rows: &[Row], bones: &[Bone], allow_qr: bool) -> Result<Vec<f64>> {
     unsafe extern "C" {
+        fn arp_heat_solve(
+            n: i32,
+            bones: i32,
+            count: i32,
+            rows: *const i32,
+            cols: *const i32,
+            values: *const f64,
+            rhs: *mut f64,
+        ) -> i32;
         fn face_heat_solve(
             n: i32,
             bones: i32,
@@ -182,16 +249,15 @@ fn solve_columns(rows: &[Row], bones: &[Bone], allow_qr: bool) -> Result<Vec<f64
     }
     // SAFETY: triplets have equal lengths, bounded indices and rhs holds n values per bone.
     let code = unsafe {
-        face_heat_solve(
-            n.try_into()?,
-            bones.len().try_into()?,
-            values.len().try_into()?,
-            ri.as_ptr(),
-            ci.as_ptr(),
-            values.as_ptr(),
-            rhs.as_mut_ptr(),
-            i32::from(allow_qr),
-        )
+        let size = n.try_into()?;
+        let columns = bones.len().try_into()?;
+        let count = values.len().try_into()?;
+        let (r, c, v, b) = (ri.as_ptr(), ci.as_ptr(), values.as_ptr(), rhs.as_mut_ptr());
+        if allow_qr {
+            face_heat_solve(size, columns, count, r, c, v, b, 1)
+        } else {
+            arp_heat_solve(size, columns, count, r, c, v, b)
+        }
     };
     if code == 1 {
         return Err(SingularHeat.into());

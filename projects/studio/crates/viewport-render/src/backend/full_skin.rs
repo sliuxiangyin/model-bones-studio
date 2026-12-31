@@ -76,7 +76,10 @@ impl PreviewSkin {
         });
         Ok(Self {
             baseline: crate::service::inspection::body_slots(parts, vertices),
-            diagnostic: vertices.iter().map(|v| (v.position, (v.joints,v.weights))).collect(),
+            diagnostic: vertices
+                .iter()
+                .map(|v| (v.position, (v.joints, v.weights)))
+                .collect(),
             buffer,
             rows,
             originals,
@@ -174,11 +177,13 @@ fn arm_comparison(volume: bool) -> Result<()> {
     let labels = if volume {
         let mats = model_core::pose::compute_joint_matrices(&r.rig_bind, &pose);
         let linear = JointsUniform::palette(&mats, false);
-        r.queue.write_buffer(&r.joints_buffer, 0, bytemuck::bytes_of(&linear));
+        r.queue
+            .write_buffer(&r.joints_buffer, 0, bytemuck::bytes_of(&linear));
         ["dqs.png", "lbs.png"]
     } else {
         let count = r.vertex_buffer.size() as usize / std::mem::size_of::<Vertex>();
-        r.queue.write_buffer(&r.full_skin.buffer, 0, &vec![0u8; count * 4]);
+        r.queue
+            .write_buffer(&r.full_skin.buffer, 0, &vec![0u8; count * 4]);
         ["full.png", "four.png"]
     };
     let four = draw(&mut r)?;

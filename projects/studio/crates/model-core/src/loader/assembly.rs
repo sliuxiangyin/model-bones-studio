@@ -8,7 +8,7 @@ pub(super) fn read_with_partition(
     let scene = read_scene(path, manual.is_none())?;
     let initial_signature = manual.is_none().then(|| partition::signature(&scene));
     if let Some(record) = &manual {
-        record.validate(&scene, true)?;
+        record.validate(&scene, true).context(partition::NeedsPartition)?;
     }
     let SceneInput {
         gltf,
@@ -47,7 +47,7 @@ pub(super) fn read_with_partition(
         .iter()
         .enumerate()
         .find(|(i, part)| manual.as_ref().map_or(part.is_body, |m| m.body[*i]))
-        .context("主体缺少三角面")?
+        .context("主体缺少三角面").context(partition::NeedsPartition)?
         .1;
     let part_signature = part_classification_signature(&part_geometry);
     let mut classifications = crate::face::parts::classify_body(&part_geometry, &body_part.node);
@@ -71,7 +71,7 @@ pub(super) fn read_with_partition(
         &mut body_points,
         &mut body_triangles,
         &mut body_ranges,
-    )?;
+    ).context(partition::NeedsPartition)?;
     // Body height in the SHA Z-up frame, computed exactly like the landmark
     // generator so draft bones and candidates share one scale reference.
     let mut body_min = Vec3::splat(f32::INFINITY);
@@ -81,10 +81,9 @@ pub(super) fn read_with_partition(
         body_max = body_max.max(*point);
     }
     let height = (body_max.z - body_min.z).max(1e-5);
-    anyhow::ensure!(
-        height.is_finite() && height > 1e-5 && !body_triangles.is_empty(),
-        "主体高度无效或缺少三角面"
-    );
+    if !height.is_finite() || height <= 1e-5 || body_triangles.is_empty() {
+        return Err(anyhow!("主体高度无效或缺少三角面")).context(partition::NeedsPartition);
+    }
     let body_mesh = Arc::new(BodyMesh {
         positions: body_points,
         triangles: body_triangles,

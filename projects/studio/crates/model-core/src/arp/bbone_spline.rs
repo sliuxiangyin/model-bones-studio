@@ -12,6 +12,9 @@ use super::math::{mat3_col, normalized, vec_roll_to_mat3, BoneMat3};
 use glam::Vec3;
 use serde::Deserialize;
 
+#[path = "rest_frame.rs"]
+mod rest_frame;
+
 const MAX_BBONE_SUBDIV: usize = 32;
 
 /// Blender `Bone.bbone_handle_type_start/end` 枚举。
@@ -271,11 +274,8 @@ fn compute_handles(p: &RestParams) -> (Vec3, Vec3) {
 }
 
 fn interpolate_vec(a: Vec3, b: Vec3, t: f32) -> Vec3 {
-    Vec3::new(
-        a.x + (b.x - a.x) * t,
-        a.y + (b.y - a.y) * t,
-        a.z + (b.z - a.z) * t,
-    )
+    // Blender interp_v3_v3v3 preserves this f32 operation order.
+    a * (1.0 - t) + b * t
 }
 
 /// `evaluate_cubic_bezier`：De Casteljau 求曲线点与切线。
@@ -356,7 +356,9 @@ fn equalize_cubic_bezier(
 pub fn rest_segment_points(rig: &EditRig, bone_idx: usize, segments: usize) -> Vec<Vec3> {
     let segments = segments.clamp(2, MAX_BBONE_SUBDIV);
     let bone = rig.bone(bone_idx);
-    let params = rest_params(rig, bone_idx, &bone.bbone);
+    let frame = rest_frame::frame(rig, bone_idx);
+    let mut params = rest_params(rig, bone_idx, &bone.bbone);
+    params.length = frame.length;
     let (h1, h2) = compute_handles(&params);
     let length = params.length;
     let controls = [
@@ -375,15 +377,11 @@ pub fn rest_segment_points(rig: &EditRig, bone_idx: usize, segments: usize) -> V
         segment_scales.push((log_in + (log_out - log_in) * fac).exp());
     }
     let t_points = equalize_cubic_bezier(&controls, &segment_scales, segments);
-    let rot = bone_rotation(rig, bone_idx);
-    let axis_x = mat3_col(&rot, 0);
-    let axis_y = mat3_col(&rot, 1);
-    let axis_z = mat3_col(&rot, 2);
     let mut points = Vec::with_capacity(segments + 1);
-    points.push(bone.head);
+    points.push(frame.origin);
     for t in t_points.iter().take(segments).skip(1) {
         let (local, _) = evaluate_cubic_bezier(&controls, *t);
-        points.push(bone.head + axis_x * local.x + axis_y * local.y + axis_z * local.z);
+        points.push(frame.rotation * local + frame.origin);
     }
     points.push(bone.tail);
     points

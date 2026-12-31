@@ -7,6 +7,12 @@ use super::{
 };
 use glam::{Mat3, Vec3};
 
+// ARP Smart computes marker depths in Python doubles before writing the empty.
+fn interpolate_depth(back: f32, front: f32, factor: f64) -> f32 {
+    let (back, front) = (f64::from(back), f64::from(front));
+    (back + (front - back) * factor) as f32
+}
+
 /// 手臂段。返回循环最后一次（右侧）的 shoulder_loc 标记位置，供胸部标记沿用
 /// （原版 3525 行的 shoulder_pos 在循环后保持右侧值，4964 行直接使用）。
 pub(super) fn arms(ctx: &mut Ctx<'_>) -> Result<Vec3> {
@@ -39,10 +45,14 @@ pub(super) fn arms(ctx: &mut Ctx<'_>) -> Result<Vec3> {
                     ));
                 }
             };
+        #[cfg(test)]
+        if std::env::var_os("ARP_TRACE_DEPTH").is_some() {
+            eprintln!("WRIST {ray_origin:?} {ray_dir:?} {wrist_front_y} {wrist_back_y}");
+        }
         let hand_loc_y = if ctx.smart_depth {
             hand_marker.y
         } else {
-            wrist_back_y + (wrist_front_y - wrist_back_y) * 0.5
+            interpolate_depth(wrist_back_y, wrist_front_y, 0.5)
         };
         let hand_empty_loc = Vec3::new(hand_marker.x, hand_loc_y, hand_marker.z);
 
@@ -70,13 +80,13 @@ pub(super) fn arms(ctx: &mut Ctx<'_>) -> Result<Vec3> {
         let shoulder_depth = if ctx.smart_depth {
             shoulder_loc.y
         } else {
-            shoulder_back_y + (shoulder_front_y - shoulder_back_y) * 0.4
+            interpolate_depth(shoulder_back_y, shoulder_front_y, 0.4)
         };
         let shoulder_empty_loc = Vec3::new(shoulder_loc.x, shoulder_depth, shoulder_loc.z);
         let base_depth = if ctx.smart_depth {
-            shoulder_empty_loc.y + (shoulder_front_y - shoulder_empty_loc.y) * 0.5
+            interpolate_depth(shoulder_empty_loc.y, shoulder_front_y, 0.5)
         } else {
-            shoulder_back_y + (shoulder_front_y - shoulder_back_y) * 0.8
+            interpolate_depth(shoulder_back_y, shoulder_front_y, 0.8)
         };
         let shoulder_base_loc =
             Vec3::new(shoulder_empty_loc.x / 4.0, base_depth, shoulder_empty_loc.z);
@@ -202,5 +212,5 @@ fn refine_elbow(
         let vec = p - p_proj;
         *elbow_empty_loc += vec;
     }
-    elbow_empty_loc.y = elbow_back + (elbow_front - elbow_back) * 0.3;
+    elbow_empty_loc.y = interpolate_depth(elbow_back, elbow_front, 0.3);
 }

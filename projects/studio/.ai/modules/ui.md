@@ -29,8 +29,9 @@
 | `src/ui/panels.rs` | 顶栏三模式弹出菜单、面板、视口和状态栏 |
 | `src/ui/panels/lighting.rs` | 光照菜单和选项 |
 | `src/ui/panels/pose.rs` | 姿态控制面板 |
+| `src/ui/panels/pose/fk.rs` | 四肢 IK/FK 切换、FK 关节段选择、局部 XYZ 编辑和归零 |
 | `src/ui/pose_window.rs` | 姿态抽屉与原生视口裁切 |
-| `src/ui/weight_window.rs` | 权重涂抹抽屉与坐标轴下方工具按钮，力度/衰减/笔刷大小滑杆（初值随笔刷参数重建）、逐笔撤销恢复计数、清除确认与提示，底部固定「关闭 / 保存」操作栏 |
+| `src/ui/weight_window.rs` | 权重涂抹抽屉与坐标轴下方的涂抹、身体分区、重新计算绑定按钮，力度/衰减/笔刷大小滑杆（初值随笔刷参数重建）、逐笔撤销恢复计数、清除确认与提示，底部固定「关闭 / 保存」操作栏 |
 | `src/ui/inspector/regions.rs` | 检查器区域列表，复用对象树行、滚动容器和显隐按钮 |
 | `src/ui/inspector/skin.rs` | 骨骼页蒙皮诊断、图例、Ctrl 单击顶点查询与影响骨跳转 |
 | `src/ui/inspector.rs` | 检查器卡片、树行和对象层级展示 |

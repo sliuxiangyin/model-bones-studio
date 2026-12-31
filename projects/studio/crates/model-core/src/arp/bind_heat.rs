@@ -51,6 +51,15 @@ pub fn prepare_heat_bind(
     rig_scale: f32,
     options: BindHeatOptions,
 ) -> PreparedHeatBind {
+    prepare_heat_selection(rig, rig_scale, options, None)
+}
+
+pub(super) fn prepare_heat_selection(
+    rig: &mut EditRig,
+    rig_scale: f32,
+    options: BindHeatOptions,
+    selection: Option<&std::collections::BTreeSet<String>>,
+) -> PreparedHeatBind {
     if let Some(picker) = rig.index_of("Picker") {
         rig.set_deform(picker, false);
     }
@@ -84,6 +93,14 @@ pub fn prepare_heat_bind(
             rig.set_tail(idx, tail);
             rig.set_roll(idx, 0.0);
             rig.set_deform(idx, true);
+        }
+    }
+    // ARP bind_prepare 14253–14256 filters after creating the helpers.
+    if let Some(names) = selection {
+        for i in 0..rig.bones().len() {
+            if !names.contains(&rig.bone(i).name) {
+                rig.set_deform(i, false);
+            }
         }
     }
     let deform_idx: Vec<usize> = rig

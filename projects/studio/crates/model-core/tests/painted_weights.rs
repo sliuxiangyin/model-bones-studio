@@ -42,10 +42,17 @@ fn painted_reload() -> Result<()> {
     for (key, value) in rows {
         let i: usize = key.parse()?;
         let v = body[i];
-        assert_eq!(
-            (v.joints, v.weights),
-            serde_json::from_value(value.clone())?
-        );
+        let (old, weights): ([u32; 4], [f32; 4]) = serde_json::from_value(value.clone())?;
+        assert_eq!(v.weights, weights);
+        for slot in 0..4 {
+            if weights[slot] > 0. {
+                assert_eq!(
+                    loaded.skeleton.bones[v.joints[slot] as usize].name,
+                    data["bones"][old[slot] as usize].as_str().unwrap(),
+                    "vertex {i} slot {slot}"
+                );
+            }
+        }
         assert!(!loaded.full_skin.contains_key(&i));
     }
     eprintln!("verified {} painted rows", rows.len());
@@ -53,13 +60,21 @@ fn painted_reload() -> Result<()> {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../workspace/tests/paint-repro");
     if fixture.is_dir() && path.canonicalize()?.starts_with(fixture.canonicalize()?) {
         record.publish(&input, &[], &[], &[])?;
-        let mut reopened = loader::load_glb(&input)?;
-        model_core::arp::runtime::attach_runtime_rig(&input, &mut reopened)?;
+        let mut reopened = loader::rebuild_body_binding(&input)?;
+        model_core::arp::runtime::recalculate(&input, &mut reopened)?;
+        let mut cached = loader::load_glb(&input)?;
+        model_core::arp::runtime::attach_runtime_rig(&input, &mut cached)?;
+        assert_eq!(loaded.weights.palette, reopened.weights.palette);
+        assert_eq!(reopened.weights.palette, cached.weights.palette);
         for key in rows.keys() {
             let i: usize = key.parse()?;
             assert_eq!(
                 loaded.weights.per_vertex[i].map(|v| (v.bone, v.weight)),
                 reopened.weights.per_vertex[i].map(|v| (v.bone, v.weight))
+            );
+            assert_eq!(
+                reopened.weights.per_vertex[i].map(|v| (v.bone, v.weight)),
+                cached.weights.per_vertex[i].map(|v| (v.bone, v.weight))
             );
         }
         eprintln!("published and reopened");

@@ -190,7 +190,11 @@ pub fn detect_rig_detailed(
         &mut progress,
     );
     progress(STAGES[2]);
-    let chin = arp_rig_media::load_chin(model_path);
+    let chin = arp_rig_media::load_chin(model_path).or_else(|| {
+        // Match the existing Studio body preview input without generating face data.
+        progress("缺少面部锚点，读取身体预览使用的下颌地标");
+        model_core::arp::body_source::export_pose_input(model_path, &loaded).chin
+    });
     let (input, weak) = arp_rig_media::input_from_detection(&frame, detection, hands, chin);
     progress(STAGES[3]);
     let triangles: Vec<u32> = loaded
@@ -213,6 +217,147 @@ pub fn detect_rig_detailed(
         vertices: loaded.body_mesh.positions.clone(),
         triangles: loaded.body_mesh.triangles.clone(),
     })
+}
+
+#[test]
+#[ignore = "isolated GLB and native MediaPipe resources"]
+fn offline_detect_to_skin() -> Result<()> {
+    use model_core::arp::bind_voxels::{bind_voxels, BindVoxelsOptions, PseudoVoxelsType};
+    use model_core::arp::split_order::blender_mesh_edges;
+    use model_core::arp::twist_weights::TwistInputs;
+    use model_core::arp::weight_mesh::VGroupMesh;
+    let model = crate::runtime::test_model_path()?.canonicalize()?;
+    let work = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?).canonicalize()?;
+    anyhow::ensure!(model.starts_with(&work) && work.components().any(|c| c.as_os_str() == "tests"));
+    let options = ArpRigOptions::default();
+    let detected = detect_rig_detailed(&model, &options, |s| eprintln!("{s}"))?;
+    let capture = std::env::var_os("ARP_CAPTURE_PAIR").is_some();
+    if capture {
+        let path = work.join("sharp-input.json");
+        anyhow::ensure!(!path.try_exists()?, "expected fresh capture directory");
+        super::arp_rig_dump::write_dump(&path, &model, &options, &detected)?;
+    }
+    let settings = rig_options(&options.settings, mesh_height(&detected.vertices)?);
+    let mut rig = build_rig(&detected.outcome.auto_markers, detected.outcome.foot_dir, &settings)
+        .map_err(|e| anyhow!("{}", pipeline_hint(&e)))?;
+    if capture {
+        let links: std::collections::BTreeMap<_, _> = rig.bones().iter()
+            .filter(|b| b.deform)
+            .map(|b| (&b.name, (b.parent.map(|i| &rig.bone(i).name), b.connect)))
+            .collect();
+        anyhow::ensure!(links.len() == detected.outcome.rig.len());
+        serde_json::to_writer(std::fs::File::create_new(work.join("sharp-links.json"))?, &links)?;
+    }
+    let twist = TwistInputs::from_rig(&rig);
+    let faces: Vec<_> = detected.triangles.iter().map(|t| t.to_vec()).collect();
+    let edges = blender_mesh_edges(&detected.triangles);
+    let count = detected.vertices.len();
+    let params = BindVoxelsOptions {
+        remesh_type: PseudoVoxelsType::Sharp,
+        resolution: 8,
+        improve_twists: true,
+        improve_hips: true,
+        improve_heels: true,
+    };
+    let result = bind_voxels(VGroupMesh::new(detected.vertices), &faces, &edges,
+        &mut rig, settings.rig_scale, &params, &twist)?;
+    assert_eq!(detected.outcome.rig.len(), 68);
+    assert_eq!(result.skin.memberships.len(), count);
+    for (i, row) in result.skin.memberships.iter().enumerate() {
+        assert!(row.iter().all(|&(g,w)| g < result.skin.groups.len() && w.is_finite() && w >= 0.0));
+        assert!(row.iter().any(|&(_,w)| w > 0.0), "empty skin row {i}");
+    }
+    eprintln!("{count} weighted vertices, {} groups", result.skin.groups.len());
+    if capture || std::env::var_os("ARP_SHARP_REFERENCE").is_some() {
+        let output = std::fs::File::create_new(work.join("sharp-actual.json"))?;
+        serde_json::to_writer(std::io::BufWriter::new(output), &(&result.skin.groups, &result.skin.memberships))?;
+        let proxy = &result.voxelized_pre_clean;
+        let verts: Vec<_> = proxy.vertices.iter().map(|v| v.to_array()).collect();
+        let dump = std::fs::File::create_new(work.join("sharp-proxy.json"))?;
+        serde_json::to_writer(std::io::BufWriter::new(dump), &(&proxy.groups, &proxy.memberships, verts, &result.voxelized_faces))?;
+    }
+    if let Some(path) = std::env::var_os("ARP_SHARP_REFERENCE") {
+        compare_sharp_reference(&result.skin, std::path::Path::new(&path))?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires captured SHARP weights and Blender reference"]
+fn compare_captured_sharp() -> Result<()> {
+    use model_core::arp::weight_mesh::VGroupMesh;
+    let mut skin = VGroupMesh::new(Vec::new());
+    (skin.groups, skin.memberships) = serde_json::from_slice(&std::fs::read(std::env::var("ARP_ACTUAL")?)?)?;
+    anyhow::ensure!(skin.groups.len() == 68 && !skin.memberships.is_empty());
+    compare_sharp_reference(&skin, Path::new(&std::env::var("ARP_SHARP_REFERENCE")?))?;
+    for row in &skin.memberships {
+        anyhow::ensure!(!row.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires ARP_SHARP_STAGES captured from Blender"]
+fn sharp_proxy_heat_reference() -> Result<()> {
+    use model_core::arp::bind_heat::{PreparedHeatBind, heat_weights};
+    let path = std::path::PathBuf::from(std::env::var_os("ARP_SHARP_STAGES").unwrap());
+    let (verts, _): (Vec<[f32; 3]>, serde::de::IgnoredAny) =
+        serde_json::from_slice(&std::fs::read(path.with_extension("mesh.json"))?)?;
+    let tris: Vec<[u32; 3]> = serde_json::from_slice(&std::fs::read(path.with_extension("tris.json"))?)?;
+    let bones: serde_json::Value = serde_json::from_slice(&std::fs::read(path.with_extension("bones.json"))?)?;
+    let reference = path.with_extension("heat.json");
+    let (names, _): (Vec<String>, serde::de::IgnoredAny) = serde_json::from_slice(&std::fs::read(&reference)?)?;
+    let mut prep = PreparedHeatBind { bones: vec![], bbone_segments: vec![], bbone_points: vec![], improve_hips: true, improve_heels: true };
+    let point = |v: &serde_json::Value| Vec3::from_array(serde_json::from_value(v.clone()).unwrap());
+    for name in names {
+        let b = &bones[&name];
+        let tail = point(&b[1]);
+        prep.bones.push((name, point(&b[0]), tail));
+        prep.bbone_segments.push(b[2].as_i64().unwrap() as i32);
+        let mut points: Vec<_> = b[3].as_array().into_iter().flatten().map(point).collect();
+        if let Some(last) = points.last_mut() { *last = tail; }
+        prep.bbone_points.push(points);
+    }
+    let got = heat_weights(&verts.into_iter().map(Vec3::from_array).collect::<Vec<_>>(), &tris, &prep)?;
+    compare_sharp_reference(&got, &reference)
+}
+
+#[cfg(test)]
+fn compare_sharp_reference(skin: &model_core::arp::weight_mesh::VGroupMesh, path: &std::path::Path) -> Result<()> {
+    type Rows = Vec<Vec<(usize, f32)>>;
+    let (names, rows): (Vec<String>, Rows) = serde_json::from_slice(&std::fs::read(path)?)?;
+    assert_eq!(names, skin.groups);
+    assert_eq!(rows.len(), skin.memberships.len());
+    let mut peaks = [(0.0_f64, 0, 0); 2];
+    let mut failures = [0; 2];
+    let mut membership_diff = 0;
+    let dense = |row: &[(usize, f32)]| {
+        let mut values = vec![None; names.len()];
+        for &(g, w) in row {
+            assert!(w.is_finite() && w >= 0.0 && values[g].replace(f64::from(w)).is_none());
+        }
+        let total: f64 = values.iter().flatten().sum();
+        assert!(total > 0.0);
+        (values, total)
+    };
+    for (i, (actual, expected)) in skin.memberships.iter().zip(&rows).enumerate() {
+        let (a, sa) = dense(actual);
+        let (b, sb) = dense(expected);
+        let mut errors = [0.0_f64; 2];
+        for (g, (x, y)) in a.into_iter().zip(b).enumerate() {
+            membership_diff += usize::from(x.is_some() != y.is_some());
+            let (x, y) = (x.unwrap_or_default(), y.unwrap_or_default());
+            for (k, diff) in [(x-y).abs(), (x/sa-y/sb).abs()].into_iter().enumerate() {
+                errors[k] = errors[k].max(diff);
+                if diff > peaks[k].0 { peaks[k] = (diff, i, g); }
+            }
+        }
+        for k in 0..2 { failures[k] += usize::from(errors[k] > 1e-5); }
+    }
+    eprintln!("Sharp raw/normalized: peaks={peaks:?} failed vertices={failures:?} membership differences={membership_diff}");
+    assert_eq!(failures, [0, 0]);
+    assert_eq!(membership_diff, 0);
+    Ok(())
 }
 
 fn mesh_height(vertices: &[Vec3]) -> Result<f32> {

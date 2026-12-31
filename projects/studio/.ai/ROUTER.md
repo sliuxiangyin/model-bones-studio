@@ -1,8 +1,13 @@
 # 按问题选入口
 
+独立绑定动作回放见 [ARP](modules/arp.md) 的 `arp_independent.rs`。多对象体素代理见 [ARP](modules/arp.md) 的 `joint_proxy`。原始刚性头骨随动查 `crates/model-core/src/loader/original.rs` 的 `rigid_head_sources` 和 `crates/model-core/src/arp/runtime.rs`。离线回读用本地 `arp_offline_check.py --studio`，下颌输入见 `detect_rig_detailed` 与 `export_pose_input`。
+脊柱连续切换、LEGACY 手指组合、多对象顺序与高模骨热一致性见 [ARP](modules/arp.md) 的 `set_spine`、`BindScene` 和 `arp_heat_solver.cpp`。
+
+三轴位移与自动拉伸组合见 [ARP](modules/arp.md) 的 `ARP_IK_GRID`。完整人形动作采样与 IK/FK 阶段顺序验证见 [ARP](modules/arp.md) 的 `arp_full_body_replay`。
+
 上臂 Roll 和关节静止轴误差见 [ARP](modules/arp.md) 的 `aligned_x_roll`，射线命中见 [标注](modules/annotation.md) 的 `watertight_hit`。
 
-Skin Validator 蒙皮质量检测从[标注](modules/annotation.md)的 `validator::panel` 到[视口](modules/viewport.md)的 `crates/viewport-render/src/backend/validator.rs`，仅手动触发。
+Skin Validator 蒙皮质量检测从[标注](modules/annotation.md)右侧独立放大镜 `validator::drawer` 到[视口](modules/viewport.md)的 `crates/viewport-render/src/backend/validator.rs`，仅手动触发。
 
 身体挂件选择与绑定见 [标注](modules/annotation.md) 的 `body_attachments::panel` 和 [ARP](modules/arp.md) 的 `attachments::resolve`、`body_source::bind_selected` 和 `attachments::stage`。
 
@@ -64,6 +69,7 @@ Rust 张嘴移植见 [face](modules/face.md) 的 `jaw_bind --native`、`jaw_rang
 
 打开默认自动绑定查 `prepare_partition` 与 `request_binding`，权重下方入口查 `weight_window.rs`，主视口交互查 `partition_main.rs`，GPU 草稿与深度查 `partition_view.rs`，确认查 `partition_session.rs`，候选安装查 `install_candidate`。
 
+打开时的身体分区回退与独立重算查[应用状态](modules/app.md)的 `poll_model_open`、`recalculate_binding`，旧手绘骨序恢复查[加载](modules/loader.md)的 `painted::remap`。
 分区轮廓漏涂查 `brush_seed`、`surface_vertex` 和 `brush_trace`，高清尺寸及抗锯齿查 `src/ui/partition_gpu.rs`，静止与移动围栏查 `motion_layer`。
 
 新增或更改键位先查 [快捷键登记表](../../../规范/快捷键登记表-V1.0.md)。圆环移动预览与耗时看 `src/ui/partition_motion.rs`。分区拖动和视口外释放看 `src/ui/partition_drag.rs`，分区缩放事件日志看 `src/ui/partition_trace.rs`。分区涂抹性能看 `src/ui/partition_paint.rs` 和 `brush_trace`。围栏笔刷权限看 `crates/model-core/src/loader/fence.rs`，圆环方向和交互看 `src/ui/partition_ring.rs`，自动方向估计看 `crates/model-core/src/loader/ring_direction.rs`，截面贴合看 `crates/model-core/src/loader/ring_fit.rs`。
@@ -81,7 +87,7 @@ Rust 张嘴移植见 [face](modules/face.md) 的 `jaw_bind --native`、`jaw_rang
 | [形态键与修形](modules/morph.md) | 拖拽从 app 地图的 controls 到 sculpt_pointer，检查渲染同步查 sync_sculpt，写盘查 save_batch | `sculpt_pointer` |
 | [SHA](modules/skeleton.md) | 骨名与数量看 config，父子和轴向看 specs，生成异常对照 checks | `generate_draft_skeleton` |
 | [蒙皮与权重](modules/skinning.md) | 绑定选择查 load_glb_with_binding，原始绑定查 original，模板迁移查 smplx（用 tools/convert_smplx.py 转换官方 NPZ，启动自动查找 assets/smplx/neutral.smplx.json），标注分区与 BodyPix 回投查 loader/regions 和 tools/bodypix，蒙皮检查与分区看 skinning、pose/body_probes，热图、主导骨、拉伸和顶点查询看 ui/inspector/skin 与 viewport，绑定缓存看 loader/binding_cache，P0 蒙皮基线与性能复测看 p0_baseline | `apply_face_weight_rules` |
-| [姿态控制](modules/pose.md) | 交互查应用层，控制器定义、ARP 指节多轴求值、四肢极向平面、扭转切换和命中查领域层，画错查后端 | `controller_by_id` |
+| [姿态控制](modules/pose.md) | 交互和 FK 长度、脚趾滑条查应用层与面板，控制器定义、ARP 指节多轴求值、四肢极向平面、扭转切换和命中查领域层，画错查后端 | `controller_by_id` |
 | [手部关节](modules/hand.md) | 检测失败看 landmarker，点落在表面看 hand_fit，握拳拉伸看 finger | `center_joints` |
 | [人体姿态检测](modules/pose_detect.md) | 检测失败看 detect 与 FFI，取景看 shot，索引对应看 mapping | `detect_pose` |
 | [标注与重算](modules/annotation.md) | 标注模式、草稿挂起与 Tab 看 app/modes，保存和取消留在原页看 app/annotations/session，自动绑定对象聚合看 app/parts，菜单看 topbar，单手框选看 hand_editor，自动校正、居中和贴肤看 correction，人工确认和分级复检看 app/correction 与 report，撤销看 app/history，保存失败看 regen/rollback，点位拖动从 app 查起，覆盖层看后端，保存与重算看 regen | `annotation_state` |

@@ -8,7 +8,7 @@
 
 use anyhow::{Context, Result, ensure};
 use glam::{Mat4, Vec3};
-use std::collections::BTreeMap;
+use indexmap::IndexMap;
 
 pub use super::bind_actions::{add_armature_modifiers, bind_finalize, bind_parent};
 pub use super::bind_cleanup::{
@@ -217,9 +217,14 @@ impl BindObject {
 /// 对象与场景级绑定设置；`objects` 按名字查找（Blender 对象名唯一）。
 #[derive(Clone, Debug)]
 pub struct BindScene {
-    pub objects: BTreeMap<String, BindObject>,
+    /// Insert in view-layer order, as used by bpy.context.selected_objects.
+    pub objects: IndexMap<String, BindObject>,
     pub active: Option<String>,
     pub engine: BindEngine,
+    pub voxel_type: super::bind_voxels::PseudoVoxelsType,
+    pub voxel_resolution: i32,
+    /// Pose-bone selection captured before bind_prepare creates helper bones.
+    pub selected_pose_bones: Option<std::collections::BTreeSet<String>>,
     /// `scn.arp_bind_preserve`（auto_rig.py 34454 default=True）。
     pub preserve_volume: bool,
     pub collections: Vec<BindCollection>,
@@ -230,9 +235,12 @@ pub struct BindScene {
 impl Default for BindScene {
     fn default() -> Self {
         Self {
-            objects: BTreeMap::new(),
+            objects: IndexMap::new(),
             active: None,
             engine: BindEngine::HeatMap,
+            voxel_type: super::bind_voxels::PseudoVoxelsType::Sharp,
+            voxel_resolution: 7,
+            selected_pose_bones: None,
             preserve_volume: true,
             collections: Vec::new(),
             node_group_attribute_values: Vec::new(),
@@ -259,7 +267,7 @@ impl BindScene {
     /// Blender `bpy.data.objects.remove(obj, do_unlink=True)`：清除指向该对象的
     /// modifier.object / parent / active 引用；其他对象的世界矩阵与 parent_inverse 不变。
     pub fn remove_object(&mut self, name: &str) -> Result<()> {
-        ensure!(self.objects.remove(name).is_some(), "对象不存在：{name}");
+        ensure!(self.objects.shift_remove(name).is_some(), "对象不存在：{name}");
         for object in self.objects.values_mut() {
             if object.parent.as_deref() == Some(name) {
                 object.parent = None;

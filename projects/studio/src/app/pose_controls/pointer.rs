@@ -29,6 +29,10 @@ impl StudioPrototype {
         let Some(def) = controller_by_id(id) else {
             return false;
         };
+        if kind == PoseModalKind::Move && self.pose.lock().is_ok_and(|p| p.arp_fk_influence(id) == Some(1.0)) {
+            self.flash_pose("FK 模式下请旋转关节");
+            return false;
+        }
         match kind {
             PoseModalKind::Rotate if !def.can_rotate => {
                 self.flash_pose(format!("{} 没有旋转量", def.label));
@@ -166,7 +170,8 @@ impl StudioPrototype {
             if let Some(def) = controller_by_id(id) {
                 // FK spine rings rotate on direct drag; root / COG / IK boxes
                 // and face sliders translate / move on direct drag.
-                let kind = if def.kind == ControllerKind::Ring && !def.can_move {
+                let full_fk = self.pose.lock().is_ok_and(|pose| pose.arp_fk_influence(id) == Some(1.0));
+                let kind = if full_fk || (def.kind == ControllerKind::Ring && !def.can_move) {
                     PoseModalKind::Rotate
                 } else {
                     PoseModalKind::Move
@@ -222,12 +227,28 @@ impl StudioPrototype {
         false
     }
 
-    pub(crate) fn pose_pointer_up(&mut self) -> bool {
+    /// Normal release commits before CaptureLost. Only an unfinished pointer
+    /// gesture needs rollback; keyboard G/R/S does not own mouse capture.
+    pub(crate) fn interrupt_pose_drag(&mut self) -> bool {
+        if !self.pose_modal.as_ref().is_some_and(|m| m.press_driven) {
+            return false;
+        }
+        self.cancel_pose_modal();
+        self.pose_hover = None;
+        self.pose_cursor = None;
+        self.drag_origin = None;
+        true
+    }
+
+    pub(crate) fn pose_pointer_up(&mut self, position: Point<Pixels>) -> bool {
         if self.app_mode != AppMode::Pose {
             return false;
         }
         if let Some(modal) = self.pose_modal.as_ref() {
             if modal.press_driven {
+                if let Some(point) = self.image_pixels(position) {
+                    self.apply_pose_modal_at(point, true);
+                }
                 self.confirm_pose_modal();
                 return true;
             }
@@ -368,7 +389,26 @@ impl StudioPrototype {
                 } else {
                     dx * 0.45
                 };
-                if let Some(index) = rig.bind.bone_index(def.bone) {
+                if pose.arp_fk_active(def.id) {
+                    if let Some(mut angles) = pose.arp_fk_angles(def.id) {
+                        let segment = &mut angles[self.fk_segment];
+                        if let Some(axis) = modal.axis {
+                            let slot = axis.index();
+                            segment[slot] = wrap_degrees(segment[slot].to_degrees() + delta).to_radians();
+                        } else {
+                            let rotation = Mat3::from_rotation_z(segment.z) * Mat3::from_rotation_y(segment.y)
+                                * Mat3::from_rotation_x(segment.x);
+                            let camera_axis = camera_screen_rotation_axis_sha(camera.yaw, camera.pitch);
+                            let chain = def.ik_chain.unwrap();
+                            let joint = rig.bind.bone_index(chain[self.fk_segment]).unwrap();
+                            let axis = rig.bind.world_rotation(joint, &pose).transpose() * camera_axis;
+                            let rotated = rotation * Mat3::from_axis_angle(axis.normalize(), delta.to_radians());
+                            let (z, y, x) = rotated.to_euler(glam::EulerRot::ZYX);
+                            *segment = Vec3::new(x, y, z);
+                        }
+                        pose.change_arp_fk_angles(&rig.bind, def.id, angles);
+                    }
+                } else if let Some(index) = rig.bind.bone_index(def.bone) {
                     match modal.axis {
                         axis if def.id == "cog" => {
                             let direction = if let Some(axis) = axis {
@@ -380,6 +420,10 @@ impl StudioPrototype {
                             if direction.length_squared() > 1e-6 {
                                 pose.apply_arp_cog(&rig.bind, Vec3::ZERO, Mat3::from_axis_angle(direction.normalize(), delta.to_radians()));
                             }
+                        }
+                        Some(axis) if def.id == "root" => {
+                            let local = Mat3::from_axis_angle(Mat3::IDENTITY.col(axis.index()), delta.to_radians());
+                            pose.rotate_arp_root_local(&rig.bind, local);
                         }
                         Some(axis) if def.ik_chain.is_some() => {
                             let local = Mat3::from_axis_angle(Mat3::IDENTITY.col(axis.index()), delta.to_radians());
@@ -490,7 +534,7 @@ impl StudioPrototype {
                         None => {}
                     }
                     let joints = compute_joint_matrices(&rig.bind, &modal.start_pose);
-                    let anchor = controller_anchor(&rig.bind, &joints, def).unwrap_or(Vec3::ZERO);
+                    let anchor = modal.start_pose.control_anchor(&rig.bind, &joints, def).unwrap_or(Vec3::ZERO);
                     let (per_px_x, per_px_y) =
                         world_per_px(rig.center, rig.radius, camera, aspect, anchor);
                     let delta_world = right * (mx * per_px_x) + up * (-my * per_px_y);
@@ -501,13 +545,10 @@ impl StudioPrototype {
                             } else {
                                 Vec3::new(0.0, -1.0, 0.0)
                             };
-                            solve_two_bone_ik(
-                                &rig.bind,
-                                &mut pose,
-                                chain,
-                                target + delta_world,
-                                default_pole,
-                            );
+                            pose.edit_arp_ik(&rig.bind, def.id, |next| {
+                                solve_two_bone_ik(&rig.bind, next, chain, target + delta_world, default_pole);
+                                true
+                            });
                             modal.label = format!(
                                 "IK 目标 Δ({:+.2}, {:+.2}, {:+.2})",
                                 delta_world.x, delta_world.y, delta_world.z
@@ -534,9 +575,7 @@ impl StudioPrototype {
                 .sqrt();
                 let factor = (d1 / d0).clamp(0.25, 4.0);
                 let scale = (modal.start_scale * factor).clamp(0.3, 3.0);
-                if let Some(index) = rig.bind.bone_index("root.x") {
-                    pose.set_scale(index, scale);
-                }
+                pose.set_arp_root_scale(&rig.bind, scale);
                 modal.label = format!("缩放 ×{scale:.2}");
             }
         }

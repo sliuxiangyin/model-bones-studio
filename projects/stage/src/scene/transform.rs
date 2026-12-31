@@ -102,6 +102,50 @@ impl Transform {
     pub fn matrix(&self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }
+
+    /// 从矩阵还原 TRS。
+    ///
+    /// 含剪切或无法用平移、旋转、缩放表达的矩阵一律拒绝，
+    /// 避免父节点带变换时把世界结果换回局部后产生不可表达的变换。
+    pub fn from_matrix(matrix: Mat4) -> Result<Self> {
+        ensure!(
+            matrix.to_cols_array().iter().all(|value| value.is_finite()),
+            "矩阵含非有限值，无法还原变换"
+        );
+        let (scale, rotation, translation) = matrix.to_scale_rotation_translation();
+        let transform = Self {
+            translation,
+            rotation,
+            scale,
+        };
+        transform.validate()?;
+        let rebuilt = transform.matrix().to_cols_array();
+        let original = matrix.to_cols_array();
+        let delta = rebuilt
+            .iter()
+            .zip(original.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        ensure!(
+            delta <= 1e-4,
+            "矩阵无法表示为平移、旋转与缩放（最大分量差 {delta}），拒绝写入"
+        );
+        Ok(transform.normalized())
+    }
+}
+
+/// 矩阵求逆：含非有限值或行列式过小时返回错误，避免把退化矩阵当成可逆。
+pub fn try_inverse(matrix: Mat4) -> Result<Mat4> {
+    ensure!(
+        matrix.to_cols_array().iter().all(|value| value.is_finite()),
+        "矩阵含非有限值，无法求逆"
+    );
+    let determinant = matrix.determinant();
+    ensure!(
+        determinant.is_finite() && determinant.abs() > 1e-12,
+        "矩阵不可逆（行列式 {determinant}）"
+    );
+    Ok(matrix.inverse())
 }
 
 #[cfg(test)]

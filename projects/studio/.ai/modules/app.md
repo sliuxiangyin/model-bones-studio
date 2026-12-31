@@ -16,7 +16,7 @@
 | `src/app/controls.rs` | 视口按下、移动、释放与滚轮分发，区分修形、分区围栏与笔刷、权重涂抹和普通操作 |
 | `src/app/native_viewport.rs` | Windows 子窗口、GPU 就绪唤醒、事件队列、布局和遮挡区域 |
 | `src/app/model_dialog.rs` | Windows 独立进程 GLB 文件对话框、单行回执、取消与断连释放、路径校验 |
-| `src/app/model_open.rs` | 系统选框、自动打开、`prepare_partition` 手动校正入口、`request_binding` 申请候选重算，`poll_model_open` 按结果更新工作区或保留草稿 |
+| `src/app/model_open.rs` | 系统选框、自动打开、`prepare_partition` 手动校正入口、`request_binding` 提交分区候选，`recalculate_binding` 独立重算，`poll_model_open` 仅在 `NeedsPartition` 错误时打开分区 |
 | `src/app/visibility.rs` | 对象显隐与独显快照恢复，含回归测试 |
 | `src/app/parts.rs` | 按 GLB 节点聚合标注对象，改派展开到各分段，校验模型路径并保存 |
 | `src/app/regions.rs` | 身体区域显隐、独显快照和临时高亮请求 |

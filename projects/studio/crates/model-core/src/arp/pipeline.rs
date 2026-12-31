@@ -97,6 +97,16 @@ pub fn build_rig(
     foot_dir: [Vec3; 2],
     opts: &RigOptions,
 ) -> Result<EditRig, PipelineError> {
+    build_rig_with_toes(auto_markers, foot_dir, opts, [[false; 5]; 2])
+}
+
+/// Explicit left and right FK toe flags. Smart default keeps the template foot intact.
+pub fn build_rig_with_toes(
+    auto_markers: &BodyMarkers,
+    foot_dir: [Vec3; 2],
+    opts: &RigOptions,
+    toes: [[bool; 5]; 2],
+) -> Result<EditRig, PipelineError> {
     let mut ref_rig = RefRig::from_template();
     let match_input = MatchRefInput {
         rig_scale: opts.rig_scale,
@@ -110,6 +120,17 @@ pub fn build_rig(
     apply_fingers(&mut rig, opts)?;
     apply_set_skeleton(&mut rig, &opts.skeleton)?;
     align_arm_limbs(&mut rig, &opts.arm)?;
+    // auto_rig.py 15115, 15217: parent_retarget on the shoulder reference.
+    for side in [".l", ".r"] {
+        retarget_spine(&mut rig, &format!("shoulder_ref{side}"), &format!("c_shoulder{side}"));
+        retarget_spine(&mut rig, &format!("shoulder_ref{side}"), &format!("c_arm_fk{side}"));
+    }
+    rig.rebuild_edit_order();
+    for (side, flags) in [".l", ".r"].into_iter().zip(toes) {
+        if flags.contains(&true) {
+            super::toes::set_toes(&mut rig, side, flags)?;
+        }
+    }
     align_leg_limbs(&mut rig, &opts.leg)?;
     align_spine_limbs(
         &mut rig,
@@ -119,7 +140,22 @@ pub fn build_rig(
     if opts.breast {
         set_breast(&mut rig, true, opts.skeleton.spine_count)?;
     }
+    // auto_rig.py 19380–19389. Multi-segment neck uses the first subneck.
+    let neck = if opts.skeleton.neck_count == 1 { "c_neck.x" } else { "c_subneck_1.x" };
+    retarget_spine(&mut rig, "neck_ref.x", neck);
+    rig.rebuild_edit_order();
     Ok(rig)
+}
+
+fn retarget_spine(rig: &mut EditRig, reference: &str, control: &str) {
+    let Some(parent) = rig.index_of(reference).and_then(|i| rig.bone(i).parent) else { return };
+    let name = &rig.bone(parent).name;
+    if name.starts_with("spine_") && name.ends_with("_ref.x") {
+        let target = name.replace("_ref.x", ".x");
+        if let (Some(child), Some(p)) = (rig.index_of(control), rig.index_of(&target)) {
+            rig.set_parent(child, Some(p));
+        }
+    }
 }
 
 /// `_match_ref` 内按 `arp_fingers_enable`/`arp_fingers_to_detect` 调用 `set_fingers`（2723-2736）。

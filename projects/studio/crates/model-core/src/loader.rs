@@ -95,6 +95,7 @@ mod dental;
 /// 口腔部件（上下牙、舌头）的几何提取。
 pub mod mouth;
 mod original;
+pub(crate) use original::rigid_head_sources;
 pub mod painted;
 mod regions;
 mod smplx;
@@ -201,7 +202,7 @@ pub struct ShellRange {
     pub body_base: usize,
 }
 
-/// Complete normalized rows for body vertices exceeding the glTF four-slot view.
+/// Complete normalized rows for extra influences or DQ-sensitive membership order.
 /// Body keys are concatenated body indices. Auto attachments use body vertex count
 /// plus GPU vertex index. Joint IDs follow the runtime skeleton.
 pub type FullSkin = std::collections::BTreeMap<usize, Vec<(usize, f32)>>;
@@ -351,7 +352,7 @@ fn read_scene(path: &Path, automatic: bool) -> Result<SceneInput> {
         registry.reserve(node.name().unwrap_or(&format!("node_{}", node.index())));
     }
     let body = if automatic {
-        select_body(&scene)?
+        select_body(&scene).context(partition::NeedsPartition)?
     } else {
         Vec::new()
     };

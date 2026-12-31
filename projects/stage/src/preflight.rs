@@ -1,7 +1,9 @@
 //! 写入前的输入输出路径统一预检。
 //!
 //! 以文件实际身份（同一文件的硬链接）和解析后的规范化路径判定等价写法：
-//! 相对路径、点段、符号链接、大小写差异以及尚未创建的输出目录都归一到同一键。
+//! 相对路径、点段、符号链接、大小写差异以及尚未创建的输出目录都归一到同一键；
+//! 一个路径是另一个路径的祖先目录（例如输出 `a.png` 与报告 `a.png/report.json`）
+//! 也按路径组件判定为必需目录冲突。
 //! 任何输出路径校验失败、输出两两冲突或输出与输入冲突都在首次写入前返回错误。
 
 use std::{
@@ -42,6 +44,7 @@ struct Resolved {
     label: String,
     path: PathBuf,
     key: String,
+    parts: Vec<String>,
     identity: Option<FileId>,
 }
 
@@ -92,17 +95,28 @@ fn conflict(left: &Resolved, right: &Resolved) -> Option<&'static str> {
     {
         return Some("文件身份相同（硬链接或同一文件）");
     }
+    if is_strict_ancestor(left, right) || is_strict_ancestor(right, left) {
+        return Some("一方路径是另一方的必需目录");
+    }
     None
+}
+
+/// 按路径组件判断严格祖先，避免把相似文件名前缀（`a.png` 与 `a.png2`）当成目录关系。
+fn is_strict_ancestor(ancestor: &Resolved, descendant: &Resolved) -> bool {
+    ancestor.parts.len() < descendant.parts.len()
+        && descendant.parts[..ancestor.parts.len()] == ancestor.parts[..]
 }
 
 fn resolve(entry: &IoPath) -> Resolved {
     let canonical = resolve_path(&entry.path);
     let key = comparison_key(&canonical);
+    let parts = normalized_components(&canonical);
     let identity = file_identity(&canonical);
     Resolved {
         label: entry.label.clone(),
         path: entry.path.clone(),
         key,
+        parts,
         identity,
     }
 }
@@ -175,6 +189,20 @@ fn comparison_key(path: &Path) -> String {
     } else {
         text.into_owned()
     }
+}
+
+/// 按组件归一化，与 `comparison_key` 使用相同的大小写口径。
+fn normalized_components(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|component| {
+            let text = component.as_os_str().to_string_lossy();
+            if cfg!(windows) {
+                text.to_lowercase()
+            } else {
+                text.into_owned()
+            }
+        })
+        .collect()
 }
 
 #[cfg(windows)]

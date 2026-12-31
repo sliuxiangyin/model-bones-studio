@@ -9,6 +9,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// 仅给可通过手动选择身体或修改分区解决的加载错误添加此上下文。
+#[derive(Debug)]
+pub struct NeedsPartition;
+
+impl std::fmt::Display for NeedsPartition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("请确认身体分区")
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ring {
     pub center: [f32; 3],
@@ -82,8 +92,39 @@ fn read(path: &Path) -> Result<File> {
     ensure!(f.version == 1, "分区格式版本不兼容");
     Ok(f)
 }
+// 仅在确认 JSON 无法解析时重试自动识别。I/O 错误和未知版本必须原样上报。
+fn recoverable_read(path: &Path, backup: bool) -> Result<File> {
+    match read(path) {
+        Err(error) if error.is::<serde_json::Error>() => {
+            if backup {
+                let original = location(path)?;
+                let bytes = fs::read(&original)?;
+                ensure!(
+                    serde_json::from_slice::<File>(&bytes).is_err(),
+                    "分区已更新，请重新打开模型"
+                );
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_nanos();
+                let copy = original
+                    .with_file_name("backups")
+                    .join(format!("manifest-{stamp}.json"));
+                crate::project::write_atomic(&copy, &bytes).context("备份损坏分区失败")?;
+                crate::arp::binding_store::report(
+                    path,
+                    format!("分区读取失败，原文件已备份到 {}", copy.display()),
+                );
+            }
+            Ok(File {
+                version: 1,
+                ..Default::default()
+            })
+        }
+        result => result,
+    }
+}
 pub(super) fn confirmed(path: &Path) -> Result<Option<Record>> {
-    Ok(read(path)?.confirmed)
+    Ok(recoverable_read(path, false)?.confirmed)
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -119,7 +160,7 @@ pub(super) fn initialize(
     let _guard = WRITE
         .lock()
         .map_err(|_| anyhow::anyhow!("分区写入锁异常"))?;
-    let mut file = read(path)?;
+    let mut file = recoverable_read(path, true)?;
     if let Some(active) = &file.confirmed {
         ensure!(
             active.signature == signature
@@ -174,7 +215,7 @@ impl Record {
         let _guard = WRITE
             .lock()
             .map_err(|_| anyhow::anyhow!("分区写入锁异常"))?;
-        let previous = read(path)?;
+        let previous = recoverable_read(path, true)?;
         let revision = previous.confirmed.as_ref().map_or(0, |r| r.revision);
         ensure!(
             revision == self.revision,
@@ -270,7 +311,7 @@ pub struct Editor {
 impl Editor {
     pub fn open(path: &Path, force: bool) -> Result<Option<Self>> {
         let scene = read_scene(path, false)?;
-        let file = read(path)?;
+        let file = recoverable_read(path, false)?;
         let saved = file.draft.as_ref().or(file.confirmed.as_ref());
         let valid = saved.is_some_and(|r| r.validate(&scene, file.draft.is_none()).is_ok());
         if valid && !force && file.draft.is_none() {
@@ -496,6 +537,31 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn damaged_manifest_is_backed_up_before_recovery() -> Result<()> {
+        let dir = crate::project::workdir()?.join("partition-recovery-test");
+        fs::create_dir_all(&dir)?;
+        let input = dir.join(format!(
+            "case-{}.glb",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::write(&input, b"fixture")?;
+        let file = location(&input)?;
+        crate::project::write_atomic(&file, b"{")?;
+        assert!(confirmed(&input)?.is_none());
+        assert_eq!(fs::read(&file)?, b"{");
+        assert!(recoverable_read(&input, true)?.confirmed.is_none());
+        let backup = fs::read_dir(file.with_file_name("backups"))?
+            .next()
+            .unwrap()?
+            .path();
+        assert_eq!(fs::read(backup)?, b"{");
+        crate::project::write_atomic(&file, br#"{"version":2,"confirmed":null,"draft":null}"#)?;
+        assert!(confirmed(&input).is_err());
+        Ok(())
+    }
     #[test]
     fn finite_ring_rejects_bypass_and_keeps_other_shell() {
         let e = Editor {

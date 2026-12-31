@@ -11,7 +11,7 @@
 | `src/app/detection_draft.rs` | 分组预览、单侧候选合并；changed_groups 双向对比保存基线，merge_face 区分仅补缺失和主动重识别。首次识别与模型打开共用 model-core 的 saved_face，binding_tabs.rs 的 install_saved_face 同步视口与基线。身体标注变更保存后由 src/regen.rs 调用 request_body_reload |
 | `src/app/hand_editor.rs` | 单手取景会话（常驻 worker 复用渲染器）、框选和逐点补录 |
 | `src/ui/hand_editor.rs` | 抽屉内局部图、框选及点位预览 |
-| `src/ui/annotation_window/validator.rs` | 身体绑定手动蒙皮质量检测、结果与预览恢复 |
+| `src/ui/annotation_window/validator.rs` | 标注模式右侧独立放大镜抽屉，手动蒙皮质量检测、结果与预览恢复 |
 | `src/ui/annotation_window/body_attachments.rs` | 身体操作面板，手动选择挂件与绑定方式 |
 | `src/app/startup_groups.rs` | 启动时按工程标注分组判断是否补识别，保护异常数据和手指草稿 |
 | `src/app/auto_detect.rs` | 启动补缺和抽屉内三项独立识别调度，`prepare_face_controls` 串联草稿识别、面骨和网格预览 |

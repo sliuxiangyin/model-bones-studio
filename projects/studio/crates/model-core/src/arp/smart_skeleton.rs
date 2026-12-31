@@ -4,9 +4,9 @@
 //! 已移植：脊柱数量 3–6、三种脊柱形状（STRAIGHT/MODEL_FIT/ARCHED）、`root_vertical`、
 //! ARCHED+6 骨尾比例、锁骨三种对齐（STRAIGHT/MODEL_FIT/TILTED）；参考骨
 //! （`root_ref.x`/`spine_XX_ref.x`）与脊柱变形骨（`spine_XX.x`，位置取自统一网格拷取，
-//! 父级控制器延后）按原版顺序更新。已接入 `set_neck`（neck_count）与
+//! 保留父级控制骨）按原版顺序更新。已接入 `set_neck`（neck_count）与
 //! `set_arm_twist`/`set_leg_twist`（twist_count）。
-//! 尚未移植：脊柱主控/反向/拉伸/底部（`bottom=True`）/权重更新组、骨自定义属性；
+//! `set_spine` 支持底部骨开关与变段，已有组见 `group_update`。延后脊柱主控、反向、拉伸和自定义属性。
 //! TILTED 的 `c_shoulder` 自定义形状顶点偏移（控制器层）；bendy 分支
 //! （arp_secondary_type=BENDY_BONES）按非 bendy 处理。
 
@@ -72,7 +72,7 @@ pub fn apply_set_skeleton(
     let count = settings.spine_count;
     // 3191-3192：非 3 段或 STRAIGHT 才重建脊柱网格。
     if count != 3 || settings.spine_shape == SpineShape::Straight {
-        set_spine(rig, count)?;
+        set_spine(rig, count, true, true, false)?;
     }
     // 3195-3226 MODEL_FIT / ARCHED 重排参考骨 head。
     apply_spine_shape(rig, settings, &spine_points)?;
@@ -213,8 +213,56 @@ fn shape_refs(rig: &mut EditRig, count: usize, points: &[Vec3]) -> Result<(), Sk
     Ok(())
 }
 
-/// `auto_rig.set_spine(count, grid_align=True, bottom=False)` 的参考骨/变形骨几何部分。
-fn set_spine(rig: &mut EditRig, count: usize) -> Result<(), SkeletonError> {
+/// `auto_rig.set_spine` 的人形参考骨与变形骨，组更新由 group_update 处理。
+pub fn set_spine(
+    rig: &mut EditRig,
+    count: usize,
+    grid_align: bool,
+    preserve_shape: bool,
+    bottom: bool,
+) -> Result<(), SkeletonError> {
+    if !(3..=6).contains(&count) {
+        return Err(SkeletonError::Unsupported("set_spine 人形范围 3–6"));
+    }
+    rebuild_spine(rig, count, grid_align, preserve_shape)?;
+    set_bottom(rig, bottom)
+}
+
+fn set_bottom(rig: &mut EditRig, enabled: bool) -> Result<(), SkeletonError> {
+    for (side, sign) in [("l", 1.), ("r", -1.)] {
+        let reference = format!("bot_bend_ref.{side}");
+        let control = format!("c_bot_bend.{side}");
+        if !enabled {
+            rig.remove_bone(&control);
+            rig.remove_bone(&reference);
+            continue;
+        }
+        let idx = match rig.index_of(&reference) {
+            Some(i) => i,
+            None => {
+                let root = require(rig, "root_ref.x")?;
+                let bone = rig.bone(root);
+                let len = bone.head.distance(bone.tail);
+                let back = -rig.z_axis(root).normalize_or_zero() * len;
+                let head = bone.head + back + rig.x_axis(root).normalize_or_zero() * len * 0.5 * sign;
+                let i = rig.create_bone(&reference, false, true);
+                rig.set_head(i, head);
+                rig.set_tail(i, head + back * 0.3);
+                rig.set_roll(i, 0.);
+                i
+            }
+        };
+        if rig.index_of(&control).is_none() {
+            let i = rig.create_bone(&control, true, false);
+            rig.copy_transforms(idx, i);
+            let parent = rig.index_of("c_root_bend.x").or_else(|| rig.index_of("c_root.x"));
+            rig.set_parent(i, parent);
+        }
+    }
+    Ok(())
+}
+
+fn rebuild_spine(rig: &mut EditRig, count: usize, grid_align: bool, preserve_shape: bool) -> Result<(), SkeletonError> {
     let root_idx = require(rig, "root_ref.x")?;
     // 29753-29773 扫描现有脊柱参考骨与 tip 子骨来源。
     let mut spine_root_tip = [rig.bone(root_idx).head, rig.bone(root_idx).tail];
@@ -235,7 +283,11 @@ fn set_spine(rig: &mut EditRig, count: usize) -> Result<(), SkeletonError> {
             break;
         }
     }
-    let tip_children: Vec<usize> = match tip_source {
+    if total_spine_found == count && !grid_align {
+        return Ok(());
+    }
+    // Removing bones compacts EditRig indices. Blender saves names before deletion.
+    let tip_children: Vec<String> = match tip_source {
         Some(prev) => rig
             .bones()
             .iter()
@@ -243,7 +295,7 @@ fn set_spine(rig: &mut EditRig, count: usize) -> Result<(), SkeletonError> {
             .filter(|(_, b)| {
                 b.parent == Some(prev) && b.reference && !b.name.contains("spine_")
             })
-            .map(|(i, _)| i)
+            .map(|(_, b)| b.name.clone())
             .collect(),
         None => Vec::new(),
     };
@@ -261,12 +313,15 @@ fn set_spine(rig: &mut EditRig, count: usize) -> Result<(), SkeletonError> {
         }
     }
 
-    // 29782：grid_align=True 或数量不符时重建；删除多余骨（count 3-6 的模板无多余骨）。
+    // auto_rig.py 29785–29822, count >= 3.
     for idx in count..=64usize {
-        let ref_name = format!("spine_{:02}_ref.x", idx);
-        let def_name = format!("spine_{:02}.x", idx);
-        if rig.index_of(&ref_name).is_some() || rig.index_of(&def_name).is_some() {
-            return Err(SkeletonError::Unsupported("set_spine 删除多余脊柱骨"));
+        for name in [
+            format!("spine_{idx:02}_ref.x"), format!("c_spine_{idx:02}.x"),
+            format!("c_spine_{idx:02}_bend.x"), format!("spine_{idx:02}.x"),
+            format!("c_p_spine_{idx:02}.x"), format!("spine_{idx:02}_cns.x"),
+            format!("spine_str_cns_{idx:02}.x"), format!("spine_{idx:02}_rev_cns.x"),
+        ] {
+            rig.remove_bone(&name);
         }
     }
 
@@ -285,8 +340,8 @@ fn set_spine(rig: &mut EditRig, count: usize) -> Result<(), SkeletonError> {
             None => rig.create_bone(&ref_name, false, true),
         };
         if idx + 1 == count {
-            for &child in &tip_children {
-                rig.set_parent(child, Some(ref_idx));
+            for child in &tip_children {
+                rig.set_parent(require(rig, child)?, Some(ref_idx));
             }
         }
         let head = spine_root_tip[0] + (spine_vec * idx as f32) / count_f;
@@ -308,12 +363,21 @@ fn set_spine(rig: &mut EditRig, count: usize) -> Result<(), SkeletonError> {
         };
         if idx > 0 {
             rig.copy_transforms(ref_idx, def_idx);
-            // 原版父骨是 c_spine_XX 控制器，首期不建控制器，留待 _finalize_armature 统一。
+            let control = format!("c_{def_name}");
+            let parent = rig.index_of(&control).unwrap_or_else(|| rig.create_bone(&control, false, false));
+            rig.copy_transforms(ref_idx, parent);
+            let prev = if idx == 1 {
+                rig.index_of("c_root_master.x")
+            } else {
+                rig.index_of(&format!("c_spine_{:02}.x", idx - 1))
+            };
+            rig.set_parent(parent, prev);
+            rig.set_parent(def_idx, Some(parent));
         }
     }
 
     // 29916-29940 preserve_shape（默认 True）：按原折线 NURBS 重采样改写参考骨 head。
-    if spine_points.len() >= 3 {
+    if preserve_shape && spine_points.len() >= 3 {
         let resol = count * 500;
         let nurbs = generate_nurbs_curve(&spine_points, 2, resol);
         let length = get_curve_length(&nurbs);

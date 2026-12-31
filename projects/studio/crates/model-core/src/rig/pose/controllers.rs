@@ -300,6 +300,27 @@ pub fn controller_anchor(
     Some(joint.transform_point3(head.lerp(tail, def.anchor_t)))
 }
 
+impl PoseState {
+    /// IK handles follow the control even when the solved limb cannot reach it.
+    pub fn control_anchor(&self, bind: &RigBind, joints: &[Mat4], def: &ControllerDef) -> Option<Vec3> {
+        if def.id == "root" {
+            let root = bind.bone_index("root.x")?;
+            let (_, displacement) = self.trajectory(bind, root);
+            return Some(self.translation(root) - displacement);
+        }
+        if let Some(chain) = def.ik_chain {
+            let end = bind.bone_index(chain[2])?;
+            return self.ik_control_position(bind, joints, end);
+        }
+        controller_anchor(bind, joints, def)
+    }
+
+    fn ik_control_position(&self, bind: &RigBind, joints: &[Mat4], end: usize) -> Option<Vec3> {
+        Some(joints.get(end)?.transform_point3(bind.bone_head(end))
+            + bind.world_rotation(end, self) * self.ik_offset(end).0)
+    }
+}
+
 /// Camera basis in SHA space: (right, up, toward camera).
 pub fn camera_basis_sha(yaw: f32, pitch: f32) -> (Vec3, Vec3, Vec3) {
     let direction = Vec3::new(
@@ -438,7 +459,7 @@ pub fn layout_controllers(
     for def in controllers_in_group(group) {
         match group {
             ControllerGroup::Body => {
-                let Some(world) = controller_anchor(bind, &joints, def) else { continue };
+                let Some(world) = pose.control_anchor(bind, &joints, def) else { continue };
                 let Some((cx, cy, _)) = project_px(view_projection, world) else { continue };
                 let center = [cx, cy];
                 let form = match def.kind {
@@ -657,6 +678,20 @@ pub fn solve_two_bone_ik(
     target: Vec3,
     default_pole: Vec3,
 ) {
+    if let Some((scale, local)) = pose.unscaled_ik_target(bind, target) {
+        pose.set_arp_root_scale(bind, 1.0);
+        solve_two_bone_ik(bind, pose, chain, local, default_pole);
+        pose.set_arp_root_scale(bind, scale);
+        return;
+    }
+    if matches!(chain[2], "foot.l" | "foot.r") {
+        let side = usize::from(chain[2] == "foot.r");
+        let cursor = pose.foot_cursor[side];
+        if (cursor != Vec3::ZERO || pose.toe_euler[side] != Vec3::ZERO)
+            && pose.solve_cursor_target(bind, chain, target, cursor) {
+            return;
+        }
+    }
     solve_with_foot_parent(bind, pose, chain, target, default_pole, None);
 }
 
@@ -703,8 +738,9 @@ fn solve_with_foot_parent(
         let axis = (c - a).normalize_or_zero();
         let offset = b - (a + c) * 0.5;
         let bend = (offset - axis * offset.dot(axis)).normalize_or_zero();
-        let pole_rest = b + bend * l1;
-        if bend == Vec3::ZERO {
+        let matched = pose.matched_pole(chain[2]);
+        let pole_rest = matched.unwrap_or(b + bend * l1);
+        if bend == Vec3::ZERO && matched.is_none() {
             default_pole
         } else if leg {
             let rest_axis = Mat3::from_mat4(joints[end]).transpose() * end_rotation;
@@ -734,18 +770,30 @@ fn solve_with_foot_parent(
     if arp {
         let upper = bind.bone_head(mid) - bind.bone_head(root);
         let lower = bind.bone_head(end) - bind.bone_head(mid);
-        let (_, length, auto) = pose.stretch_controls.iter().copied().find(|v| v.0 == end).unwrap_or((end, 1.0, false));
+        let (_, length, auto) = pose.stretch_controls.iter().copied().find(|v| v.0 == end).unwrap_or((end, 1.0, 0.0));
         let segments = [root, bind.parent_index[mid].unwrap_or(root), mid, bind.parent_index[end].unwrap_or(mid)];
         for i in segments { pose.limb_lengths[i] = 1.0; }
         if let Some([(x, y), (tx, ty)]) = arp_ik::solve_plane(upper, lower, distance / length) {
-            let factor = if auto && distance > (l1 + l2) * length { distance / tx.hypot(ty) } else { length };
+            // Only the default right leg's second IK has a pole target.
+            let realign = leg && chain[0].ends_with(".r");
+            let ([(x, y), (tx, ty)], factors) = arp_ik::stretch_plane(
+                [l1, l2], distance / length, (x, y), (tx, ty), realign, auto,
+            );
             let u = arp_ik::bend_direction(upper, lower, bind.bone_axes(root).x_axis, n, u);
-            let joint = s + (n * x + u * y) * factor;
-            let tip = s + (n * tx + u * ty) * factor;
+            let joint = s + (n * x + u * y) * length;
+            let tip = s + (n * tx + u * ty) * length;
             if arp_ik::apply_segments(
                 bind, pose, [root, mid, end], [s, joint, tip], arm, u.cross(n), target - tip, None,
             ) {
-                for i in segments { pose.limb_lengths[i] = factor; }
+                for (i, segment) in segments.into_iter().enumerate() {
+                    pose.limb_lengths[segment] = factors[i / 2] * length;
+                }
+                // Store the control relative to the evaluated joint, including
+                // twist and stretch, so the next drag starts at the same target.
+                let actual = compute_joint_matrices(bind, pose)[end].transform_point3(bind.bone_head(end));
+                let axes = bind.world_rotation(end, pose);
+                let rotation = pose.ik_offset(end).1;
+                pose.set_ik_offset(end, axes.transpose() * (target - actual), rotation);
                 return;
             }
         }
@@ -776,11 +824,13 @@ fn solve_with_foot_parent(
 pub fn ik_end_position(bind: &RigBind, pose: &PoseState, chain: [&str; 3]) -> Option<Vec3> {
     let end = bind.bone_index(chain[2])?;
     let joints = compute_joint_matrices(bind, pose);
-    Some(joints[end].transform_point3(bind.bone_head(end))
-        + bind.world_rotation(end, pose) * pose.ik_offset(end).0)
+    pose.ik_control_position(bind, &joints, end)
 }
 
 mod arp_ik;
+pub use arp_ik::ArpLimbBlend;
+mod limb_mode;
+pub(super) use limb_mode::LimbMode;
 mod arp_finger;
 mod arp_foot;
 pub use arp_foot::{ArpFootPivot, ArpFootRoll};

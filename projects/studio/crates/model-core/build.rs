@@ -1,4 +1,24 @@
+fn openvdb() {
+    println!("cargo:rustc-check-cfg=cfg(arp_openvdb)");
+    println!("cargo:rerun-if-env-changed=ARP_OPENVDB_ROOT");
+    let Some(root) = std::env::var_os("ARP_OPENVDB_ROOT") else { return };
+    let root = std::path::PathBuf::from(root);
+    let mut build = cc::Build::new();
+    for dep in ["openvdb", "tbb", "imath", "boost", "blosc"] {
+        build.include(root.join(dep).join("include"));
+        println!("cargo:rustc-link-search=native={}", root.join(dep).join("lib").display());
+    }
+    build.cpp(true).std("c++17").warnings(false).flag_if_supported("/EHsc")
+        .flag_if_supported("/bigobj").define("NOMINMAX", None)
+        .file("src/arp/openvdb_bridge.cpp").compile("arp_openvdb");
+    println!("cargo:rerun-if-changed=src/arp/openvdb_bridge.cpp");
+    println!("cargo:rustc-link-lib=dylib=openvdb");
+    println!("cargo:rustc-link-lib=dylib=tbb12");
+    println!("cargo:rustc-cfg=arp_openvdb");
+}
+
 fn main() {
+    openvdb();
     println!("cargo:rerun-if-changed=vendor/bullet/LinearMath");
     println!("cargo:rerun-if-changed=src/loader/bullet_hull.cpp");
     // Blender 5.2.0 build_files/build_environment/cmake/versions.cmake
@@ -6,6 +26,7 @@ fn main() {
     // archive SHA256 cc28a84fdec496c6777596350ea805519bf10f717d21044ae6ba3dd562183a26
     println!("cargo:rerun-if-changed=vendor/eigen/Eigen");
     println!("cargo:rerun-if-changed=src/loader/heat_solver.cpp");
+    println!("cargo:rerun-if-changed=src/arp/arp_heat_solver.cpp");
     // Blender 5.2.3 intern/dualcon (Remesh SHARP); MEM_guardedalloc.h shim lives in vendor/dualcon.
     println!("cargo:rerun-if-changed=vendor/dualcon");
     println!("cargo:rerun-if-changed=src/arp/dualcon_bridge.cpp");
@@ -35,17 +56,26 @@ fn bullet_hull() {
 }
 
 fn heat_solver() {
-    cc::Build::new()
-        .cpp(true)
-        .std("c++17")
-        .opt_level(2)
-        .include("vendor/eigen")
-        .define("EIGEN_MPL2_ONLY", None)
-        .define("NDEBUG", None)
-        .flag_if_supported("/EHsc")
-        .flag_if_supported("/bigobj")
-        .file("src/loader/heat_solver.cpp")
-        .compile("heat_solver");
+    std::thread::scope(|scope| {
+        for (name, source) in [
+            ("heat_solver", "src/loader/heat_solver.cpp"),
+            ("arp_heat_solver", "src/arp/arp_heat_solver.cpp"),
+        ] {
+            scope.spawn(move || {
+                cc::Build::new()
+                    .cpp(true)
+                    .std("c++17")
+                    .opt_level(2)
+                    .include("vendor/eigen")
+                    .define("EIGEN_MPL2_ONLY", None)
+                    .define("NDEBUG", None)
+                    .flag_if_supported("/EHsc")
+                    .flag_if_supported("/bigobj")
+                    .file(source)
+                    .compile(name);
+            });
+        }
+    });
 }
 
 fn dualcon() {

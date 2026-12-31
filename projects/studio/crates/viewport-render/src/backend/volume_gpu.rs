@@ -13,7 +13,7 @@ fn read_pose(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-pub(super) fn probe(
+pub(in crate::backend) fn probe(
     samples: &[(Vec3, Vec<(usize, f32)>)],
 ) -> anyhow::Result<impl Fn(&JointsUniform) -> anyhow::Result<Vec<Vec3>>> {
     let instance = wgpu::Instance::default();

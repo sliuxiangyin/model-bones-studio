@@ -9,10 +9,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, anyhow};
 use bytemuck::{Pod, Zeroable};
-use wgpu_text::glyph_brush::{
-    Section, Text,
-    ab_glyph::FontArc,
-};
+use wgpu_text::glyph_brush::{Section, Text, ab_glyph::FontArc};
 use wgpu_text::{BrushBuilder, TextBrush};
 
 /// Fallback demo line when MODEL_BONES_VIEWPORT_TEXT is set to "1"/"true".
@@ -171,12 +168,7 @@ impl OverlayTextLayer {
             .glyph_bounds(&section)
             .map(|bounds| (bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y))
             .filter(|(w, h)| *w > 0.0 && *h > 0.0)
-            .unwrap_or_else(|| {
-                (
-                    text.chars().count() as f32 * font_px * 0.95,
-                    font_px * 1.2,
-                )
-            });
+            .unwrap_or_else(|| (text.chars().count() as f32 * font_px * 0.95, font_px * 1.2));
         let params = PanelParams {
             rect: [
                 text_pos.0 - pad_x,

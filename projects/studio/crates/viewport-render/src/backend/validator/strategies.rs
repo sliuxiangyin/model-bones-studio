@@ -199,7 +199,9 @@ fn petite_strategies() -> Result<()> {
         assert_eq!(masks[..8], reference[..8]);
         if std::env::var_os("STUDIO_REGION_EXPORT").is_some() {
             let mut data = fingerprint.to_le_bytes().to_vec();
-            for v in &m.v { data.extend(v.start.to_le_bytes()); }
+            for v in &m.v {
+                data.extend(v.start.to_le_bytes());
+            }
             data.extend_from_slice(bytemuck::cast_slice(&m.w));
             std::fs::write(dir.join("region-rows.bin"), data)?;
         }
@@ -261,6 +263,25 @@ fn petite_strategies() -> Result<()> {
                     .map(|a| u32::from_le_bytes(a.try_into().unwrap()) as usize)
                     .collect::<Vec<_>>();
                 assert_eq!(ids.len(), 240);
+                if group == "A" && std::env::var_os("STUDIO_REGION_SELECT").is_some() {
+                    let chosen = repair::select(
+                        &m,
+                        range.clone(),
+                        [x, y],
+                        &body,
+                        &palettes,
+                        &historical,
+                        dir.parent().unwrap(),
+                        fingerprint,
+                    )?;
+                    let check = gpu::run(&r.device, &r.queue, &chosen, &palettes)?;
+                    let reference = chosen.cpu(&palettes);
+                    for (a, b) in check.iter().zip(&reference) {
+                        for k in 0..4 {
+                            assert_eq!(a.value[k] >= LIMIT[k], b.value[k] >= LIMIT[k]);
+                        }
+                    }
+                }
                 contact::check(
                     &m,
                     &body,

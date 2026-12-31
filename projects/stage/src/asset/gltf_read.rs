@@ -42,6 +42,7 @@ pub(super) fn read_primitive(
     ensure!(!positions.is_empty(), "{label} 没有顶点");
 
     let normals = reader.read_normals().map(|values| values.collect());
+    let tangents = read_tangents(primitive, &reader, &label, positions.len())?;
     let uvs = read_uvs(primitive, &reader, &label, positions.len())?;
     let indices = read_indices(primitive, &reader, &label, positions.len())?;
 
@@ -49,6 +50,7 @@ pub(super) fn read_primitive(
         material: primitive.material().index(),
         positions,
         normals,
+        tangents,
         uvs,
         indices,
     }))
@@ -78,6 +80,38 @@ where
         uvs.len()
     );
     Ok(Some(uvs))
+}
+
+/// 读取 TANGENT。图元没有该属性时返回 None（着色器改用屏幕空间导数），
+/// 有属性但读不出数据按损坏报错；手性分量 w 必须是 ±1 附近的有限值。
+fn read_tangents<'a, 's, F>(
+    primitive: &gltf::Primitive<'_>,
+    reader: &gltf::mesh::Reader<'a, 's, F>,
+    label: &str,
+    vertex_count: usize,
+) -> Result<Option<Vec<[f32; 4]>>>
+where
+    F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
+{
+    if primitive.get(&gltf::Semantic::Tangents).is_none() {
+        return Ok(None);
+    }
+    let tangents: Vec<[f32; 4]> = reader
+        .read_tangents()
+        .with_context(|| format!("{label} 的 TANGENT 数据越界，缓冲已损坏"))?
+        .collect();
+    ensure!(
+        tangents.len() == vertex_count,
+        "{label} 的切线数量 {} 与顶点数 {vertex_count} 不一致",
+        tangents.len()
+    );
+    if let Some(bad) = tangents
+        .iter()
+        .find(|tangent| !tangent.iter().all(|value| value.is_finite()))
+    {
+        bail!("{label} 的切线含非有限值：{bad:?}");
+    }
+    Ok(Some(tangents))
 }
 
 /// 读取索引。图元没有索引时返回 None（非索引图元），有索引但读不出数据按损坏报错。

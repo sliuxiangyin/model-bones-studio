@@ -191,9 +191,103 @@ fn encode_clear(
     encoder.finish()
 }
 
+/// 把固定画幅内框帧居中贴到视口画布，四周填 letterbox 背景色。
+pub fn compose_frame_in_rect(
+    inner: &Frame,
+    viewport_width: u32,
+    viewport_height: u32,
+    rect: crate::camera::PixelRect,
+    background: [u8; 4],
+) -> Result<Frame> {
+    ensure!(
+        viewport_width > 0 && viewport_height > 0,
+        "视口尺寸必须大于 0，收到 {viewport_width}x{viewport_height}"
+    );
+    ensure!(
+        rect.width == inner.width && rect.height == inner.height,
+        "内框尺寸 {}x{} 与渲染帧 {}x{} 不一致",
+        rect.width,
+        rect.height,
+        inner.width,
+        inner.height
+    );
+    ensure!(
+        rect.x
+            .checked_add(rect.width)
+            .is_some_and(|right| right <= viewport_width)
+            && rect
+                .y
+                .checked_add(rect.height)
+                .is_some_and(|bottom| bottom <= viewport_height),
+        "内框 ({},{} {}x{}) 超出视口 {}x{}",
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        viewport_width,
+        viewport_height
+    );
+    let expected = usize::try_from(inner.width)?
+        .checked_mul(usize::try_from(inner.height)?)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .context("帧字节数溢出")?;
+    ensure!(
+        inner.rgba.len() == expected,
+        "内框帧字节数 {} 与 {}x{} 不一致",
+        inner.rgba.len(),
+        inner.width,
+        inner.height
+    );
+    let total = usize::try_from(viewport_width)?
+        .checked_mul(usize::try_from(viewport_height)?)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .context("视口帧字节数溢出")?;
+    let mut rgba = vec![0u8; total];
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.copy_from_slice(&background);
+    }
+    let src_stride = usize::try_from(inner.width)? * 4;
+    let dst_stride = usize::try_from(viewport_width)? * 4;
+    for row in 0..inner.height as usize {
+        let src = row * src_stride;
+        let dst = (rect.y as usize + row) * dst_stride + rect.x as usize * 4;
+        rgba[dst..dst + src_stride].copy_from_slice(&inner.rgba[src..src + src_stride]);
+    }
+    Ok(Frame {
+        width: viewport_width,
+        height: viewport_height,
+        rgba,
+        padded_bytes_per_row: padded_bytes_per_row(viewport_width)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compose_frame_centers_inner_and_fills_letterbox() {
+        let inner = Frame {
+            width: 2,
+            height: 1,
+            rgba: vec![1, 2, 3, 4, 5, 6, 7, 8],
+            padded_bytes_per_row: 256,
+        };
+        let rect = crate::camera::PixelRect {
+            x: 1,
+            y: 1,
+            width: 2,
+            height: 1,
+        };
+        let frame = compose_frame_in_rect(&inner, 4, 3, rect, [9, 9, 9, 255]).unwrap();
+        assert_eq!((frame.width, frame.height), (4, 3));
+        assert_eq!(
+            &frame.rgba[(4 + 1) * 4..(4 + 3) * 4],
+            &[1, 2, 3, 4, 5, 6, 7, 8]
+        );
+        assert_eq!(&frame.rgba[0..4], &[9, 9, 9, 255]);
+        assert_eq!(&frame.rgba[(2 * 4) * 4..(2 * 4) * 4 + 4], &[9, 9, 9, 255]);
+    }
 
     #[test]
     fn pads_rows_to_256_bytes() {

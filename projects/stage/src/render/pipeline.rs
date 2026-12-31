@@ -12,6 +12,7 @@ use crate::asset::ImageData;
 
 use super::device::GpuContext;
 use super::gpu_asset::{GpuTexture, VERTEX_STRIDE, create_texture};
+use super::lit::LitPipelines;
 use super::offscreen::TARGET_FORMAT;
 
 /// 着色器源码。
@@ -27,6 +28,9 @@ pub const DRAW_UNIFORM_SIZE: u64 = 96;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// 场景绘制管线及其绑定布局。
+///
+/// 同时持有光照路径的管线集合：宿主只建一套管线，无灯光配置的场景继续用
+/// 无光照管线，带灯光配置的场景用 `lit()`。
 pub struct ScenePipeline {
     pipeline: wgpu::RenderPipeline,
     frame_layout: wgpu::BindGroupLayout,
@@ -36,6 +40,7 @@ pub struct ScenePipeline {
     white_group: wgpu::BindGroup,
     _white: GpuTexture,
     draw_stride: u64,
+    lit: LitPipelines,
 }
 
 impl ScenePipeline {
@@ -85,6 +90,7 @@ impl ScenePipeline {
         let white_group = texture_bind_group(device, &texture_layout, &sampler, &white.view);
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(1));
         let draw_stride = DRAW_UNIFORM_SIZE.div_ceil(alignment) * alignment;
+        let lit = LitPipelines::new(context)?;
         Ok(Self {
             pipeline,
             frame_layout,
@@ -94,11 +100,17 @@ impl ScenePipeline {
             white_group,
             _white: white,
             draw_stride,
+            lit,
         })
     }
 
     pub fn pipeline(&self) -> &wgpu::RenderPipeline {
         &self.pipeline
+    }
+
+    /// 光照路径的管线集合。
+    pub fn lit(&self) -> &LitPipelines {
+        &self.lit
     }
 
     /// 相邻绘制 uniform 的字节间隔，已按设备要求对齐。
@@ -138,7 +150,8 @@ impl ScenePipeline {
     }
 }
 
-/// 顶点布局：位置 3×f32 在前、UV 2×f32 在后。
+/// 顶点布局：位置 3×f32 在前、UV 2×f32 在后；与光照路径共用 48 字节顶点，
+/// 无光照着色器只读位置与 UV，中间 28 字节的法线与切线不参与。
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x3,
@@ -147,7 +160,7 @@ const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
     },
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x2,
-        offset: 12,
+        offset: 40,
         shader_location: 1,
     },
 ];

@@ -240,7 +240,7 @@ pub struct GpuRenderer {
     /// Final GPU influences in body vertex order, including eyelid overrides.
     pub(crate) body_slots: Vec<([u32; 4], [f32; 4])>,
     /// Bind data (B/L matrices) for joint evaluation.
-    rig_bind: RigBind,
+    pub(crate) rig_bind: RigBind,
     joints_buffer: wgpu::Buffer,
     joints_layout: wgpu::BindGroupLayout,
     pub(crate) full_skin: full_skin::PreviewSkin,
@@ -317,14 +317,15 @@ pub struct GpuRenderer {
     controller_count: u32,
     /// 权重涂抹的笔刷光标（参考帧像素 x/y、半径、是否擦除）。变化即触发重绘，
     /// 圆圈实例复用 `gizmo_buffer`，在非雕刻分支的最后绘制。
-    pub(crate) partition_lines:Option<Vec<OverlayInstance>>,
+    pub(crate) partition_lines: Option<Vec<OverlayInstance>>,
     pub(crate) brush_cursor: Option<crate::BrushCursor>,
     pose_overlay: PoseOverlayState,
     cached_controller_overlay: Option<ControllerOverlayKey>,
     /// Editable body/face annotation markers (CPU-assembled, depth-tested).
     annotation_buffer: wgpu::Buffer,
     annotation_count: u32,
-    pub(crate) preview_geometry: Option<std::sync::Arc<model_core::loader::expression_preview::PreviewGeometry>>,
+    pub(crate) preview_geometry:
+        Option<std::sync::Arc<model_core::loader::expression_preview::PreviewGeometry>>,
     expression_gpu: Option<expression_mesh::PreviewGpu>,
     pub(crate) face_locators: std::sync::Arc<model_core::face::rig_fit::LocatorInputs>,
     annotation_overlay: AnnotationOverlayState,
@@ -477,24 +478,24 @@ impl GpuRenderer {
 }
 
 mod annotations;
-mod material;
-mod expression_mesh;
 mod controllers;
 mod draw;
+mod expression_mesh;
+pub(crate) mod full_skin;
 mod gizmo_overlay;
 mod gizmo_overlay_shapes;
 mod init;
+mod material;
+mod partition_view;
 mod progressive;
-mod shared_color;
 mod raw;
 mod reload;
 mod resources;
 pub mod sculpt;
-mod partition_view;
-pub(crate) mod full_skin;
+mod shared_color;
 mod skin_view;
-pub(crate) mod validator;
 mod text;
+pub(crate) mod validator;
 mod weight_brush;
 pub(crate) use progressive::Model;
 mod illumination;
@@ -550,7 +551,10 @@ mod tests {
         let plain_frame = renderer
             .render_interactive(camera, &pose, None, None, None, None)
             .expect("interactive frame must render");
-        assert!(!plain_frame.color.is_empty(), "headless frame must read back");
+        assert!(
+            !plain_frame.color.is_empty(),
+            "headless frame must read back"
+        );
 
         assert_eq!(
             renderer.scene_msaa.sample_count(),
@@ -587,8 +591,14 @@ mod tests {
         let bone = &renderer.skeleton.bones[chest];
         let head = Vec3::from_array([source.head[0], source.head[1], source.head[2]]);
         let tail = Vec3::from_array([source.tail[0], source.tail[1], source.tail[2]]);
-        assert!(head.distance(bone.head) < 1e-5, "head must stay in rest pose");
-        assert!(tail.distance(bone.tail) < 1e-5, "tail must stay in rest pose");
+        assert!(
+            head.distance(bone.head) < 1e-5,
+            "head must stay in rest pose"
+        );
+        assert!(
+            tail.distance(bone.tail) < 1e-5,
+            "tail must stay in rest pose"
+        );
         let axis = bone.tail - bone.head;
         let length = axis.length();
         let dir = axis / length;
@@ -654,7 +664,9 @@ mod tests {
     fn point_pick_matches_full_mask_readback() {
         let model_path = std::env::var_os("VIEWPORT_PICK_FIXTURE")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| crate::runtime::test_model_path().expect("model asset must resolve"));
+            .unwrap_or_else(|| {
+                crate::runtime::test_model_path().expect("model asset must resolve")
+            });
         let mut renderer =
             pollster::block_on(GpuRenderer::new(&model_path)).expect("renderer must initialise");
         let camera = CameraState {

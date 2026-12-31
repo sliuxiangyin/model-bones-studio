@@ -228,18 +228,18 @@ impl Editor {
 
 pub(super) type Staged = (usize, Vec<[u16; 4]>, Vec<[f32; 4]>);
 
-pub(super) fn resolve(input: &Path, c: &LoadedCharacter) -> Result<super::body_source::BoundBody> {
-    use super::body_source::bind_selected;
+pub(super) fn resolve(input: &Path, c: &LoadedCharacter, force: bool) -> Result<super::body_source::BoundBody> {
+    let bind_selected = |plan: Option<&Plan>| super::body_source::bind_selected(input, c, plan, force);
     let dir = project::paths_for(input)?.group(Group::Skin);
     let last = dir.join("body-binding-last-good.json");
     let error = dir.join("body-binding-error.txt");
     let result = Plan::read(input, false).and_then(|plan| {
         let Some(plan) = plan else { return Ok(None) };
-        let bound = bind_selected(input, c, Some(&plan))?;
+        let bound = bind_selected(Some(&plan))?;
         Ok(Some((plan, bound)))
     });
     match result {
-        Ok(None) => bind_selected(input, c, None),
+        Ok(None) => bind_selected(None),
         Ok(Some((plan, bound))) => {
             let bytes = serde_json::to_vec_pretty(&plan)?;
             if fs::read(&last).ok().as_ref() != Some(&bytes) {
@@ -254,7 +254,7 @@ pub(super) fn resolve(input: &Path, c: &LoadedCharacter) -> Result<super::body_s
             let restored = fs::read(last)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Plan>(&b).ok())
-                .and_then(|p| bind_selected(input, c, Some(&p)).ok());
+                .and_then(|p| bind_selected(Some(&p)).ok());
             let status = if restored.is_some() {
                 "已恢复上次挂件方案"
             } else {
@@ -263,7 +263,12 @@ pub(super) fn resolve(input: &Path, c: &LoadedCharacter) -> Result<super::body_s
             let message = format!("挂件未生效，{status}：{err:#}");
             eprintln!("{message}");
             project::write_atomic(&error, message.as_bytes())?;
-            restored.map_or_else(|| bind_selected(input, c, None), Ok)
+            let mut bound = match restored {
+                Some(previous) => previous,
+                None => bind_selected(None)?,
+            };
+            bound.attachment_error = Some(message);
+            Ok(bound)
         }
     }
 }
@@ -313,7 +318,71 @@ mod tests {
         let path = crate::runtime::test_model_path()?;
         let mut c = crate::loader::load_glb(&path)?;
         let plan = Plan::read(&path, false)?.ok_or_else(|| anyhow::anyhow!("需要已保存的方案"))?;
+        for class in &c.classifications {
+            if let Some(mode) = plan.selected.get(&key(class)) {
+                eprintln!("{} {:?} {mode:?}", key(class), class.kind);
+            }
+        }
         super::super::runtime::attach_with_plan(&path, &mut c, Some(&plan))?;
+        if let Some(reference) = std::env::var_os("ARP_ATTACHMENT_REFERENCE") {
+            compare_runtime_weights(&c, &plan, Path::new(&reference))?;
+        }
+        Ok(())
+    }
+
+    // Blender has one vertex block per object. GLB material primitives may
+    // each carry a copy of that block, including rows with more than four bones.
+    fn compare_runtime_weights(c: &LoadedCharacter, plan: &Plan, path: &Path) -> Result<()> {
+        let rows: Vec<Vec<(String, f32)>> = serde_json::from_slice(&fs::read(path)?)?;
+        let mut body = 0;
+        let mut offset = c.body_mesh.positions.len();
+        let mut objects = BTreeMap::new();
+        let mut checked = 0;
+        let mut extended = 0;
+        let mut peak = 0.0_f32;
+        for (part, class) in c.parts.iter().zip(&c.classifications) {
+            let (first, runtime) = if part.is_body {
+                let start = body;
+                body += part.vertex_count;
+                (start, start)
+            } else if matches!(plan.selected.get(&key(class)), Some(Mode::Auto)) {
+                let (start, count) = *objects.entry(part.source_node).or_insert_with(|| {
+                    let start = offset;
+                    offset += part.vertex_count;
+                    (start, part.vertex_count)
+                });
+                ensure!(count == part.vertex_count, "{}: inconsistent material block", part.node);
+                (start, c.body_mesh.positions.len() + part.vertex_start)
+            } else { continue };
+            for j in 0..part.vertex_count {
+                let row = rows.get(first + j).context("missing Blender row")?;
+                let sum: f32 = row.iter().map(|x| x.1).sum();
+                ensure!(sum.is_finite() && sum > 0.0 && row.iter().all(|x| x.1 >= 0.0));
+                let vertex = &c.vertices[part.vertex_start + j];
+                let slots = vertex.joints.map(|i| i as usize).into_iter().zip(vertex.weights);
+                let actual: Vec<_> = match c.full_skin.get(&(runtime + j)) {
+                    Some(full) => { extended += usize::from(full.len() > 4); full.clone() }
+                    None => slots.filter(|x| x.1 > 0.0).collect(),
+                };
+                let mut expected = BTreeMap::new();
+                for (name, weight) in row.iter().filter(|x| x.1 > 0.0) {
+                    ensure!(expected.insert(name, weight / sum).is_none());
+                }
+                for (bone, weight) in actual {
+                    let name = &c.skeleton.bones[bone].name;
+                    let Some(reference) = expected.remove(name) else {
+                        anyhow::bail!("{} {j}: unexpected {name}", part.node);
+                    };
+                    let diff = (weight - reference).abs();
+                    ensure!(diff <= 1e-5, "{} {j}: {name} error {diff}", part.node);
+                    peak = peak.max(diff);
+                }
+                ensure!(expected.is_empty(), "{} {j}: missing {expected:?}", part.node);
+                checked += 1;
+            }
+        }
+        ensure!(!objects.is_empty() && body == c.body_mesh.positions.len() && offset == rows.len());
+        eprintln!("Blender runtime rows {checked}, extended {extended}, peak {peak}");
         Ok(())
     }
 
@@ -395,7 +464,8 @@ mod tests {
             std::fs::copy(&path, path.with_extension("joint.json"))?;
         }
         plan.selected.clear();
-        plan.voxel_resolution = default_resolution();
+        // Restore the initial unconfigured bind, including its finger-dependent depth.
+        plan.voxel_resolution = super::super::body_source::unconfigured_depth(&path, &c);
         plan.save(&path, false)?;
         let mut reset = crate::loader::load_glb(&path)?;
         super::super::runtime::attach_runtime_rig(&path, &mut reset)?;
@@ -407,6 +477,51 @@ mod tests {
             "撤选未还原"
         );
         ensure!(reset.full_skin == c.full_skin, "撤选未恢复完整权重");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a fresh isolated project and a valid Auto attachment draft"]
+    fn failed_plan_reports_actual_binding() -> Result<()> {
+        let model = crate::runtime::test_model_path()?.canonicalize()?;
+        let work = std::path::PathBuf::from(std::env::var("MODEL_BONES_STUDIO_WORKDIR")?)
+            .canonicalize()?;
+        ensure!(model.starts_with(&work) && work.components().any(|s| s.as_os_str() == "tests"));
+        let dir = project::paths_for(&model)?.group(Group::Skin);
+        let last = dir.join("body-binding-last-good.json");
+        ensure!(!last.try_exists()? && Plan::read(&model, false)?.is_none());
+        let plan = Plan::read(&model, true)?.context("需要测试草稿")?;
+        ensure!(plan.selected.values().any(|mode| matches!(mode, Mode::Auto)));
+        let mut invalid = plan.clone();
+        invalid.signature.push_str("-mismatch");
+        let check = || super::super::runtime::run_runtime_check(&model);
+
+        invalid.save(&model, false)?;
+        let first = check()?;
+        ensure!(!first.passed && first.summary.applied_plan.is_none());
+        ensure!(first.summary.attachment_error.is_some() && !last.try_exists()?);
+        ensure!(first.report.contains("挂件方案 FAIL") && first.report.contains("未应用挂件方案"));
+
+        plan.save(&model, false)?;
+        let good = check()?;
+        ensure!(good.summary.applied_plan.as_ref() == Some(&plan));
+        ensure!(good.summary.attachment_error.is_none() && good.weights_passed);
+        ensure!(good.report.contains("Auto SHARP") && good.report.contains("挂件方案 pass"));
+        let saved = fs::read(&last)?;
+
+        invalid.save(&model, false)?;
+        let restored = check()?;
+        ensure!(!restored.passed && restored.weights_passed);
+        ensure!(restored.summary.applied_plan.as_ref() == Some(&plan));
+        ensure!(restored.summary.attachment_error.is_some());
+        ensure!(restored.report.contains("已恢复上次挂件方案") && restored.report.contains("挂件方案 FAIL"));
+        ensure!(restored.report.contains("Auto SHARP") && restored.pending_passed == good.pending_passed);
+        ensure!(fs::read(&last)? == saved && Plan::read(&model, false)? == Some(invalid));
+
+        plan.save(&model, false)?;
+        let repaired = check()?;
+        ensure!(repaired.summary.attachment_error.is_none() && repaired.passed == good.passed);
+        ensure!(fs::read(dir.join("body-binding-error.txt"))?.is_empty());
         Ok(())
     }
 

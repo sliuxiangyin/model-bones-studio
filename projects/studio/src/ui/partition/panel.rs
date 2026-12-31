@@ -240,7 +240,7 @@ pub fn panel(s: &mut StudioPrototype, window: &mut Window, cx: &mut Cx) -> AnyEl
         .child(right)
         .child(format!("未分区 {}", counts[0]))
         .child(w.e.note.clone())
-        .child(session::action(cx, "确认并重新计算绑定", 3))
+        .child(session::action(cx, "确认身体分区", 3))
         .child(session::action(cx, "放弃修改", 2));
     if let Some(rect) = drawer {
         return div()

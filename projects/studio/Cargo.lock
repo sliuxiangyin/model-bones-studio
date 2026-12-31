@@ -4211,6 +4211,7 @@ dependencies = [
  "glam",
  "gltf",
  "image",
+ "indexmap",
  "serde",
  "serde_json",
  "sha2",

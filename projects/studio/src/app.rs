@@ -200,6 +200,13 @@ pub(crate) struct StudioPrototype {
     pub(crate) pose_overlay: Arc<Mutex<crate::pose::PoseOverlayState>>,
     /// Selected / hovered pose controller ids.
     pub(crate) pose_selected: Option<&'static str>,
+    pub(crate) ik_sliders: Option<[Entity<SliderState>; 3]>,
+    pub(crate) fk_segment: usize,
+    pub(crate) fk_sliders: Option<[Entity<SliderState>; 3]>,
+    pub(crate) fk_length_sliders: [Option<Entity<SliderState>>; 2],
+    pub(crate) fk_toe_sliders: Option<[Entity<SliderState>; 3]>,
+    pub(crate) fk_blend_slider: Option<Entity<SliderState>>,
+    pub(crate) foot_sliders: Option<[Entity<SliderState>; 5]>,
     pub(crate) pose_hover: Option<&'static str>,
     /// Pose mode "显示骨骼（叠加）" checkbox (default off: controllers replace
     /// the 60-bone skeleton overlay).

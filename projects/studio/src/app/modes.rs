@@ -55,6 +55,7 @@ impl StudioPrototype {
             }
             if mode == AppMode::Pose {
                 self.pose_panel_expanded = false;
+                self.evaluate_neutral_pose();
             }
             return;
         }
@@ -117,6 +118,15 @@ impl StudioPrototype {
         }
         if mode == AppMode::Pose {
             self.pose_panel_expanded = false;
+            self.evaluate_neutral_pose();
+        }
+    }
+
+    fn evaluate_neutral_pose(&mut self) {
+        let Some(rig) = self.shared_rig.get() else { return };
+        let Ok(mut pose) = self.pose.lock() else { return };
+        if *pose == crate::pose::PoseState::rest(pose.angles.len()) {
+            pose.reset_arp_controls(&rig.bind);
         }
     }
 }

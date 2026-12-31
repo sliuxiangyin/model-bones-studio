@@ -4,6 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 type Row = BTreeMap<usize, f32>;
 #[path = "joint_trial.rs"]
 mod joint_trial;
+#[path = "regional.rs"]
+mod regional;
+pub(super) use regional::select;
 struct Patch {
     ring: BTreeMap<usize, BTreeSet<usize>>,
     active: BTreeSet<usize>,

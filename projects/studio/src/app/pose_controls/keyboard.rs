@@ -217,6 +217,22 @@ impl StudioPrototype {
     /// Alt+R / Alt+G / Alt+S: clear one transform channel of the selected
     /// controller (Blender's "clear rotation / location / scale").
     pub(super) fn reset_pose_selected(&mut self, key: &str) {
+        if key == "g" && self.selected_fk_influence().is_some_and(|v| v > 0.0 && v < 1.0) {
+            self.edit_selected_ik(|pose, bind, id| {
+                let Some(chain) = controller_by_id(id).and_then(|def| def.ik_chain) else { return false };
+                pose.reset_arp_ik(bind, chain, false);
+                true
+            });
+            return;
+        }
+        if self.selected_fk() == Some(true) {
+            if key == "r" {
+                self.set_selected_fk_angles([0.; 3]);
+            } else {
+                self.flash_pose("FK 模式下请复位关节旋转");
+            }
+            return;
+        }
         let Some(id) = self.pose_selected else {
             self.flash_pose("先用左键选中一个控制器");
             return;
@@ -235,13 +251,8 @@ impl StudioPrototype {
                     message = Some(format!("{} 没有旋转量", def.label));
                 } else if let Ok(mut pose) = self.pose.lock() {
                     // Clear rotation only: keep root translation/scale.
-                    // IK controls clear the whole chain (root + mid bends the limb).
                     if let Some(chain) = def.ik_chain {
-                        for bone in chain {
-                            if let Some(index) = rig.bind.bone_index(bone) {
-                                pose.angles[index] = [0.0; 3];
-                            }
-                        }
+                        pose.reset_arp_ik(&rig.bind, chain, true);
                     } else if matches!(def.id, "root" | "cog") {
                         pose.reset_arp_body(&rig.bind, def.id, true);
                     } else if let Some(index) = rig.bind.bone_index(def.bone) {
@@ -259,11 +270,7 @@ impl StudioPrototype {
                 } else if def.group == ControllerGroup::Body {
                     if let Ok(mut pose) = self.pose.lock() {
                         if let Some(chain) = def.ik_chain {
-                            for bone in chain {
-                                if let Some(index) = rig.bind.bone_index(bone) {
-                                    pose.reset_bone(index);
-                                }
-                            }
+                            pose.reset_arp_ik(&rig.bind, chain, false);
                         } else {
                             pose.reset_arp_body(&rig.bind, def.id, false);
                         }
@@ -290,9 +297,7 @@ impl StudioPrototype {
                 if !def.can_scale {
                     message = Some("缩放仅作用于 root".to_string());
                 } else if let Ok(mut pose) = self.pose.lock() {
-                    if let Some(index) = rig.bind.bone_index("root.x") {
-                        pose.set_scale(index, 1.0);
-                    }
+                    pose.set_arp_root_scale(&rig.bind, 1.0);
                 }
             }
             _ => {}

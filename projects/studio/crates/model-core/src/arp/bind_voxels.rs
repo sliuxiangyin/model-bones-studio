@@ -1,7 +1,12 @@
 //! ARP 3.78.46 PSEUDO_VOXELS 引擎（auto_rig.py 14417–14743）：
 //! Remesh SHARP 体素化与尺寸校验、体素网格骨热 + Improve、
 //! POLYINTERP_NEAREST 权重回传原 skin、双侧 vertex_group_clean、fix_verts。
-//! 当前仅实现 pseudo_voxels_type='1'（SHARP）；type='2'（VOXEL/OpenVDB）未移植。
+//! type 2 需要 OpenVDB。两个引擎共用超过 70000 面的编辑模式合并循环。
+
+#[path = "openvdb.rs"]
+mod openvdb;
+#[path = "voxel_merge.rs"]
+mod voxel_merge;
 
 use super::bind_heat::{
     BindHeatOptions, PreparedHeatBind, bind_mesh_heat, improve_bound_weights, prepare_heat_bind,
@@ -23,7 +28,7 @@ const DIMENSION_ERROR_LIMIT: f32 = 0.04;
 pub enum PseudoVoxelsType {
     /// arp_pseudo_voxels_type='1'：Remesh SHARP + dualcon。
     Sharp,
-    /// arp_pseudo_voxels_type='2'：Remesh VOXEL（OpenVDB），未移植。
+    /// arp_pseudo_voxels_type='2'：Remesh VOXEL（OpenVDB）。
     Voxel,
 }
 
@@ -163,9 +168,6 @@ pub fn bind_voxels(
     options: &BindVoxelsOptions,
     twist_inputs: &TwistInputs,
 ) -> Result<BindVoxelsResult> {
-    if options.remesh_type != PseudoVoxelsType::Sharp {
-        return Err(anyhow!("PSEUDO_VOXELS type 2（Remesh VOXEL）尚未移植"));
-    }
     if skin.vertices.is_empty() {
         return Err(anyhow!("绑定网格为空"));
     }
@@ -178,38 +180,47 @@ pub fn bind_voxels(
         },
     );
     let base = PolyMesh::new(skin.vertices.clone(), skin_faces.to_vec());
-    #[cfg(test)]
-    let clock = std::time::Instant::now();
-    #[cfg(test)]
-    eprintln!("voxel start {}", skin.vertices.len());
-    let (voxel_mesh, remesh) = voxelize_sharp(&base, options.resolution)?;
-    #[cfg(test)]
-    eprintln!("sharp {} {:?}", voxel_mesh.vertices.len(), clock.elapsed());
-    let mut vox = run_heat_and_improve(&voxel_mesh, &prepared, options, twist_inputs)?;
-    #[cfg(test)]
-    eprintln!("heat+improve {:?}", clock.elapsed());
+    let (mut vox, faces, remesh) = solve_proxy(base, &prepared, options, twist_inputs)?;
     let voxelized_pre_clean = vox.clone();
-    transfer_vgroup_weights(
-        &voxelized_pre_clean,
-        &voxel_mesh.faces,
-        &mut skin,
-        VertMapping::PolyInterpNearest,
-    )?;
-    // ARP 14703–14707：active 切回原 skin，但体素化网格仍选中，
-    // vertex_group_clean 会同时清理两个对象。
+    transfer_vgroup_weights(&vox, &faces, &mut skin, VertMapping::PolyInterpNearest)?;
     vertex_group_clean(&mut skin, CLEAN_LIMIT, false);
     vertex_group_clean(&mut vox, CLEAN_LIMIT, false);
     let skin_pre_fix = skin.clone();
     let fixed_vertices = fix_missing_weights(&mut skin, skin_edges);
-    #[cfg(test)]
-    eprintln!("transfer+fix {:?}", clock.elapsed());
     Ok(BindVoxelsResult {
-        skin,
-        skin_pre_fix,
-        voxelized_pre_clean,
-        voxelized: vox,
-        voxelized_faces: voxel_mesh.faces,
-        remesh,
-        fixed_vertices,
+        skin, skin_pre_fix, voxelized_pre_clean, voxelized: vox,
+        voxelized_faces: faces, remesh, fixed_vertices,
     })
+}
+
+pub(super) fn solve_proxy(
+    base: PolyMesh,
+    prepared: &PreparedHeatBind,
+    options: &BindVoxelsOptions,
+    twist_inputs: &TwistInputs,
+) -> Result<(VGroupMesh, Vec<Vec<u32>>, RemeshInfo)> {
+    #[cfg(test)]
+    let clock = std::time::Instant::now();
+    #[cfg(test)]
+    eprintln!("voxel start {}", base.vertices.len());
+    let (mut voxel_mesh, remesh) = match options.remesh_type {
+        PseudoVoxelsType::Sharp => voxelize_sharp(&base, options.resolution)?,
+        PseudoVoxelsType::Voxel => openvdb::remesh(&base, options.resolution)?,
+    };
+    voxel_merge::reduce(&mut voxel_mesh, remesh.original_dimensions.max_element());
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("ARP_PROXY_BEFORE_HEAT") {
+        std::fs::create_dir_all(&path)?;
+        let output = std::path::Path::new(&path)
+            .join(format!("{}-{}.json", options.resolution, base.vertices.len()));
+        let points: Vec<_> = voxel_mesh.vertices.iter().map(|p| p.to_array()).collect();
+        serde_json::to_writer(
+            std::io::BufWriter::new(std::fs::File::create_new(output)?),
+            &serde_json::json!({"points": points, "faces": voxel_mesh.faces, "triangles": voxel_mesh.triangles()}),
+        )?;
+    }
+    #[cfg(test)]
+    eprintln!("{:?} {} {:?}", options.remesh_type, voxel_mesh.vertices.len(), clock.elapsed());
+    let vox = run_heat_and_improve(&voxel_mesh, prepared, options, twist_inputs)?;
+    Ok((vox, voxel_mesh.faces, remesh))
 }

@@ -199,6 +199,164 @@ fn assert_state(id: &str, state: &BindState, outcome: &super::bind_flow::BindOut
 }
 
 #[test]
+fn decimate_proxy_matches_blender() {
+    for bytes in [
+        include_bytes!("../../../../../../assets/arp/decimate.json").as_slice(),
+        include_bytes!("../../../../../../assets/arp/decimate-regular.json").as_slice(),
+    ] {
+        check_decimate(bytes, 319);
+    }
+}
+
+#[test]
+#[ignore = "requires ARP_DECIMATE_LARGE from arp_decimate_probe.py --large"]
+fn large_decimate_matches_blender() {
+    let bytes = std::fs::read(std::env::var_os("ARP_DECIMATE_LARGE").unwrap()).unwrap();
+    check_decimate(&bytes, 70_000);
+}
+
+fn check_decimate(bytes: &[u8], threshold: i32) {
+        let case: Value = serde_json::from_slice(bytes).unwrap();
+        let points: Vec<_> = case["input"]["vertices"].as_array().unwrap().iter().map(vec3).collect();
+        let triangles: Vec<[u32; 3]> = serde_json::from_value(case["input"]["triangles"].clone()).unwrap();
+        assert!(triangles.len() > threshold as usize);
+        let edges: Vec<[u32; 2]> = serde_json::from_value(case["input"]["edges"].clone()).unwrap();
+        let actual = super::split_order::blender_mesh_edges(&triangles);
+        assert_eq!(actual.len(), edges.len());
+        assert_eq!(actual.iter().zip(&edges).position(|(a,b)| a != b), None, "edge order");
+        let (p, t) = super::decimate::reduce(&points, &triangles).unwrap();
+        let want: Vec<_> = case["proxy"]["vertices"].as_array().unwrap().iter().map(vec3).collect();
+        assert_eq!(p.len(), want.len());
+        let peak = p.iter().zip(&want).map(|(a,b)| a.distance(*b)).fold(0f32, f32::max);
+        assert!(peak < 1e-6, "Decimate proxy peak {peak}");
+        let expected: Vec<[u32; 3]> = serde_json::from_value(case["proxy"]["triangles"].clone()).unwrap();
+        assert_eq!(t.len(), expected.len());
+        assert_eq!(t.iter().zip(&expected).position(|(a,b)| a != b), None, "triangle order");
+        let input = pipeline_default();
+        let scale = input["rig_scale"].as_f64().unwrap() as f32;
+        let mut rig = build_case_rig(&input);
+        let mut scene = build_scene(scale);
+        let options = BindOptions {
+            optimize_highres: true, highres_threshold: threshold,
+            split_parts: false, preserve_volume: false, ..Default::default()
+        };
+        let mut meshes = BTreeMap::from([("skin_body".to_owned(), BindMesh::new(points, triangles))]);
+        bind_to_rig(&mut scene, &mut BindState::default(), &mut rig, scale, &mut meshes,
+                    &options, &BindPrefs::default()).unwrap();
+        let mesh = &meshes["skin_body"].mesh;
+        assert_eq!(serde_json::json!(mesh.groups), case["groups"]);
+        assert_rows("Decimate", &mesh_rows(mesh), &fixture_rows(&case));
+}
+
+#[test]
+fn multi_transformed_world_mesh_matches_blender() {
+    check_multi_transfer(include_bytes!("../../../../../../assets/arp/multi_transform_fixture.json"),
+        super::bind_voxels::PseudoVoxelsType::Sharp, 16987);
+}
+
+#[test]
+fn multi_sharp_matches_blender_transfer_order() {
+    check_multi_transfer(include_bytes!("../../../../../../assets/arp/multi_sharp_fixture.json"),
+        super::bind_voxels::PseudoVoxelsType::Sharp, 11372);
+}
+
+#[cfg(arp_openvdb)]
+#[test]
+fn multi_voxel_matches_blender_transfer_order() {
+    check_multi_transfer(include_bytes!("../../../../../../assets/arp/multi_voxel_fixture.json"),
+        super::bind_voxels::PseudoVoxelsType::Voxel, 41991);
+}
+
+fn check_multi_transfer(bytes: &[u8], method: super::bind_voxels::PseudoVoxelsType, count: usize) {
+    let data: Value = serde_json::from_slice(bytes).unwrap();
+    check_multi_scene(&data, Some(method));
+    let input = pipeline_default();
+    let scale = input["rig_scale"].as_f64().unwrap() as f32;
+    let mut rig = build_case_rig(&input);
+    let twists = TwistInputs::from_rig(&rig);
+    let mut points = Vec::new();
+    let mut faces = Vec::new();
+    let mut offsets = Vec::new();
+    let mut active_start = 0;
+    let objects = data["objects"].as_array().unwrap();
+    assert_eq!(objects.len(), 3);
+    for object in objects {
+        let mesh = &object["mesh"];
+        let start = points.len() as u32;
+        active_start = faces.len();
+        points.extend(mesh["vertices"].as_array().unwrap().iter().map(vec3));
+        let local: Vec<[u32; 3]> = serde_json::from_value(mesh["triangles"].clone()).unwrap();
+        faces.extend(local.into_iter().map(|t| t.map(|i| i + start)));
+        offsets.push(points.len());
+    }
+    faces.rotate_left(active_start);
+    let result = super::body_export::bind_object_weights(
+        &mut rig, scale, &points, &faces, &offsets, (method, 6), &twists,
+    ).unwrap();
+    assert_eq!(result.voxelized.vertices.len(), count);
+    let got = mesh_rows(&result.skin);
+    let mut start = 0;
+    for (object, end) in objects.iter().zip(offsets) {
+        let name = object["name"].as_str().unwrap();
+        assert_eq!(serde_json::json!(result.skin.groups), object["groups"]);
+        let want = fixture_rows(object);
+        assert_rows(name, &got[start..end], &want);
+        start = end;
+    }
+}
+
+#[test]
+fn multi_heat_matches_blender_view_layer_order() {
+    let capture: Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/multi_heat_fixture.json"
+    )).unwrap();
+    check_multi_scene(&capture, None);
+}
+
+fn check_multi_scene(capture: &Value, method: Option<super::bind_voxels::PseudoVoxelsType>) {
+    let input = pipeline_default();
+    let scale = input["rig_scale"].as_f64().unwrap() as f32;
+    let mut rig = build_case_rig(&input);
+    let mut scene = build_scene(scale);
+    if let Some(method) = method {
+        scene.engine = BindEngine::PseudoVoxels;
+        scene.voxel_type = method;
+        scene.voxel_resolution = 6;
+    }
+    let mut state = BindState::default();
+    let mut meshes = BTreeMap::new();
+    let cases = capture["objects"].as_array().unwrap();
+    assert_eq!(cases.len(), 3);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let mut object = BindObject::mesh(name);
+        object.selected = true;
+        scene.add_object(object);
+        let mesh = &case["mesh"];
+        let points = mesh["vertices"].as_array().unwrap().iter().map(vec3).collect();
+        let faces = serde_json::from_value(mesh["triangles"].clone()).unwrap();
+        meshes.insert(name.to_owned(), BindMesh::new(points, faces));
+    }
+    let options = BindOptions {
+        split_parts: false, preserve_volume: false, scale_fix: false,
+        improve_twists: true, improve_hips: true, improve_heels: true,
+        ..Default::default()
+    };
+    let outcome = bind_to_rig(
+        &mut scene, &mut state, &mut rig, scale, &mut meshes, &options, &BindPrefs::default(),
+    ).unwrap();
+    assert_eq!(serde_json::json!(outcome.obj_to_skin), capture["order"]);
+    assert_eq!(serde_json::json!(scene.active), capture["active"]);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let mesh = &meshes[name].mesh;
+        assert_eq!(serde_json::json!(scene.objects[name].parent), case["parent"]);
+        assert_eq!(serde_json::json!(mesh.groups), case["groups"]);
+        assert_rows(name, &mesh_rows(mesh), &fixture_rows(case));
+    }
+}
+
+#[test]
 fn bind_flow_matches_blender_heat_fixture() {
     let heat_root: Value = serde_json::from_slice(HEAT_FIXTURE).expect("热权重夹具 JSON");
     let default_case = pipeline_default();
@@ -258,6 +416,146 @@ fn bind_flow_matches_blender_heat_fixture() {
         assert_scene(id, &scene, &case["scene"]);
         assert_state(id, &state, &outcome, &case["state"]);
     }
+}
+
+#[test]
+fn selected_vertices_match_blender_restore_and_clean() {
+    check_selection(false, include_bytes!("../../../../../../assets/arp/bind_selected_fixture.json"));
+}
+
+#[test]
+fn selected_bones_match_blender_heat() {
+    check_selection(true, include_bytes!("../../../../../../assets/arp/bind_selected_bones_fixture.json"));
+}
+
+#[test]
+fn combined_selection_at_highres_threshold_matches_blender() {
+    check_selection(true, include_bytes!("../../../../../../assets/arp/bind_combined_selection_fixture.json"));
+}
+
+fn check_selection(bones: bool, fixture: &[u8]) {
+    let expected: Value = serde_json::from_slice(fixture).unwrap();
+    check_mask(bones, &expected, None);
+}
+
+#[test]
+fn sharp_selection_matches_blender() {
+    check_voxel_masks("sharp", super::bind_voxels::PseudoVoxelsType::Sharp);
+}
+
+#[cfg(arp_openvdb)]
+#[test]
+fn voxel_selection_matches_blender() {
+    check_voxel_masks("voxel", super::bind_voxels::PseudoVoxelsType::Voxel);
+}
+
+fn check_voxel_masks(key: &str, method: super::bind_voxels::PseudoVoxelsType) {
+    let data: Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/voxel_selection_fixture.json"
+    )).unwrap();
+    let cases = data[key].as_array().unwrap();
+    assert_eq!(cases.len(), 3);
+    for (i, case) in cases.iter().enumerate() {
+        check_mask(i != 0, case, Some(method));
+    }
+}
+
+fn check_mask(bones: bool, expected: &Value, method: Option<super::bind_voxels::PseudoVoxelsType>) {
+    let combined = expected["threshold"].is_number();
+    let base: Value = serde_json::from_slice(HEAT_FIXTURE).unwrap();
+    let id = if combined { "heat_split_improve" } else { "heat_only" };
+    let case = base["cases"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap();
+    let input = pipeline_default();
+    let scale = input["rig_scale"].as_f64().unwrap() as f32;
+    let mut rig = build_case_rig(&input);
+    let mut scene = build_scene(scale);
+    scene.collections = build_collections(&case["scene"]);
+    let mut entry = BindMesh::new(
+        case["mesh"]["vertices"].as_array().unwrap().iter().map(vec3).collect(),
+        serde_json::from_value(case["mesh"]["triangles"].clone()).unwrap(),
+    );
+    if let Some(method) = method {
+        scene.engine = BindEngine::PseudoVoxels;
+        scene.voxel_type = method;
+        scene.voxel_resolution = 6;
+    }
+    if bones {
+        scene.selected_pose_bones = Some(["root.x", "foot.l", "foot.r"].map(String::from).into());
+    }
+    if !bones || combined {
+        entry.selection = Some((0..entry.mesh.vertices.len()).map(|i| i % 2 == 0).collect());
+        let group = entry.mesh.ensure_group(expected["groups"][0].as_str().unwrap());
+        for (i, w) in [(0, 0.75), (1, 0.75), (3, 0.005)] {
+            entry.mesh.memberships[i].push((group, w));
+        }
+    }
+    let mut meshes = BTreeMap::from([("skin_body".to_owned(), entry)]);
+    let options = BindOptions {
+        selected_bones: bones,
+        selected_vertices: !bones || combined,
+        split_parts: combined,
+        preserve_volume: false,
+        improve_twists: combined,
+        improve_hips: combined,
+        improve_heels: combined,
+        optimize_highres: combined,
+        highres_threshold: expected["threshold"].as_i64().unwrap_or(70_000) as i32,
+        ..Default::default()
+    };
+    bind_to_rig(&mut scene, &mut BindState::default(), &mut rig, scale,
+        &mut meshes, &options, &BindPrefs::default()).unwrap();
+    let result = &meshes["skin_body"].mesh;
+    assert_eq!(serde_json::json!(result.groups), expected["groups"]);
+    assert_rows("selected", &mesh_rows(result), &fixture_rows(&expected));
+}
+
+#[cfg(arp_openvdb)]
+#[test]
+fn voxel_binding_matches_blender() {
+    use super::bind_voxels::PseudoVoxelsType;
+    check_voxel_binding(PseudoVoxelsType::Voxel, 3, 37_312, 37_310, include_bytes!("../../../../../../assets/arp/bind_vdb_fixture.json"));
+    check_voxel_binding(PseudoVoxelsType::Voxel, 5, 35_166, 53_446, include_bytes!("../../../../../../assets/arp/bind_vdb_high_fixture.json"));
+}
+
+#[test]
+fn sharp_high_binding_matches_blender() {
+    check_voxel_binding(super::bind_voxels::PseudoVoxelsType::Sharp, 8, 40_911, 66_695,
+        include_bytes!("../../../../../../assets/arp/bind_sharp_high_fixture.json"));
+}
+
+fn check_voxel_binding(remesh_type: super::bind_voxels::PseudoVoxelsType, resolution: i32, vertices: usize, polygons: usize, fixture: &[u8]) {
+    use super::bind_voxels::{bind_voxels, BindVoxelsOptions};
+    use super::weight_mesh::VGroupMesh;
+    let expected: Value = serde_json::from_slice(fixture).unwrap();
+    let input = pipeline_default();
+    let scale = input["rig_scale"].as_f64().unwrap() as f32;
+    let mut rig = build_case_rig(&input);
+    let twists = TwistInputs::from_rig(&rig);
+    let mesh = &expected["mesh"];
+    let points = mesh["vertices"].as_array().unwrap().iter().map(vec3).collect();
+    let faces: Vec<Vec<u32>> = serde_json::from_value(mesh["triangles"].clone()).unwrap();
+    let edges: Vec<_> = faces.iter().flat_map(|f| [[f[0],f[1]],[f[1],f[2]],[f[2],f[0]]]).collect();
+    let opts = BindVoxelsOptions {
+        remesh_type, resolution,
+        improve_twists: true, improve_hips: true, improve_heels: true,
+    };
+    let result = bind_voxels(VGroupMesh::new(points), &faces, &edges, &mut rig, scale, &opts, &twists).unwrap();
+    assert_eq!(result.voxelized.vertices.len(), vertices);
+    assert_eq!(result.voxelized_faces.len(), polygons);
+    assert_eq!(serde_json::json!(result.skin.groups), expected["groups"]);
+    let got = mesh_rows(&result.skin);
+    let want = fixture_rows(&expected);
+    assert_rows(&format!("{remesh_type:?} res={resolution}"), &got, &want);
+    let mut peak = 0f32;
+    for (a,b) in got.iter().zip(&want) {
+        assert!(a.keys().eq(b.keys()));
+        for (k,w) in a {
+            let delta = (w - b[k]).abs();
+            assert!(delta <= 1e-5, "{k}: {delta}");
+            peak = peak.max(delta);
+        }
+    }
+    eprintln!("{remesh_type:?} final weights peak {peak:e}");
 }
 
 #[test]
@@ -337,7 +635,7 @@ fn bind_prepare_proxy_localizes_and_sets_state() {
 }
 
 #[test]
-fn bind_to_rig_rejects_unimplemented_option_branches() {
+fn bind_to_rig_rejects_missing_inputs_and_unsupported_paths() {
     let default_case = pipeline_default();
     let rig_scale = default_case["rig_scale"].as_f64().unwrap() as f32;
     let attempt = |mutate: &dyn Fn(&mut BindScene, &mut BindOptions)| {
@@ -364,8 +662,16 @@ fn bind_to_rig_rejects_unimplemented_option_branches() {
     assert!(attempt(&|_, o| o.apply_shape_keys = true).contains("Apply Shape Keys"));
     assert!(attempt(&|_, o| o.selected_bones = true).contains("Selected Bones"));
     assert!(attempt(&|_, o| o.selected_vertices = true).contains("Selected Vertices"));
-    assert!(attempt(&|_, o| o.optimize_highres = true).contains("Optimize High Res"));
-    assert!(attempt(&|scene, _| scene.engine = BindEngine::PseudoVoxels).contains("HEAT_MAP"));
+    assert_eq!(BindOptions::default().highres_threshold, 70_000);
+    assert!(attempt(&|_, o| {
+        o.optimize_highres = true;
+        o.highres_threshold = -1;
+    }).contains("Decimate"));
+    assert!(attempt(&|scene, _| scene.engine = BindEngine::PseudoVoxels).contains("网格无效"));
+    assert!(attempt(&|scene, _| {
+        scene.engine = BindEngine::PseudoVoxels;
+        scene.voxel_resolution = 13;
+    }).contains("精度越界"));
 }
 
 #[test]

@@ -218,3 +218,98 @@ fn cli_scene_reports_logical_and_physical_gpu_assets() {
     assert!(json.contains("\"index_buffers\":1"), "{json}");
     assert!(json.contains("\"textures\":1"), "{json}");
 }
+
+fn run_scene_cli(
+    asset: &std::path::Path,
+    extra: &[&str],
+    output: &std::path::Path,
+    report: &std::path::Path,
+) -> std::process::Output {
+    let asset_arg = format!("alpha={}", asset.display());
+    Command::new(env!("CARGO_BIN_EXE_stage"))
+        .args([
+            "--headless",
+            "--size",
+            "32x18",
+            "--asset",
+            &asset_arg,
+            "--instance",
+            "obj=alpha",
+            "--output",
+        ])
+        .arg(output)
+        .arg("--report")
+        .arg(report)
+        .args(extra)
+        .output()
+        .expect("启动 stage 二进制失败")
+}
+
+fn dot_entries(directory: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn cli_scene_outputs_commit_together_and_similar_prefix_is_not_conflict() {
+    let run = TestRunDir::acquire("r2-scene-outputs");
+    let path = run.file("pair.glb");
+    write_pair_glb(&path, &png_fixture()).unwrap();
+    let output = run.file("scene.png");
+    let report = run.file("scene.png.report.json");
+
+    let result = run_scene_cli(&path, &[], &output, &report);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(0), "{stderr}");
+    assert!(fs::read(&output).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+    let json = fs::read_to_string(&report).unwrap();
+    assert!(json.contains("\"logical_assets\":1"), "{json}");
+    assert!(dot_entries(run.path()).is_empty(), "不应残留临时文件");
+
+    let missing = run.file("missing.png");
+    let failed_output = run.file("compare-failed.png");
+    let failed_report = run.file("compare-failed.json");
+    let compare_arg = missing.display().to_string();
+    let failed = run_scene_cli(
+        &path,
+        &["--compare", compare_arg.as_str()],
+        &failed_output,
+        &failed_report,
+    );
+    let failed_stderr = String::from_utf8_lossy(&failed.stderr);
+    assert_eq!(failed.status.code(), Some(1), "{failed_stderr}");
+    assert!(
+        failed_stderr.contains("读取") || failed_stderr.contains("比较"),
+        "{failed_stderr}"
+    );
+    assert!(!failed_output.exists(), "比较失败时不得留下输出 PNG");
+    assert!(!failed_report.exists(), "比较失败时不得留下报告");
+    assert!(dot_entries(run.path()).is_empty(), "失败也不应残留临时文件");
+}
+
+#[cfg(windows)]
+#[test]
+fn cli_scene_staging_failure_preserves_existing_output() {
+    let run = TestRunDir::acquire("r2-scene-stage-fail");
+    let path = run.file("pair.glb");
+    write_pair_glb(&path, &png_fixture()).unwrap();
+    let output = run.file("existing.png");
+    fs::write(&output, b"old-output").unwrap();
+    let bad_report = run.file("bad?.json");
+
+    let result = run_scene_cli(&path, &[], &output, &bad_report);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    assert_eq!(
+        fs::read(&output).unwrap(),
+        b"old-output",
+        "暂存报告失败时旧输出必须保持不变"
+    );
+    assert!(!bad_report.exists());
+    assert!(dot_entries(run.path()).is_empty(), "失败后应清理临时文件");
+}

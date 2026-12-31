@@ -9,6 +9,7 @@ edition = "2024"
 # headless verification path never has to link the GUI stack.
 
 [dependencies]
+indexmap = "2"
 anyhow = "1.0.105"
 bytemuck = { version = "1.25.0", features = ["derive"] }
 glam = { version = "0.30.9", features = ["bytemuck"] }

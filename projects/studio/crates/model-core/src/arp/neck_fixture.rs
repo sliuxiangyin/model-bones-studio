@@ -1,5 +1,5 @@
 //! 与后台 Blender 原版 _set_skeleton + set_neck 颈部参数矩阵夹具（assets/arp/neck_fixture.json）对照。
-//! 只对照参考骨与 use_deform 变形骨；控制器（c_subneck_*、c_neck_master、*_twist_tar）不建模。
+//! 切换夹具另对照分段控制骨和主控的编辑骨状态。
 
 use super::edit_rig::EditRig;
 use super::smart_skeleton::{
@@ -92,6 +92,39 @@ fn assert_case(case: &Value, case_id: &str) {
         }
     }
     assert!(compared >= 8, "{case_id}: 对照骨骼数量异常 {compared}");
+}
+
+#[test]
+fn neck_switch_matches_blender_edit_bones() {
+    let bytes = include_bytes!("../../../../../../assets/arp/neck_switch_fixture.json");
+    let snapshots: Vec<Value> = serde_json::from_slice(bytes).unwrap();
+    let mut rig = EditRig::from_template();
+    for (name, b) in snapshots[0].as_object().unwrap() {
+        rig.set_state_raw(rig.index_of(name).unwrap(), vec3(&b["head"]), vec3(&b["tail"]),
+            b["roll"].as_f64().unwrap() as f32, b["connect"].as_bool().unwrap(),
+            b["deform"].as_bool().unwrap(), b["parent"].as_str());
+    }
+    rig.rebuild_children();
+    let changes = [(3, false), (3, true), (4, false), (2, false), (1, false)];
+    assert_eq!(snapshots.len(), changes.len() + 1);
+    for ((count, twist), snapshot) in changes.into_iter().zip(&snapshots[1..]) {
+        super::neck::set_neck(&mut rig, count, twist).unwrap();
+        for (name, b) in snapshot.as_object().unwrap() {
+            let id = rig.index_of(name).unwrap();
+            let got = rig.bone(id);
+            let label = format!("{count} {twist} {name}");
+            assert_eq!(got.parent.map(|i| rig.bone(i).name.as_str()), b["parent"].as_str(), "{label}");
+            assert_eq!(got.deform, b["deform"].as_bool().unwrap(), "{label}");
+            assert_eq!(got.connect, b["connect"].as_bool().unwrap(), "{label}");
+            assert_vec3(&label, got.head, vec3(&b["head"]), POS_TOL);
+            assert_vec3(&label, got.tail, vec3(&b["tail"]), POS_TOL);
+            assert_vec3(&label, rig.x_axis(id), vec3(&b["x_axis"]), AXIS_TOL);
+            assert_vec3(&label, rig.z_axis(id), vec3(&b["z_axis"]), AXIS_TOL);
+        }
+        for b in rig.bones().iter().filter(|b| b.name.contains("subneck_") || b.name == "c_neck_master.x") {
+            assert!(snapshot.get(&b.name).is_some(), "stale {}", b.name);
+        }
+    }
 }
 
 #[test]

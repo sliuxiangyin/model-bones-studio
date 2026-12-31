@@ -1,15 +1,18 @@
-//! 资产上传：把 CPU 资产数据变成顶点缓冲、索引缓冲与基础色纹理。
+//! 资产上传：把 CPU 资产数据变成顶点缓冲、索引缓冲与纹理。
 //!
 //! 上传按资产进行一次，同一资产的多个实例共享同一批 GPU 资源。
+//! 顶点布局是位置、法线、切线、UV 共 48 字节：P1 的无光照着色器只读位置与 UV，
+//! 光照着色器另外读法线与切线；资产缺法线时按三角形面积加权现算。
 
 use anyhow::{Context, Result, ensure};
+use glam::Vec3;
 
 use crate::asset::{AssetData, ImageData, PrimitiveData};
 
 use super::device::GpuContext;
 
-/// 每个顶点的字节数：位置 3×f32 加 UV 2×f32。
-pub const VERTEX_STRIDE: usize = 20;
+/// 每个顶点的字节数：位置 3、法线 3、切线 4、UV 2 个 f32。
+pub const VERTEX_STRIDE: usize = 48;
 
 /// 上传后的一个图元。
 pub struct GpuPrimitive {
@@ -19,6 +22,8 @@ pub struct GpuPrimitive {
     pub index_count: u32,
     pub triangle_count: u64,
     pub material: Option<usize>,
+    /// 顶点缓冲里是否带逐顶点切线；没有时着色器改用屏幕导数求切线空间。
+    pub has_tangents: bool,
 }
 
 /// 上传后的一张纹理。
@@ -141,23 +146,91 @@ fn upload_primitive(
         index_count: u32::try_from(draw_count).context("绘制顶点数超出 u32")?,
         triangle_count: (draw_count / 3) as u64,
         material: primitive.material,
+        has_tangents: primitive
+            .tangents
+            .as_ref()
+            .is_some_and(|list| list.len() == primitive.positions.len()),
     })
 }
 
-/// 顶点字节：位置在前、UV 在后，缺 UV 时填零。
+/// 顶点字节：位置、法线、切线、UV；缺 UV 时填零，缺切线时填 (0,0,0,1)。
 fn vertex_bytes(primitive: &PrimitiveData) -> Vec<u8> {
+    let normals = resolve_normals(primitive);
     let mut bytes = Vec::with_capacity(primitive.positions.len() * VERTEX_STRIDE);
     for (index, position) in primitive.positions.iter().enumerate() {
+        let tangent = primitive
+            .tangents
+            .as_ref()
+            .and_then(|list| list.get(index).copied())
+            .unwrap_or([0.0, 0.0, 0.0, 1.0]);
         let uv = primitive
             .uvs
             .as_ref()
-            .and_then(|uvs| uvs.get(index).copied())
+            .and_then(|list| list.get(index).copied())
             .unwrap_or([0.0, 0.0]);
-        for value in position.iter().chain(uv.iter()) {
+        for value in position
+            .iter()
+            .chain(normals[index].iter())
+            .chain(tangent.iter())
+            .chain(uv.iter())
+        {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
     }
     bytes
+}
+
+/// 逐顶点法线：资产带法线时归一化后使用，否则按三角形面积加权现算。
+fn resolve_normals(primitive: &PrimitiveData) -> Vec<[f32; 3]> {
+    let count = primitive.positions.len();
+    if let Some(normals) = primitive
+        .normals
+        .as_ref()
+        .filter(|list| list.len() == count)
+    {
+        return normals
+            .iter()
+            .map(|normal| normalized_or(*normal))
+            .collect();
+    }
+    let mut accumulated = vec![Vec3::ZERO; count];
+    for [a, b, c] in triangles(primitive) {
+        if a >= count || b >= count || c >= count {
+            continue;
+        }
+        let position = |index: usize| Vec3::from_array(primitive.positions[index]);
+        let face = (position(b) - position(a)).cross(position(c) - position(a));
+        for index in [a, b, c] {
+            accumulated[index] += face;
+        }
+    }
+    accumulated
+        .into_iter()
+        .map(|normal| normalized_or(normal.to_array()))
+        .collect()
+}
+
+/// 图元的三角形顶点下标：有索引按索引，否则按顶点顺序每三个一组。
+fn triangles(primitive: &PrimitiveData) -> Vec<[usize; 3]> {
+    match primitive.indices.as_ref().filter(|list| !list.is_empty()) {
+        Some(indices) => indices
+            .chunks_exact(3)
+            .map(|chunk| [chunk[0] as usize, chunk[1] as usize, chunk[2] as usize])
+            .collect(),
+        None => (0..primitive.positions.len() / 3)
+            .map(|triangle| [triangle * 3, triangle * 3 + 1, triangle * 3 + 2])
+            .collect(),
+    }
+}
+
+/// 归一化；零向量或非有限值退回到 +Y，避免着色器里出现 NaN。
+fn normalized_or(normal: [f32; 3]) -> [f32; 3] {
+    let vector = Vec3::from_array(normal);
+    if vector.is_finite() && vector.length_squared() > 1e-20 {
+        vector.normalize().to_array()
+    } else {
+        [0.0, 1.0, 0.0]
+    }
 }
 
 pub(super) fn create_buffer(
@@ -241,36 +314,101 @@ pub fn create_texture(context: &GpuContext, label: &str, image: &ImageData) -> R
 mod tests {
     use super::*;
 
+    fn floats(bytes: &[u8]) -> Vec<f32> {
+        bytes
+            .chunks_exact(4)
+            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+            .collect()
+    }
+
     #[test]
-    fn vertex_bytes_pack_position_then_uv() {
+    fn vertex_bytes_pack_position_normal_tangent_then_uv() {
         let primitive = PrimitiveData {
             material: None,
             positions: vec![[1.0, 2.0, 3.0]],
-            normals: None,
+            normals: Some(vec![[0.0, 0.0, 2.0]]),
+            tangents: Some(vec![[1.0, 0.0, 0.0, -1.0]]),
             uvs: Some(vec![[0.25, 0.5]]),
             indices: None,
         };
         let bytes = vertex_bytes(&primitive);
         assert_eq!(bytes.len(), VERTEX_STRIDE);
-        let values: Vec<f32> = bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
-            .collect();
-        assert_eq!(values, vec![1.0, 2.0, 3.0, 0.25, 0.5]);
+        assert_eq!(
+            floats(&bytes),
+            vec![1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, -1.0, 0.25, 0.5]
+        );
     }
 
     #[test]
-    fn missing_uv_becomes_zero() {
+    fn missing_uv_and_tangent_become_defaults() {
         let primitive = PrimitiveData {
             material: None,
             positions: vec![[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
-            normals: None,
+            normals: Some(vec![[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]),
+            tangents: None,
             uvs: None,
             indices: None,
         };
         let bytes = vertex_bytes(&primitive);
         assert_eq!(bytes.len(), VERTEX_STRIDE * 2);
-        assert!(bytes[12..20].iter().all(|byte| *byte == 0));
+        let values = floats(&bytes);
+        assert_eq!(&values[6..10], &[0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(&values[10..12], &[0.0, 0.0]);
+    }
+
+    #[test]
+    fn normals_are_computed_from_triangles_when_absent() {
+        // XY 平面上的逆时针三角形，法线应为 +Z。
+        let primitive = PrimitiveData {
+            material: None,
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: None,
+            tangents: None,
+            uvs: None,
+            indices: None,
+        };
+        let values = floats(&vertex_bytes(&primitive));
+        for vertex in 0..3 {
+            let start = vertex * 12;
+            assert_eq!(&values[start + 3..start + 6], &[0.0, 0.0, 1.0]);
+        }
+    }
+
+    #[test]
+    fn indexed_triangles_share_accumulated_normals() {
+        // 两个三角形拼成的方片：共享顶点的法线按面积相加后归一化。
+        let primitive = PrimitiveData {
+            material: None,
+            positions: vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ],
+            normals: None,
+            tangents: None,
+            uvs: None,
+            indices: Some(vec![0, 1, 2, 0, 2, 3]),
+        };
+        let values = floats(&vertex_bytes(&primitive));
+        for vertex in 0..4 {
+            let start = vertex * 12;
+            assert_eq!(&values[start + 3..start + 6], &[0.0, 0.0, 1.0]);
+        }
+    }
+
+    #[test]
+    fn zero_length_normals_fall_back_to_up() {
+        let primitive = PrimitiveData {
+            material: None,
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: Some(vec![[0.0, 0.0, 0.0]; 3]),
+            tangents: None,
+            uvs: None,
+            indices: None,
+        };
+        let values = floats(&vertex_bytes(&primitive));
+        assert_eq!(&values[3..6], &[0.0, 1.0, 0.0]);
     }
 
     #[test]

@@ -131,6 +131,7 @@ pub(super) fn solve(
     faces: &[[u32; 3]],
     offsets: &[usize],
     resolution: i32,
+    force: bool,
 ) -> anyhow::Result<Solution> {
     let requested = std::env::var("MBS_LOCAL_HAND_BIND").as_deref() == Ok("1");
     // Compare against a depth-7 baseline without changing saved plans or production settings.
@@ -150,7 +151,7 @@ pub(super) fn solve(
     }
     let mut h = DefaultHasher::new();
     // Bump when changing solver semantics. Include all fitted bones, B-Bone properties and joined mesh order.
-    ("arp-voxel-v1", scale.to_bits(), resolution, offsets, faces).hash(&mut h);
+    ("arp-voxel-v5-dq-order", scale.to_bits(), resolution, offsets, faces).hash(&mut h);
     if local {
         ("local-long-v1", labels).hash(&mut h);
     }
@@ -165,7 +166,8 @@ pub(super) fn solve(
         "arp-voxel-v1.bin"
     };
     let path = project::data_path(input, project::Group::Cache, file)?;
-    if let Ok(bytes) = std::fs::read(&path)
+    if !force
+        && let Ok(bytes) = std::fs::read(&path)
         && let Some(solution) = decode(&bytes, key, points.len())
     {
         report(input, "已复用 ARP 骨架及蒙皮权重");

@@ -9,12 +9,17 @@ type ContextHandles = (wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue)
 // Only device creation is serialized. Cameras, render targets and mutable buffers
 // remain private to each viewport. A lost device is replaced on the next open.
 fn shared_device() -> Result<ContextHandles> {
-    use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
     static GPU: Mutex<Option<(ContextHandles, Arc<AtomicBool>)>> = Mutex::new(None);
     let mut slot = GPU.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((handles, lost)) = slot.as_ref() {
         if !lost.load(Ordering::Acquire) {
-            if std::env::var_os("MBS_LOAD_PROFILE").is_some() { println!("[load] GPU device reused"); }
+            if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
+                println!("[load] GPU device reused");
+            }
             return Ok(handles.clone());
         }
     }
@@ -22,7 +27,8 @@ fn shared_device() -> Result<ContextHandles> {
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
-    })).context("no compatible WGPU adapter was found")?;
+    }))
+    .context("no compatible WGPU adapter was found")?;
     let caps = adapter.limits();
     let limits = wgpu::Limits {
         max_storage_buffers_per_shader_stage: 5,
@@ -36,7 +42,8 @@ fn shared_device() -> Result<ContextHandles> {
         label: Some("character-preview-device"),
         required_limits: limits,
         ..Default::default()
-    })).context("failed to create WGPU device")?;
+    }))
+    .context("failed to create WGPU device")?;
     let lost = Arc::new(AtomicBool::new(false));
     let flag = lost.clone();
     device.set_device_lost_callback(move |_, _| flag.store(true, Ordering::Release));
@@ -82,16 +89,34 @@ impl GpuRenderer {
     }
 
     /// Capture geometry and GPU buffers must use the same effective partition.
-    pub async fn for_capture(model_path: &Path, size: u32) -> Result<(Self, model_core::loader::LoadedCharacter)> {
+    pub async fn for_capture(
+        model_path: &Path,
+        size: u32,
+    ) -> Result<(Self, model_core::loader::LoadedCharacter)> {
         let mut character = None;
-        let renderer = Self::build_snapshot(model_path, size, size, false, None, Some(&mut character), false).await?;
+        let renderer = Self::build_snapshot(
+            model_path,
+            size,
+            size,
+            false,
+            None,
+            Some(&mut character),
+            false,
+        )
+        .await?;
         Ok((renderer, character.context("缺少取景模型快照")?))
     }
 
     /// Rest-pose detection must also work before the first ARP fit succeeds.
-    pub async fn for_body_detection(path: &Path, width: u32, height: u32) -> Result<(Self, model_core::loader::LoadedCharacter)> {
+    pub async fn for_body_detection(
+        path: &Path,
+        width: u32,
+        height: u32,
+    ) -> Result<(Self, model_core::loader::LoadedCharacter)> {
         let mut character = None;
-        let renderer = Self::build_snapshot(path, width, height, false, None, Some(&mut character), true).await?;
+        let renderer =
+            Self::build_snapshot(path, width, height, false, None, Some(&mut character), true)
+                .await?;
         Ok((renderer, character.context("缺少身体取景模型快照")?))
     }
 
@@ -127,10 +152,12 @@ impl GpuRenderer {
             *slot = Some(loaded.clone());
         }
         // 3.6：视口运行时骨架切 ARP 变形骨 + 非身体部件旧骨闭包。
-        if !detection_only {
+        let foot_rolls = if detection_only {
+            [None; 2]
+        } else {
             model_core::arp::runtime::attach_runtime_rig(model_path, &mut loaded)
-                .context("ARP 运行时骨架挂接失败")?;
-        }
+                .context("ARP 运行时骨架挂接失败")?.foot_rolls
+        };
         let snapshot = defer.then(|| loaded.clone());
         let (sculpt, morph_runtime) = progressive::prepare(&loaded, model_path, defer)?;
         let (face_snap, preview_geometry) = expression_mesh::capture(&loaded);
@@ -139,7 +166,8 @@ impl GpuRenderer {
                 .as_ref()
                 .map_or(0, |runtime| runtime.names.len()),
         );
-        let face_locators = std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
+        let face_locators =
+            std::sync::Arc::new(model_core::loader::mouth::build_faceit_locators(&loaded));
         let LoadedCharacter {
             face_options: _,
             full_skin,
@@ -174,7 +202,8 @@ impl GpuRenderer {
             }),
             "skeleton does not start with the ARP root bone"
         );
-        let rig_bind = RigBind::build(&skeleton);
+        let mut rig_bind = RigBind::build(&skeleton);
+        rig_bind.foot_rolls = foot_rolls;
         let bone_index_by_name: std::collections::HashMap<&str, usize> = skeleton
             .bones
             .iter()
@@ -186,11 +215,14 @@ impl GpuRenderer {
         let (instance, adapter, device, queue) = shared_device()?;
         let info = adapter.get_info();
         let adapter_limits = adapter.limits();
-        let texture_size = model_core::runtime::fit_texture_size(adapter_limits.max_texture_dimension_2d);
+        let texture_size =
+            model_core::runtime::fit_texture_size(adapter_limits.max_texture_dimension_2d);
         println!(
             "viewport: adapter {} - texture limit {} - base-colour cap {}px ({} layers)",
-            info.name, adapter_limits.max_texture_dimension_2d,
-            resources::texture_cap(texture_size, images.len(), defer), images.len()
+            info.name,
+            adapter_limits.max_texture_dimension_2d,
+            resources::texture_cap(texture_size, images.len(), defer),
+            images.len()
         );
 
         let targets::Resources {
@@ -202,12 +234,15 @@ impl GpuRenderer {
             part_texture,
         } = targets::create(&device, width, height);
 
-        let camera_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-camera"),
-            size: std::mem::size_of::<CameraUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let camera_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-camera"),
+                size: std::mem::size_of::<CameraUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-preview-camera-layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -235,24 +270,30 @@ impl GpuRenderer {
         });
         let joints_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("character-preview-joints-layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                // The GPU overlay projection reads the same joint palette.
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    // The GPU overlay projection reads the same joint palette.
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }, full_skin::entry()],
+                full_skin::entry(),
+            ],
         });
-        let joints_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-joints"),
-            size: std::mem::size_of::<JointsUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let joints_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-joints"),
+                size: std::mem::size_of::<JointsUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         let full_skin = full_skin::PreviewSkin::new(&device, &parts, &vertices, full_skin)?;
         let joints_group = full_skin.group(&device, &joints_layout, &joints_buffer);
         // The base-colour texture array and the group that samples it are
@@ -314,12 +355,15 @@ impl GpuRenderer {
         // table is one empty range per vertex, so the shader's morph loop runs
         // zero times and the binding stays mandatory (no optional bind group).
         let vertex_total = vertices.len();
-        let morph_weights_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-morph-weights"),
-            size: std::mem::size_of::<MorphWeightsUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let morph_weights_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-morph-weights"),
+                size: std::mem::size_of::<MorphWeightsUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         let body_slots = crate::service::inspection::body_slots(&parts, &vertices);
         let region_bits = skin_view::region_bits(&display_regions);
         let weight_heat_buffer =
@@ -544,7 +588,15 @@ impl GpuRenderer {
             surface_fxaa_rgba_pipeline,
             surface_fxaa_bgra_pipeline,
             fxaa_group,
-        } = antialias::create(&device, &queue, width, height, &scene, &depth, &camera_buffer);
+        } = antialias::create(
+            &device,
+            &queue,
+            width,
+            height,
+            &scene,
+            &depth,
+            &camera_buffer,
+        );
 
         let outline::Resources {
             outline_buffer,
@@ -565,12 +617,15 @@ impl GpuRenderer {
                 0.0,
             ],
         };
-        let overlay_params_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-overlay-params"),
-            size: std::mem::size_of::<OverlayParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let overlay_params_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-overlay-params"),
+                size: std::mem::size_of::<OverlayParams>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         queue.write_buffer(
             &overlay_params_buffer,
             0,
@@ -633,12 +688,16 @@ impl GpuRenderer {
         );
         let bone_octa_sources = resources::bone_octa_sources(&skeleton);
         let bone_octa_count = bone_octa_sources.len() as u32;
-        let bone_octa_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-bone-octa-sources"),
-            size: (bone_octa_sources.len().max(1) * std::mem::size_of::<BoneOctaSource>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let bone_octa_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-bone-octa-sources"),
+                size: (bone_octa_sources.len().max(1) * std::mem::size_of::<BoneOctaSource>())
+                    as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         if !bone_octa_sources.is_empty() {
             queue.write_buffer(
                 &bone_octa_buffer,
@@ -652,12 +711,15 @@ impl GpuRenderer {
             hide_hi: 0,
             pad: 0,
         };
-        let bone_overlay_params_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-bone-overlay-params"),
-            size: std::mem::size_of::<BoneOverlayParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let bone_overlay_params_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-bone-overlay-params"),
+                size: std::mem::size_of::<BoneOverlayParams>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         queue.write_buffer(
             &bone_overlay_params_buffer,
             0,
@@ -665,33 +727,42 @@ impl GpuRenderer {
         );
         // Screen-space view gizmo: CPU writes 12 NDC quads whenever the camera
         // changes; the overlay pass draws them after the bone/landmark overlay.
-        let gizmo_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-view-gizmo-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64
-                * crate::gizmo::GIZMO_INSTANCE_COUNT.max(512) as u64,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        })?;
+        let gizmo_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-view-gizmo-instances"),
+                size: std::mem::size_of::<OverlayInstance>() as u64
+                    * crate::gizmo::GIZMO_INSTANCE_COUNT.max(512) as u64,
+                usage: wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            },
+        )?;
         // Pose-mode controller overlay: CPU-assembled segments/dots rebuilt only
         // when pose, camera, aspect or overlay state changes.
-        let controller_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-controller-overlay-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64
-                * controllers::CONTROLLER_INSTANCE_CAPACITY as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let controller_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-controller-overlay-instances"),
+                size: std::mem::size_of::<OverlayInstance>() as u64
+                    * controllers::CONTROLLER_INSTANCE_CAPACITY as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         // Editable body/face annotation overlay: CPU-assembled instances rebuilt
         // when the annotation working copy, camera or aspect changes.
-        let annotation_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-annotation-overlay-instances"),
-            size: std::mem::size_of::<OverlayInstance>() as u64
-                * annotations::ANNOTATION_INSTANCE_CAPACITY as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let annotation_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-annotation-overlay-instances"),
+                size: std::mem::size_of::<OverlayInstance>() as u64
+                    * annotations::ANNOTATION_INSTANCE_CAPACITY as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         let bone_overlay_params_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("character-bone-overlay-params-layout"),
@@ -767,44 +838,43 @@ impl GpuRenderer {
                 ],
                 immediate_size: 0,
             });
-        let bone_octa_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("character-bone-octa-pipeline"),
-                layout: Some(&bone_octa_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &bone_octa_shader,
-                    entry_point: Some("vs_bone_octa"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<BoneOctaSource>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-                            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-                            8 => Float32x4, 9 => Float32x4, 10 => Float32x4
-                        ],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &bone_octa_shader,
-                    entry_point: Some("fs_bone_octa"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(alpha_blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
+        let bone_octa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("character-bone-octa-pipeline"),
+            layout: Some(&bone_octa_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &bone_octa_shader,
+                entry_point: Some("vs_bone_octa"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<BoneOctaSource>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+                        4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
+                        8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &bone_octa_shader,
+                entry_point: Some("fs_bone_octa"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(alpha_blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let picking::Resources {
             pick_pipeline,
@@ -814,38 +884,50 @@ impl GpuRenderer {
             pick_readback,
         } = picking::create(&device, &part_view);
 
-        let vertex_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-vertices"),
-            size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let vertex_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-vertices"),
+                size: (vertices.len() * std::mem::size_of::<Vertex>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         queue.write_buffer(&vertex_buffer, 0, bytemuck::cast_slice(&vertices));
-        let index_buffer = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-indices"),
-            size: (indices.len() * std::mem::size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::INDEX
-                | wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
+        let index_buffer = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-indices"),
+                size: (indices.len() * std::mem::size_of::<u32>()) as u64,
+                usage: wgpu::BufferUsages::INDEX
+                    | wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )?;
         queue.write_buffer(&index_buffer, 0, bytemuck::cast_slice(&indices));
 
         let row_bytes = width * 4;
-        let readback = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-readback"),
-            size: u64::from(row_bytes) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        })?;
-        let depth_readback = resources::checked_buffer(&device, &wgpu::BufferDescriptor {
-            label: Some("character-preview-depth-readback"),
-            size: u64::from(row_bytes) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        })?;
+        let readback = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-readback"),
+                size: u64::from(row_bytes) * u64::from(height),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            },
+        )?;
+        let depth_readback = resources::checked_buffer(
+            &device,
+            &wgpu::BufferDescriptor {
+                label: Some("character-preview-depth-readback"),
+                size: u64::from(row_bytes) * u64::from(height),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            },
+        )?;
 
         load_tick.mark("textures+pipelines");
         Ok(Self {
@@ -934,7 +1016,7 @@ impl GpuRenderer {
             blink_marks: vec![],
             controller_buffer,
             controller_count: 0,
-            partition_lines:None,
+            partition_lines: None,
             brush_cursor: None,
             pose_overlay: PoseOverlayState::default(),
             cached_controller_overlay: None,

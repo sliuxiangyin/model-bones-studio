@@ -29,7 +29,7 @@ impl Queue {
                     None => crate::loader::load_glb_with_images(&path),
                 })
                 .map_err(|_| "模型解析线程异常".to_owned())
-                .and_then(|res| res.map_err(|e| format!("模型加载失败：{e:#}")));
+                .and_then(|res| res.map_err(|e| super::load_failure("模型加载失败", e)));
                 let _ = send.send(loaded);
             }
         });
@@ -64,6 +64,21 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_partition_errors_trigger_the_editor() {
+        let other = anyhow::anyhow!("手绘权重加载失败，请确认身体分区");
+        assert!(
+            !super::super::load_failure("加载", other)
+                .starts_with(super::super::PARTITION_REQUIRED)
+        );
+        let selection = anyhow::anyhow!("主体不明确")
+            .context(model_core::loader::partition::NeedsPartition)
+            .context("读取模型");
+        assert!(
+            super::super::load_failure("初始化", selection)
+                .starts_with(super::super::PARTITION_REQUIRED)
+        );
+    }
     #[test]
     fn newer_request_cannot_receive_old_geometry() {
         let (tx, rx) = mpsc::channel();

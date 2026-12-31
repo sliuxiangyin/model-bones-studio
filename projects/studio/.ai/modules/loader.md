@@ -49,7 +49,7 @@ FaceIt 经典凸包入口为 `crates/model-core/src/loader/jaw_hull.rs` 的 `cla
 | `crates/model-core/src/export/tests.rs` | GLB 导出测试：`all_presets_glb_roundtrip`、`blink_normals_round_trip_as_glb_endpoint_deltas`、忽略的 `annotated_shapes_roundtrip` |
 | `crates/model-core/src/export/source_targets.rs` | 展平 GLB 节点层级时保留源形态键：原始节点世界矩阵与方向换算 |
 | `crates/model-core/src/export/verify.rs` | 仅测试：重新打开 Studio 工程包与序列化 GLB 的材质/贴图/二进制、ARP 与 legacy 蒙皮矩阵/权重/形态键位移对照 |
-| `crates/model-core/src/loader/painted.rs` | 手绘权重文件校验、保存、重载和 GLB 副本导出。ARP 手绘层延后到 arp/runtime.rs 挂接完成后应用，覆盖对应多权重行 |
+| `crates/model-core/src/loader/painted.rs` | 手绘权重按唯一骨名重映射，整层预检失败保留原件并拒绝覆盖，迁移首次保存前备份。ARP 手绘层延后到 arp/runtime.rs 挂接完成后应用，覆盖对应多权重行 |
 | `crates/model-core/src/loader/jaw_heat.rs` | `face::jaw_heat::bind` 独立候选，`diffuse` 迭代求解，`smooth_skin` 邻接平滑，`heat_assets` 保留早期对照；`auto_heat_columns` 为 ARP HEAT_MAP 提供每展开骨段一列的 ARMATURE_AUTO 原始解（`source` 距离按 Blender f32 顺序 `len / (0.5 * (cosine + 1.001))`） |
 | `crates/model-core/src/loader/jaw_hull.rs` | `gate` 用 72 点凸包限制面部作用域，`align_eyes` 仅对拟合拒绝且未经人工编辑或确认的眼睑、眼角点使用拟合骨端，仅测试 |
 | `crates/model-core/src/loader/classic_hull.rs` | FaceIt `create_facial_hull`：Bullet 扇形顺序、Blender `join_triangles`、MEDIAN_POINT 缩放与合面/最近面判定 |

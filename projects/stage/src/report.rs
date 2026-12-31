@@ -9,8 +9,9 @@ use glam::{Mat4, Vec3};
 use stage::{
     asset::AssetData,
     camera::Camera,
+    environment::DaylightEval,
     image_io,
-    render::{BackendInfo, GpuResourceStats, RenderStats},
+    render::{BackendInfo, GpuResourceStats, LitStats, RenderStats},
     scene::{Aabb, SceneSnapshot},
 };
 
@@ -45,6 +46,27 @@ pub struct CompareReport {
     pub bbox: Option<[u32; 4]>,
 }
 
+/// 自动昼夜参数报告；仅环境里显式配置了 `daylight` 时写出。
+pub struct DaylightReport {
+    pub enabled: bool,
+    pub preset: &'static str,
+    /// `--time`（开发固定时刻）或 `host`（宿主本地时间）。
+    pub time_source: Option<&'static str>,
+    /// 自动开启且取得时间样本时的求值结果。
+    pub eval: Option<DaylightEval>,
+}
+
+/// 灯光与环境配置的报告条目：走哪条路径、配置摘要、HDRI 与未解释项。
+pub struct LightingReport {
+    /// 是否走光照路径。
+    pub lit: bool,
+    pub summary: String,
+    pub hdri: Option<String>,
+    pub ignored: Vec<String>,
+    /// 自动昼夜参数；旧场景未配置时为 None 且不写 JSON 字段。
+    pub daylight: Option<DaylightReport>,
+}
+
 /// 一次场景绘制的全部报告输入。
 pub struct SceneReport<'a> {
     pub backend: &'a BackendInfo,
@@ -57,6 +79,7 @@ pub struct SceneReport<'a> {
     pub gpu: GpuResourceStats,
     pub render: RenderStats,
     pub reverse_order: bool,
+    pub lighting: &'a LightingReport,
     pub output: &'a Path,
     pub png_bytes: usize,
     pub frame_hash: u64,
@@ -154,6 +177,17 @@ fn push_f32(out: &mut String, value: f32) {
     } else {
         out.push_str("null");
     }
+}
+
+fn push_vec3_array(out: &mut String, value: [f32; 3]) {
+    out.push('[');
+    for (index, component) in value.into_iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        push_f32(out, component);
+    }
+    out.push(']');
 }
 
 fn push_vec3(out: &mut String, value: Vec3) {
@@ -313,7 +347,10 @@ fn push_instances(out: &mut String, report: &SceneReport<'_>) {
         out.push_str("{\"id\":");
         push_string(out, instance.id.as_str());
         out.push_str(",\"asset\":");
-        push_string(out, instance.asset.as_str());
+        match &instance.asset {
+            Some(asset) => push_string(out, asset.as_str()),
+            None => out.push_str("null"),
+        }
         out.push_str(",\"parent\":");
         match &instance.parent {
             Some(parent) => push_string(out, parent.as_str()),
@@ -421,6 +458,74 @@ fn push_render(out: &mut String, render: &RenderStats, reverse_order: bool) {
     );
 }
 
+/// 光照路径的计数；走无光照路径时为 null。
+fn push_lit(out: &mut String, lit: Option<&LitStats>) {
+    out.push_str(",\"lit\":");
+    match lit {
+        Some(stats) => {
+            let _ = write!(
+                out,
+                "{{\"lights\":{},\"lights_dropped\":{},\"shadow_lights\":{},\"shadow_passes\":{},\"shadow_dropped\":{},\"opaque_draws\":{},\"mask_draws\":{},\"blend_draws\":{},\"environment\":{},\"samples\":{}}}",
+                stats.lights,
+                stats.lights_dropped,
+                stats.shadow_lights,
+                stats.shadow_passes,
+                stats.shadow_dropped,
+                stats.opaque_draws,
+                stats.mask_draws,
+                stats.blend_draws,
+                stats.environment,
+                stats.samples
+            );
+        }
+        None => out.push_str("null"),
+    }
+}
+
+/// 灯光与环境配置。
+fn push_lighting(out: &mut String, lighting: &LightingReport) {
+    let _ = write!(
+        out,
+        ",\"lighting\":{{\"path\":\"{}\",\"summary\":",
+        if lighting.lit { "lit" } else { "unlit" }
+    );
+    push_string(out, &lighting.summary);
+    out.push_str(",\"hdri\":");
+    match &lighting.hdri {
+        Some(path) => push_string(out, path),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"ignored\":");
+    push_list(out, &lighting.ignored);
+    if let Some(daylight) = &lighting.daylight {
+        out.push_str(",\"daylight\":{\"enabled\":");
+        out.push_str(if daylight.enabled { "true" } else { "false" });
+        out.push_str(",\"preset\":");
+        push_string(out, daylight.preset);
+        if let Some(eval) = &daylight.eval {
+            out.push_str(",\"time\":");
+            push_string(out, &eval.time.format());
+            out.push_str(",\"time_source\":");
+            match daylight.time_source {
+                Some(source) => push_string(out, source),
+                None => out.push_str("null"),
+            }
+            out.push_str(",\"direction\":");
+            push_vec3_array(out, eval.direction);
+            out.push_str(",\"intensity\":");
+            push_f32(out, eval.intensity);
+            out.push_str(",\"kelvin\":");
+            push_f32(out, eval.kelvin);
+            out.push_str(",\"color\":");
+            push_vec3_array(out, eval.color);
+            out.push_str(",\"elevation_deg\":");
+            push_f32(out, eval.elevation_deg);
+        }
+        out.push('}');
+    }
+    out.push('}');
+}
+
 /// 输出图片路径、字节数与帧哈希。
 fn push_image(out: &mut String, output: &Path, png_bytes: usize, frame_hash: u64) {
     out.push_str(",\"image\":{\"path\":");
@@ -469,6 +574,8 @@ pub fn scene_report_json(report: &SceneReport<'_>) -> String {
     push_reloads(&mut out, report.reloads);
     push_gpu(&mut out, &report.gpu);
     push_render(&mut out, &report.render, report.reverse_order);
+    push_lit(&mut out, report.render.lit.as_ref());
+    push_lighting(&mut out, report.lighting);
     push_image(&mut out, report.output, report.png_bytes, report.frame_hash);
     push_compare(&mut out, report.compare);
     out.push('}');

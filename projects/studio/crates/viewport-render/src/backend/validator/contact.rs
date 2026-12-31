@@ -47,7 +47,8 @@ pub(super) fn check(
     historical: &JointsUniform,
     group: &str,
     names: &[&str],
-) {
+) -> Vec<(usize, usize)> {
+    let mut counts = Vec::new();
     let mut pos: Vec<_> = m.v.iter().map(|v| v.p).collect();
     let mut vertices = BTreeSet::new();
     for &i in body.iter().chain(ids) {
@@ -118,6 +119,7 @@ pub(super) fn check(
             .copied()
             .filter(|&(a, b)| folded(faces(&pos, a), faces(&pos, b)))
             .collect();
+        counts.push((hit.difference(&rest).count(), sharp.len()));
         if k > pal.len() {
             eprintln!(
                 "contact {group} rest={} unique={} new={} poses={poses} faceposes={n} worst={:?} folds={}/{} history={} historyfold={}",
@@ -140,6 +142,7 @@ pub(super) fn check(
         all.extend(hit);
         folds.extend(sharp);
     }
+    counts
 }
 #[test]
 fn crossing_and_fold() {

@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use crate::environment::LocalTimeSample;
+
 use super::{CliError, parse_output, parse_size};
 
 /// 场景装配操作，按出现顺序应用。
@@ -46,6 +48,14 @@ pub struct SceneArgs {
     pub report: Option<PathBuf>,
     /// 与已有 PNG 逐像素比较，用于前后图核对。
     pub compare: Option<PathBuf>,
+    /// 灯光条目（原始 JSON 对象），按出现顺序组成 lights 数组。
+    pub lights: Vec<serde_json::Value>,
+    /// 环境对象（原始 JSON 对象）；缺省为空对象。
+    pub environment: Option<serde_json::Value>,
+    /// 光照路径的多重采样数：1 或 4。
+    pub sample_count: u32,
+    /// 开发固定时间样本；仅自动昼夜启用时参与求值，缺省取宿主本地时间。
+    pub time: Option<LocalTimeSample>,
 }
 
 /// 一次资产检查所需的参数。
@@ -70,6 +80,10 @@ const SCENE_FLAGS: &[&str] = &[
     "--view-dir",
     "--report",
     "--compare",
+    "--light",
+    "--env",
+    "--msaa",
+    "--time",
 ];
 
 /// 参数是否属于场景模式。
@@ -118,6 +132,16 @@ fn parse_vec3(flag: &str, value: &str) -> Result<[f32; 3], CliError> {
     ])
 }
 
+/// 解析一个 JSON 对象；解析失败或不是对象都返回参数错误。
+fn parse_json_object(flag: &str, value: &str) -> Result<serde_json::Value, CliError> {
+    let parsed: serde_json::Value = serde_json::from_str(value)
+        .map_err(|error| CliError(format!("{flag} 需要合法 JSON：{error}")))?;
+    if !parsed.is_object() {
+        return Err(CliError(format!("{flag} 需要 JSON 对象，收到 {value}")));
+    }
+    Ok(parsed)
+}
+
 /// 解析 `实例ID=tx,ty,tz,yaw,sx,sy,sz`。
 fn parse_transform(flag: &str, value: &str) -> Result<SceneOp, CliError> {
     let (id, rest) = split_pair(flag, value)?;
@@ -152,6 +176,10 @@ struct SceneParser {
     view_direction: Option<[f32; 3]>,
     report: Option<PathBuf>,
     compare: Option<PathBuf>,
+    lights: Vec<serde_json::Value>,
+    environment: Option<serde_json::Value>,
+    sample_count: u32,
+    time: Option<LocalTimeSample>,
 }
 
 impl Default for SceneParser {
@@ -168,6 +196,10 @@ impl Default for SceneParser {
             view_direction: None,
             report: None,
             compare: None,
+            lights: Vec::new(),
+            environment: None,
+            sample_count: 1,
+            time: None,
         }
     }
 }
@@ -187,6 +219,18 @@ impl SceneParser {
                 self.apply_view(arg, args)
             }
             "--report" | "--compare" => self.apply_extra_output(arg, args),
+            "--light" | "--env" | "--msaa" => self.apply_lighting(arg, args),
+            "--time" => {
+                if self.time.is_some() {
+                    return Err(CliError("--time 重复".into()));
+                }
+                let value = next_value(args, "--time")?;
+                self.time = Some(
+                    LocalTimeSample::parse(&value)
+                        .map_err(|error| CliError(format!("--time 时间规格无效：{error:#}")))?,
+                );
+                Ok(())
+            }
             other => Err(CliError(format!("未知参数 {other}"))),
         }
     }
@@ -321,6 +365,35 @@ impl SceneParser {
         Ok(())
     }
 
+    /// 灯光条目、环境对象与多重采样。
+    fn apply_lighting<I>(&mut self, arg: &str, args: &mut I) -> Result<(), CliError>
+    where
+        I: Iterator<Item = String>,
+    {
+        match arg {
+            "--light" => {
+                let value = next_value(args, "--light")?;
+                self.lights.push(parse_json_object("--light", &value)?);
+            }
+            "--env" => {
+                if self.environment.is_some() {
+                    return Err(CliError("--env 重复".into()));
+                }
+                let value = next_value(args, "--env")?;
+                self.environment = Some(parse_json_object("--env", &value)?);
+            }
+            _ => {
+                let value = next_value(args, "--msaa")?;
+                self.sample_count = value
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|samples| *samples == 1 || *samples == 4)
+                    .ok_or_else(|| CliError(format!("--msaa 只接受 1 或 4，收到 {value}")))?;
+            }
+        }
+        Ok(())
+    }
+
     /// 收尾校验并组装参数。
     fn finish(self) -> Result<SceneArgs, CliError> {
         if !self.headless {
@@ -348,6 +421,10 @@ impl SceneParser {
             view_direction: self.view_direction,
             report: self.report,
             compare: self.compare,
+            lights: self.lights,
+            environment: self.environment,
+            sample_count: self.sample_count,
+            time: self.time,
         })
     }
 }
@@ -538,7 +615,52 @@ mod tests {
     fn scene_flags_are_recognised() {
         assert!(is_scene_flag("--asset"));
         assert!(is_scene_flag("--reverse-order"));
+        assert!(is_scene_flag("--light"));
+        assert!(is_scene_flag("--env"));
+        assert!(is_scene_flag("--msaa"));
         assert!(!is_scene_flag("--headless"));
         assert!(!is_scene_flag("--inspect"));
+    }
+
+    #[test]
+    fn lights_environment_and_msaa_are_parsed() {
+        let parsed = scene(&base(&[
+            "--light",
+            "{\"id\":\"sun\",\"kind\":\"directional\",\"intensity\":2.0}",
+            "--light",
+            "{\"id\":\"bulb\",\"kind\":\"point\"}",
+            "--env",
+            "{\"hdri\":\"env/a.hdr\",\"background\":{\"enabled\":true}}",
+            "--msaa",
+            "4",
+        ]));
+        assert_eq!(parsed.lights.len(), 2);
+        assert_eq!(parsed.lights[0]["id"], serde_json::json!("sun"));
+        assert_eq!(parsed.lights[1]["kind"], serde_json::json!("point"));
+        assert_eq!(
+            parsed
+                .environment
+                .as_ref()
+                .map(|value| value["hdri"].clone()),
+            Some(serde_json::json!("env/a.hdr"))
+        );
+        assert_eq!(parsed.sample_count, 4);
+    }
+
+    #[test]
+    fn lighting_arguments_are_validated() {
+        assert!(scene_error(&base(&["--light", "not json"])).contains("合法 JSON"));
+        assert!(scene_error(&base(&["--light", "[1,2]"])).contains("JSON 对象"));
+        assert!(scene_error(&base(&["--env", "{}", "--env", "{}"])).contains("重复"));
+        assert!(scene_error(&base(&["--msaa", "2"])).contains("--msaa"));
+        assert!(scene_error(&base(&["--msaa", "x"])).contains("--msaa"));
+    }
+
+    #[test]
+    fn lighting_defaults_keep_the_unlit_path() {
+        let parsed = scene(&base(&[]));
+        assert!(parsed.lights.is_empty());
+        assert!(parsed.environment.is_none());
+        assert_eq!(parsed.sample_count, 1);
     }
 }

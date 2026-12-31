@@ -191,7 +191,10 @@ impl AnnotationOverlayState {
         let mut controls = Controls::for_set(self.expression_set, &names);
         let pose = self.preview_pose()?.label.as_str();
         if pose != "neutral" {
-            ControlRig::embedded().ok()?.set(&mut controls, pose, 1.).ok()?;
+            ControlRig::embedded()
+                .ok()?
+                .set(&mut controls, pose, 1.)
+                .ok()?;
         }
         Some(controls)
     }
@@ -199,22 +202,41 @@ impl AnnotationOverlayState {
     /// Active axis comes last so it draws on top and wins exact distance ties.
     pub fn control_axes(&self) -> Vec<(String, model_core::face::control_rig::ControlHandle)> {
         let mut axes = Vec::new();
-        let Some(layout) = self.control_layout.as_ref().filter(|_| self.visible && self.show_face) else { return axes };
+        let Some(layout) = self
+            .control_layout
+            .as_ref()
+            .filter(|_| self.visible && self.show_face)
+        else {
+            return axes;
+        };
         let active = self.active_control_name();
         if let (Some(c), Some(names)) = (&self.preview_controls, self.preview_names()) {
             for name in names.iter().skip(1) {
-                if active.as_ref() != Some(name) && let Some(h) = layout.axis_handle(c, name) {
+                if active.as_ref() != Some(name)
+                    && let Some(h) = layout.axis_handle(c, name)
+                {
                     axes.push((name.clone(), h));
                 }
             }
         }
-        if let Some(name) = active && let Some(c) = self.effective_controls() && let Some(h) = layout.axis_handle(&c, &name) {
-            axes.push((name,h));
+        if let Some(name) = active
+            && let Some(c) = self.effective_controls()
+            && let Some(h) = layout.axis_handle(&c, &name)
+        {
+            axes.push((name, h));
         }
-        axes.retain(|(n,_)|layout.collection_visible(n,&self.rig_config));
-        if let Some(c)=&self.preview_controls {
-            if !self.rig_config.hidden.contains("Special"){axes.extend(layout.gaze_axes(c));}
-            if !self.rig_config.hidden.contains("Sliders") {for (i,s) in self.rig_config.sliders.iter().enumerate(){if let Some(h)=layout.slider_handle(c,i,s){axes.push((format!("@s{i}"),h));}}}
+        axes.retain(|(n, _)| layout.collection_visible(n, &self.rig_config));
+        if let Some(c) = &self.preview_controls {
+            if !self.rig_config.hidden.contains("Special") {
+                axes.extend(layout.gaze_axes(c));
+            }
+            if !self.rig_config.hidden.contains("Sliders") {
+                for (i, s) in self.rig_config.sliders.iter().enumerate() {
+                    if let Some(h) = layout.slider_handle(c, i, s) {
+                        axes.push((format!("@s{i}"), h));
+                    }
+                }
+            }
         }
         axes
     }
@@ -276,7 +298,7 @@ impl AnnotationOverlayState {
             return false;
         }
         self.preview_index = 0;
-        self.rig_config=Default::default();
+        self.rig_config = Default::default();
         self.control_layout = None;
         self.control_drag = None;
         self.control_selected = None;
@@ -313,19 +335,31 @@ impl AnnotationOverlayState {
         true
     }
 
-    pub fn set_shape_mix(&mut self, weights: std::collections::BTreeMap<String, f32>, mixed: Option<MorphRuntime>) {
+    pub fn set_shape_mix(
+        &mut self,
+        weights: std::collections::BTreeMap<String, f32>,
+        mixed: Option<MorphRuntime>,
+    ) {
         self.shape_weights = weights;
         self.mixed_preview = mixed.map(|r| PreviewMesh(Arc::new(r)));
         self.touch();
     }
 
     pub fn adjust_shape(&mut self, name: &str, value: f32) -> bool {
-        if self.saved_shape_sets.is_empty() || !value.is_finite() || name == "neutral"
-            || !self.preview_names().is_some_and(|names| names.iter().any(|n| n == name)) {
+        if self.saved_shape_sets.is_empty()
+            || !value.is_finite()
+            || name == "neutral"
+            || !self
+                .preview_names()
+                .is_some_and(|names| names.iter().any(|n| n == name))
+        {
             return false;
         }
-        if value <= 0. { self.shape_weights.remove(name); }
-        else { self.shape_weights.insert(name.to_owned(), value.min(1.)); }
+        if value <= 0. {
+            self.shape_weights.remove(name);
+        } else {
+            self.shape_weights.insert(name.to_owned(), value.min(1.));
+        }
         self.preview_index = 0;
         self.preview_controls = None;
         self.control_drag = None;
@@ -336,7 +370,7 @@ impl AnnotationOverlayState {
     }
 
     pub fn clear_face_preview(&mut self) {
-        self.rig_config=Default::default();
+        self.rig_config = Default::default();
         self.control_layout = None;
         self.control_drag = None;
         self.control_selected = None;

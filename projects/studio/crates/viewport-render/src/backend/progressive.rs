@@ -8,7 +8,11 @@ use std::sync::{
 };
 use std::thread;
 
-pub(super) type Textures = (super::shared_color::SharedColor, wgpu::BindGroup, DeferredLight);
+pub(super) type Textures = (
+    super::shared_color::SharedColor,
+    wgpu::BindGroup,
+    DeferredLight,
+);
 type Shapes = (
     Option<Arc<Mutex<sculpt::StudioSculpt>>>,
     Option<MorphRuntime>,
@@ -68,7 +72,9 @@ pub(super) struct TextureJob {
 }
 fn texture_cache(path: &Path) -> Option<PathBuf> {
     use model_core::project::{Group, data_dir};
-    data_dir(path, Group::Cache).ok().map(|dir| dir.join("textures"))
+    data_dir(path, Group::Cache)
+        .ok()
+        .map(|dir| dir.join("textures"))
 }
 
 impl TextureJob {
@@ -140,15 +146,20 @@ impl TextureJob {
         parts: &[model_core::loader::MeshPart],
         stop: &AtomicBool,
     ) -> Result<Textures> {
-        let limit = resources::texture_cap(self.device.limits().max_texture_dimension_2d, ids.len(), true);
-        let (size, pixels) =
-            model_core::loader::cached_layers(&file, &ids, limit, cache, || {
-                stop.load(Ordering::Acquire)
-            })?;
-        let material =
-            super::material::views(&self.device, &self.queue, Some((&file, parts, cache)), &|| {
-                stop.load(Ordering::Acquire)
-            })?;
+        let limit = resources::texture_cap(
+            self.device.limits().max_texture_dimension_2d,
+            ids.len(),
+            true,
+        );
+        let (size, pixels) = model_core::loader::cached_layers(&file, &ids, limit, cache, || {
+            stop.load(Ordering::Acquire)
+        })?;
+        let material = super::material::views(
+            &self.device,
+            &self.queue,
+            Some((&file, parts, cache)),
+            &|| stop.load(Ordering::Acquire),
+        )?;
         drop(file);
         anyhow::ensure!(!stop.load(Ordering::Acquire), "cancelled");
         // The compact indices have already been validated against the placeholder array.
@@ -222,7 +233,9 @@ impl GpuRenderer {
                 let result = job.finish(file, images, cache.as_deref(), &parts, &stop);
                 if !stop.load(Ordering::Acquire) {
                     model_core::arp::binding_store::timing(
-                        &texture_path, "后台贴图排队与加载", started.elapsed(),
+                        &texture_path,
+                        "后台贴图排队与加载",
+                        started.elapsed(),
                     );
                 }
                 let _ = send.send(Update::Textures(result));

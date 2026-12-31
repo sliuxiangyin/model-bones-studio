@@ -241,6 +241,31 @@ fn check_accessor(a: &gltf::Accessor<'_>, dims: Dimensions, count: usize) -> Res
     Ok(())
 }
 
+/// Recover only a complete, explicit rigid source binding. The ARP Mixamo
+/// preset maps mixamorig:Head to c_head.x. GLB exporters may omit the colon.
+pub(crate) fn rigid_head_sources(file: &gltf::Gltf, parts: &[MeshPart]) -> Vec<usize> {
+    let Some(blob) = file.blob.as_deref() else { return Vec::new() };
+    if file.buffers().count() != 1 || !file.buffers().all(|b| {
+        matches!(b.source(), gltf::buffer::Source::Bin) && b.length() <= blob.len()
+    }) {
+        return Vec::new();
+    }
+    let nodes: Vec<_> = file.nodes().collect();
+    parts.iter().filter(|p| !p.is_body && p.vertex_count > 0).filter_map(|part| {
+        let node = nodes.get(part.source_node)?;
+        let skin = node.skin()?;
+        let mapping: Vec<_> = skin.joints().map(|joint| {
+            matches!(joint.name(), Some("mixamorig:Head" | "mixamorigHead")).then_some(0)
+        }).collect();
+        if mapping.iter().flatten().count() != 1 { return None; }
+        let primitive = node.mesh()?.primitives().nth(part.primitive)?;
+        let mut rows = Vec::with_capacity(part.vertex_count);
+        append_weights(&primitive, blob, &mapping, part.vertex_count, &mut rows).ok()?;
+        (rows.len() == part.vertex_count && rows.iter().all(|row| row[0].weight == 1.0))
+            .then_some(part.vertex_start)
+    }).collect()
+}
+
 fn append_weights(
     primitive: &gltf::Primitive<'_>,
     blob: &[u8],

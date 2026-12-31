@@ -172,6 +172,17 @@ pub struct FaceSnapMesh {
     pub triangles: Vec<[u32; 3]>,
 }
 
+// RenderCommand replies cross a string-only channel. Mark actionable errors before formatting.
+pub const PARTITION_REQUIRED: &str = "[partition-required] ";
+fn load_failure(stage: &str, error: anyhow::Error) -> String {
+    let prefix = if error.is::<model_core::loader::partition::NeedsPartition>() {
+        PARTITION_REQUIRED
+    } else {
+        ""
+    };
+    format!("{prefix}{stage}：{error:#}")
+}
+
 /// Commands sent from the annotation/regeneration job to the render thread.
 pub enum RenderCommand {
     PartitionView {
@@ -201,6 +212,10 @@ pub enum RenderCommand {
     },
     /// Rebuild body skeleton + skin weights from the on-disk sidecars.
     ReloadBody {
+        reply: mpsc::SyncSender<Result<String, String>>,
+    },
+    RecalculateBinding {
+        path: std::path::PathBuf,
         reply: mpsc::SyncSender<Result<String, String>>,
     },
     /// Load another GLB into the running renderer.
@@ -419,7 +434,7 @@ pub fn spawn_renderer(
                     break (path, gpu);
                 }
                 Err(e) => {
-                    let _ = reply.send(Err(format!("模型初始化失败：{e:#}")));
+                    let _ = reply.send(Err(load_failure("模型初始化失败", e)));
                 }
             }
         };
@@ -475,6 +490,7 @@ pub fn spawn_renderer(
                 last_pose = None;
             }
             while let Ok(command) = command_rx.try_recv() {
+                let force = matches!(&command, RenderCommand::RecalculateBinding { .. });
                 match command {
                     RenderCommand::PartitionView {patch,lines,depth} => {
                         renderer.partition_preview(patch,lines);
@@ -516,9 +532,12 @@ pub fn spawn_renderer(
                         let _ = reply.send(result);
                         last_pose = None;
                     }
-                    RenderCommand::ReloadBody { reply } => {
+                    RenderCommand::RecalculateBinding { path, reply } if path != model_path || pending.is_some() => {
+                        let _ = reply.send(Err("模型正在切换，请稍后重算".into()));
+                    }
+                    RenderCommand::ReloadBody { reply } | RenderCommand::RecalculateBinding { reply, .. } => {
                         let result = renderer
-                            .reload_body(&model_path)
+                            .reload_binding(&model_path, force)
                             .map_err(|error| format!("身体骨架重算失败：{error:#}"))
                             .and_then(|note| {
                                 let panel = arp_body_panel(&renderer, &model_path);

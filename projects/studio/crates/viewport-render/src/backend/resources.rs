@@ -38,7 +38,11 @@ pub(super) fn bone_octa_sources(skeleton: &DraftSkeleton) -> Vec<BoneOctaSource>
         let axis = bone.tail - bone.head;
         let length = axis.length();
         let local_y = bone.axes.col(1);
-        let y = if length > 1e-6 { axis / length } else { local_y };
+        let y = if length > 1e-6 {
+            axis / length
+        } else {
+            local_y
+        };
         let mut x = bone.axes.col(0);
         x -= y * x.dot(y);
         if x.length_squared() < 1e-8 {
@@ -255,11 +259,18 @@ fn array_budget_includes_all_layers_and_mips() {
     assert_eq!(texture_cap(32768, 256, true), 256);
 }
 
-pub(super) fn checked_buffer(device: &wgpu::Device, desc: &wgpu::BufferDescriptor<'_>) -> Result<wgpu::Buffer> {
+pub(super) fn checked_buffer(
+    device: &wgpu::Device,
+    desc: &wgpu::BufferDescriptor<'_>,
+) -> Result<wgpu::Buffer> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let buffer = device.create_buffer(desc);
     if pollster::block_on(scope.pop()).is_some() {
-        anyhow::bail!("GPU 显存不足，无法创建 {}（{} MiB），请关闭占用显存的应用后重试", desc.label.unwrap_or("buffer"), desc.size.div_ceil(1024 * 1024));
+        anyhow::bail!(
+            "GPU 显存不足，无法创建 {}（{} MiB），请关闭占用显存的应用后重试",
+            desc.label.unwrap_or("buffer"),
+            desc.size.div_ceil(1024 * 1024)
+        );
     }
     Ok(buffer)
 }
@@ -275,10 +286,15 @@ pub(super) fn create_texture_resources(
     mip_chain: &MipChain,
 ) -> Result<super::progressive::Textures> {
     let mut load_tick = crate::backend::LoadTick::start();
-    let limit = texture_cap(device.limits().max_texture_dimension_2d, source.1.len(), false);
+    let limit = texture_cap(
+        device.limits().max_texture_dimension_2d,
+        source.1.len(),
+        false,
+    );
     let (texture_size, texture_pixels) =
         model_core::loader::cached_layers(&source.0, &source.1, limit, cache, || false)?;
-    let material = super::material::views(device, queue, Some((&source.0, parts, cache)), &|| false)?;
+    let material =
+        super::material::views(device, queue, Some((&source.0, parts, cache)), &|| false)?;
     drop(source);
     load_tick.mark("decode+resize");
     upload_layers(
@@ -320,21 +336,45 @@ pub(super) fn upload_layers(
     if std::env::var_os("MBS_LOAD_PROFILE").is_some() {
         println!("[load] {texture_layers} layers at {texture_size}px");
     }
-    let Some(texture_array) = super::shared_color::acquire(device, texture_size, &texture_pixels, || {
-        upload_color(device, queue, mip_chain, texture_size, &texture_pixels)
-    })? else {
-        anyhow::ensure!(texture_size > 256, "GPU 显存不足，无法创建 {texture_layers} 层 {texture_size}px 贴图数组");
+    let Some(texture_array) =
+        super::shared_color::acquire(device, texture_size, &texture_pixels, || {
+            upload_color(device, queue, mip_chain, texture_size, &texture_pixels)
+        })?
+    else {
+        anyhow::ensure!(
+            texture_size > 256,
+            "GPU 显存不足，无法创建 {texture_layers} 层 {texture_size}px 贴图数组"
+        );
         let next = texture_size / 2;
         eprintln!("[GPU] 显存不足，基础色贴图降级 {texture_size} → {next}px");
-        let smaller = texture_pixels.into_iter().map(|pixels| {
-            let image = image::RgbaImage::from_raw(texture_size, texture_size, pixels)
-                .context("基础色贴图尺寸无效")?;
-            Ok(image::imageops::resize(&image, next, next, image::imageops::FilterType::Triangle).into_raw())
-        }).collect::<Result<Vec<_>>>()?;
-        return upload_layers(device, queue, layout, vertices, mip_chain, next, smaller, material);
+        let smaller = texture_pixels
+            .into_iter()
+            .map(|pixels| {
+                let image = image::RgbaImage::from_raw(texture_size, texture_size, pixels)
+                    .context("基础色贴图尺寸无效")?;
+                Ok(image::imageops::resize(
+                    &image,
+                    next,
+                    next,
+                    image::imageops::FilterType::Triangle,
+                )
+                .into_raw())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return upload_layers(
+            device, queue, layout, vertices, mip_chain, next, smaller, material,
+        );
     };
     load_tick.mark("base colour + mips");
-    finish_layers(device, queue, layout, texture_size, texture_pixels, material, texture_array)
+    finish_layers(
+        device,
+        queue,
+        layout,
+        texture_size,
+        texture_pixels,
+        material,
+        texture_array,
+    )
 }
 
 fn upload_color(
@@ -400,7 +440,11 @@ fn upload_color(
             device.poll(wgpu::PollType::wait_indefinitely())?;
             pending = 0;
         }
-        anyhow::ensure!(pollster::block_on(upload.pop()).is_none(), "GPU 显存不足，上传第 {} 层贴图失败", layer + 1);
+        anyhow::ensure!(
+            pollster::block_on(upload.pop()).is_none(),
+            "GPU 显存不足，上传第 {} 层贴图失败",
+            layer + 1
+        );
     }
     mip_chain.generate(device, queue, &texture_array, texture_layers, mip_levels);
     Ok(Some(texture_array))
@@ -451,11 +495,13 @@ fn finish_layers(
         anisotropy_clamp: 16,
         ..Default::default()
     });
-    let texture_view = texture_array.texture.create_view(&wgpu::TextureViewDescriptor {
-        label: Some("character-preview-texture-array-view"),
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        ..Default::default()
-    });
+    let texture_view = texture_array
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor {
+            label: Some("character-preview-texture-array-view"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
     // Each renderer binds its own mutable illumination alongside the shared colour.
     let texture_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("character-preview-texture-group"),

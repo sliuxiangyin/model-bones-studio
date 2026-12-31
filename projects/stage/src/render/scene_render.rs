@@ -2,35 +2,39 @@
 //!
 //! 渲染层只读快照与资产，不改场景，也不写盘。绘制顺序默认按实例 ID 升序，
 //! 反转顺序只改变遍历次序；不透明物体靠深度测试遮挡，结果不随顺序改变。
-
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+//!
+//! 两条路径并存：选项里没有灯光配置时完全走 P1 的无光照管线，画面逐像素不变；
+//! 带灯光或环境配置时转交光照路径（见 lit 模块）。
 
 use anyhow::{Result, anyhow};
 use glam::Mat4;
 
 use crate::{
-    asset::AssetData,
-    camera::Camera,
-    scene::{AssetId, SceneSnapshot},
+    camera::{Camera, OutputAspect, PixelRect},
+    environment::FrameLighting,
+    scene::SceneSnapshot,
 };
 
 use super::{
     device::GpuContext,
-    gpu_asset::{GpuAsset, GpuResourceStats, create_buffer, upload_asset},
-    offscreen::{CLEAR_COLOR, Frame, TARGET_FORMAT, validate_size},
+    gpu_asset::create_buffer,
+    lit::{self, LitStats},
+    offscreen::{CLEAR_COLOR, Frame, TARGET_FORMAT, compose_frame_in_rect, validate_size},
     pipeline::{DEPTH_FORMAT, DRAW_UNIFORM_SIZE, FRAME_UNIFORM_SIZE, ScenePipeline},
     readback::Readback,
+    resources::SceneResources,
 };
 
 /// 一次绘制的选项。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderOptions {
     /// 反转实例的绘制顺序。
     pub reverse_order: bool,
     pub clear_color: [f64; 4],
+    /// 光照路径的灯光与环境；None 时完全走 P1 无光照路径。
+    pub lighting: Option<FrameLighting>,
+    /// 光照路径的多重采样数（1 或 4）；P1 路径忽略。
+    pub sample_count: u32,
 }
 
 impl Default for RenderOptions {
@@ -38,6 +42,8 @@ impl Default for RenderOptions {
         Self {
             reverse_order: false,
             clear_color: CLEAR_COLOR,
+            lighting: None,
+            sample_count: 1,
         }
     }
 }
@@ -49,105 +55,8 @@ pub struct RenderStats {
     pub visible_instances: usize,
     pub draw_calls: usize,
     pub triangles: u64,
-}
-
-/// 一次实际 GPU 上传的产物：缓冲、纹理与把纹理绑定到管线的绑定组。
-struct GpuAllocation {
-    gpu: GpuAsset,
-    texture_groups: Vec<wgpu::BindGroup>,
-}
-
-/// 已登记的资产：逻辑 ID 指向已解码数据与共享的 GPU 物理分配。
-pub struct LoadedAsset {
-    pub data: Arc<AssetData>,
-    allocation: Arc<GpuAllocation>,
-}
-
-impl LoadedAsset {
-    /// 该逻辑资产引用的 GPU 网格与纹理。
-    pub fn gpu(&self) -> &GpuAsset {
-        &self.allocation.gpu
-    }
-
-    fn texture_group(&self, index: usize) -> &wgpu::BindGroup {
-        &self.allocation.texture_groups[index]
-    }
-}
-
-/// 场景用到的全部 GPU 资产，按资产 ID 索引。
-///
-/// 不同资产 ID 引用同一份已解码资源（同一个 `Arc<AssetData>`，例如同一规范化路径
-/// 经缓存只解码一次）时复用同一次 GPU 上传；不同路径的独立副本即使字节相同也各自上传。
-#[derive(Default)]
-pub struct SceneResources {
-    assets: BTreeMap<AssetId, LoadedAsset>,
-}
-
-impl SceneResources {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// 登记一个资产；同一已解码资源复用物理分配，同 ID 再次登记会替换旧引用。
-    pub fn insert(
-        &mut self,
-        context: &GpuContext,
-        pipeline: &ScenePipeline,
-        id: AssetId,
-        data: Arc<AssetData>,
-    ) -> Result<()> {
-        let shared = self
-            .assets
-            .values()
-            .find(|asset| Arc::ptr_eq(&asset.data, &data))
-            .map(|asset| Arc::clone(&asset.allocation));
-        let allocation = match shared {
-            Some(allocation) => allocation,
-            None => {
-                let gpu = upload_asset(context, &data)?;
-                let texture_groups = gpu
-                    .textures
-                    .iter()
-                    .map(|texture| pipeline.texture_bind_group(context, &texture.view))
-                    .collect();
-                Arc::new(GpuAllocation {
-                    gpu,
-                    texture_groups,
-                })
-            }
-        };
-        self.assets.insert(id, LoadedAsset { data, allocation });
-        Ok(())
-    }
-
-    pub fn get(&self, id: &AssetId) -> Option<&LoadedAsset> {
-        self.assets.get(id)
-    }
-
-    pub fn len(&self) -> usize {
-        self.assets.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.assets.is_empty()
-    }
-
-    /// 资产级 GPU 资源汇总：逻辑引用按 ID 计数，物理分配只累计唯一上传的分配。
-    pub fn gpu_stats(&self) -> GpuResourceStats {
-        let mut total = GpuResourceStats {
-            logical_assets: self.assets.len(),
-            ..GpuResourceStats::default()
-        };
-        let mut seen: BTreeSet<usize> = BTreeSet::new();
-        for asset in self.assets.values() {
-            let key = Arc::as_ptr(&asset.allocation) as usize;
-            if seen.insert(key) {
-                total.accumulate(&asset.allocation.gpu.stats);
-            }
-        }
-        total.logical_assets = self.assets.len();
-        total
-    }
+    /// 光照路径的计数；走 P1 无光照路径时为 None。
+    pub lit: Option<LitStats>,
 }
 
 /// 一次绘制调用：已解析好的缓冲、绑定组与模型矩阵。
@@ -180,11 +89,15 @@ fn collect_draws<'a>(
         if !instance.visible {
             continue;
         }
-        let loaded = resources.get(&instance.asset).ok_or_else(|| {
+        // 分组节点不引用资产，只提供层级与变换，不参与绘制。
+        let Some(asset) = &instance.asset else {
+            continue;
+        };
+        let loaded = resources.get(asset).ok_or_else(|| {
             anyhow!(
                 "实例 {} 引用的资产 {} 尚未上传到 GPU",
                 instance.id.as_str(),
-                instance.asset.as_str()
+                asset.as_str()
             )
         })?;
         for item in loaded.data.draw_items() {
@@ -405,6 +318,9 @@ fn encode_frame(context: &GpuContext, pipeline: &ScenePipeline, inputs: &FrameIn
 }
 
 /// 绘制整个场景并读回。返回紧密排列的 RGBA8 帧与本次绘制计数。
+///
+/// 带灯光或环境配置时转交光照路径；否则走 P1 无光照路径。
+#[allow(clippy::too_many_arguments)]
 pub fn render_scene(
     context: &GpuContext,
     pipeline: &ScenePipeline,
@@ -415,6 +331,19 @@ pub fn render_scene(
     height: u32,
     options: &RenderOptions,
 ) -> Result<(Frame, RenderStats)> {
+    if let Some(lighting) = &options.lighting {
+        return lit::render_lit(
+            context,
+            pipeline.lit(),
+            resources,
+            snapshot,
+            camera,
+            width,
+            height,
+            options,
+            lighting,
+        );
+    }
     validate_size(width, height, context.max_texture_dimension_2d)?;
     camera.validate()?;
     let draws = collect_draws(resources, pipeline, snapshot, options.reverse_order)?;
@@ -453,6 +382,7 @@ pub fn render_scene(
             .count(),
         draw_calls: draws.len(),
         triangles: draws.iter().map(|draw| draw.triangles).sum(),
+        lit: None,
     };
     Ok((
         Frame {
@@ -463,6 +393,59 @@ pub fn render_scene(
         },
         stats,
     ))
+}
+
+/// letterbox 黑边颜色（与深色编辑器背景协调，非场景清屏色）。
+pub const LETTERBOX_COLOR: [u8; 4] = [12, 12, 14, 255];
+
+/// 在视口画布中渲染场景：固定输出画幅时先按精确比例栅格化内框，再居中合成黑边。
+#[allow(clippy::too_many_arguments)]
+pub fn render_scene_in_viewport(
+    context: &GpuContext,
+    pipeline: &ScenePipeline,
+    resources: &SceneResources,
+    snapshot: &SceneSnapshot,
+    camera: &Camera,
+    viewport_width: u32,
+    viewport_height: u32,
+    output_aspect: Option<OutputAspect>,
+    options: &RenderOptions,
+) -> Result<(Frame, RenderStats)> {
+    let mut camera = *camera;
+    let rect = match output_aspect {
+        Some(aspect) => {
+            camera.aspect = aspect.ratio();
+            camera.validate()?;
+            PixelRect::fit_aspect(viewport_width, viewport_height, aspect)
+        }
+        None => {
+            camera.validate()?;
+            PixelRect::full(viewport_width, viewport_height)
+        }
+    };
+    validate_size(rect.width, rect.height, context.max_texture_dimension_2d)?;
+    let (inner, stats) = render_scene(
+        context,
+        pipeline,
+        resources,
+        snapshot,
+        &camera,
+        rect.width,
+        rect.height,
+        options,
+    )?;
+    if rect.is_full(viewport_width, viewport_height) {
+        Ok((inner, stats))
+    } else {
+        let frame = compose_frame_in_rect(
+            &inner,
+            viewport_width,
+            viewport_height,
+            rect,
+            LETTERBOX_COLOR,
+        )?;
+        Ok((frame, stats))
+    }
 }
 
 #[cfg(test)]
@@ -490,9 +473,11 @@ mod tests {
     }
 
     #[test]
-    fn default_options_keep_the_p0_clear_color() {
+    fn default_options_keep_the_p0_clear_color_and_the_unlit_path() {
         let options = RenderOptions::default();
         assert!(!options.reverse_order);
         assert_eq!(options.clear_color, CLEAR_COLOR);
+        assert!(options.lighting.is_none());
+        assert_eq!(options.sample_count, 1);
     }
 }

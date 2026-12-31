@@ -49,10 +49,20 @@ impl GizmoOverlayLayer {
         let cache = (1024, 1024);
         let medium = BrushBuilder::using_font(medium_font)
             .initial_cache_size(cache)
-            .build(device, build_dim(view_width), build_dim(view_height), format);
+            .build(
+                device,
+                build_dim(view_width),
+                build_dim(view_height),
+                format,
+            );
         let bold = BrushBuilder::using_font(bold_font)
             .initial_cache_size(cache)
-            .build(device, build_dim(view_width), build_dim(view_height), format);
+            .build(
+                device,
+                build_dim(view_width),
+                build_dim(view_height),
+                format,
+            );
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("../gizmo_overlay.wgsl"));
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -181,13 +191,7 @@ impl GizmoOverlayLayer {
             );
         }
         self.instance_count = count as u32;
-        queue_labels(
-            &mut self.medium,
-            &mut self.bold,
-            device,
-            queue,
-            &labels,
-        )
+        queue_labels(&mut self.medium, &mut self.bold, device, queue, &labels)
     }
 
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -251,8 +255,7 @@ fn queue_labels(
             .map_err(|error| anyhow!("排队坐标轴标签失败: {error}"))?;
     }
     if !bold_sections.is_empty() {
-        bold
-            .queue(device, queue, bold_sections.iter())
+        bold.queue(device, queue, bold_sections.iter())
             .map_err(|error| anyhow!("排队坐标轴标签失败: {error}"))?;
     }
     Ok(())

@@ -64,6 +64,10 @@ fn run_dualcon(
     let coords: Vec<f32> = mesh.vertices.iter().flat_map(|v| v.to_array()).collect();
     let tris: Vec<u32> = triangles.iter().flat_map(|t| *t).collect();
     let flags = i32::from(options.flood_fill);
+    // Each Octree initialization rewrites the process-wide InternalNode tables (octree.h).
+    static DUALCON: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = DUALCON.lock().map_err(|_| anyhow::anyhow!("dualcon lock poisoned"))?;
+    // SAFETY: input arrays stay live for this synchronous call. No concurrent table writer.
     let handle = unsafe {
         mbs_dualcon_run(
             coords.as_ptr(),
@@ -80,6 +84,7 @@ fn run_dualcon(
             options.depth,
         )
     };
+    drop(guard);
     ensure!(!handle.is_null(), "dualcon 未返回结果");
     let (nv, nq) = unsafe { (mbs_dualcon_vert_count(handle), mbs_dualcon_quad_count(handle)) };
     let mut verts = vec![0.0f32; nv as usize * 3];

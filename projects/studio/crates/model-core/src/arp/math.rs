@@ -7,7 +7,7 @@
 //!
 //! 矩阵按 Blender C 下标约定存储：`m[col][row]`，列即骨骼的 X/Y/Z 轴。
 
-use glam::{Mat3, Vec3};
+use glam::Vec3;
 use std::f32::consts::FRAC_PI_2;
 
 /// Blender 3x3 矩阵（`m[col][row]`）。
@@ -56,17 +56,24 @@ fn normalized_uses_shared_reciprocal_for_roll() {
 pub(super) fn aligned_x_roll(direction: Vec3, roll: f32, target: Vec3) -> f32 {
     let matrix = |angle| vec_roll_to_mat3(direction, angle);
     let cross = target.cross(mat3_col(&matrix(roll), 1));
-    let squared = (cross * cross).as_dvec3().element_sum();
+    // mathutils.Vector.normalize: len_squared_vn squares doubles in reverse
+    // component order. normalize_vn_vn rounds the length before taking 1 / len.
+    let v = cross.as_dvec3();
+    let squared = v.z * v.z + v.y * v.y + v.x * v.x;
     if squared <= 1e-35 {
         return roll;
     }
-    let axis = cross * (squared.sqrt().recip() as f32);
+    let axis = cross * (squared.sqrt() as f32).recip();
     let score = |angle| {
         (mat3_col(&matrix(angle), 2) * axis)
             .as_dvec3()
             .element_sum()
     };
     // Python evaluates each increment in double, then writes an EditBone float.
+    #[cfg(test)]
+    if std::env::var_os("ARP_TRACE_ROLL").is_some() {
+        eprintln!("ALIGN {direction:?} {roll} {target:?} {}", score(roll));
+    }
     let angle = score(roll).clamp(-1.0, 1.0).acos();
     let positive = (f64::from(roll) + angle) as f32;
     let negative = (f64::from(positive) - 2.0 * angle) as f32;
@@ -75,6 +82,17 @@ pub(super) fn aligned_x_roll(direction: Vec3, roll: f32, target: Vec3) -> f32 {
     } else {
         negative
     }
+}
+
+#[test]
+fn repeated_x_alignment_matches_blender_edit_bone() {
+    // Blender 5.2.3 LTS, ARP_TRACE_ROLL: Smart followed by _align_arm_limbs.
+    let head = Vec3::new(0.12190537, 0.030562283, 1.3980237);
+    let tail = Vec3::new(0.27954063, 0.037346233, 1.3183);
+    let x = Vec3::new(-0.1172904, -0.20304719, 0.9721187);
+    let first = aligned_x_roll(tail - head, 0.34444323, x);
+    let second = aligned_x_roll(tail - head, first, x);
+    assert_eq!([first, second], [-0.8826834, -0.8830825]);
 }
 
 /// `angle_v3v3`：两向量夹角；任一为零向量时返回 0。
@@ -115,7 +133,17 @@ pub fn vec_roll_to_mat3_normalized(nor: Vec3, roll: f32) -> BoneMat3 {
         b[1][1] = -1.0;
     }
     let r = if nor.length_squared() > 0.0 {
-        Mat3::from_axis_angle(nor, roll).to_cols_array_2d()
+        // Blender axis_angle_normalized_to_mat3_ex multiplies the axis
+        // components before applying (1 - cos), including off-diagonal terms.
+        let (s, c) = roll.sin_cos();
+        let k = 1.0 - c;
+        let t = nor * s;
+        let (xy, xz, yz) = (x * y * k, x * z * k, y * z * k);
+        [
+            [x * x * k + c, xy + t.z, xz - t.y],
+            [xy - t.z, y * y * k + c, yz + t.x],
+            [xz + t.y, yz - t.x, z * z * k + c],
+        ]
     } else {
         [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     };

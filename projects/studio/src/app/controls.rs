@@ -249,7 +249,7 @@ impl StudioPrototype {
         }
         // Releasing a direct controller press confirms it (a press without
         // movement is a plain selection and changes nothing).
-        if self.app_mode == AppMode::Pose && self.pose_pointer_up() {
+        if self.app_mode == AppMode::Pose && self.pose_pointer_up(position) {
             self.drag_origin = None;
             cx.notify();
             return;

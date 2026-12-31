@@ -114,14 +114,12 @@ fn assert_bone(case_id: &str, rig: &EditRig, name: &str, state: &Value) {
     assert_vec3(&format!("{case_id} {name} x_axis"), rig.x_axis(idx), vec3(&state["x_axis"]), AXIS_TOL);
     assert_vec3(&format!("{case_id} {name} z_axis"), rig.z_axis(idx), vec3(&state["z_axis"]), AXIS_TOL);
     assert_eq!(b.connect, state["connect"].as_bool().unwrap(), "{case_id} {name} connect");
-    assert!(b.deform, "{case_id} {name} deform");
+    assert_eq!(b.deform, state["deform"].as_bool().unwrap(), "{case_id} {name} deform");
     let got_parent = b.parent.map(|p| rig.bone(p).name.clone());
     match state["parent"].as_str() {
-        Some(want) if rig.index_of(want).is_some() => {
+        Some(want) => {
             assert_eq!(got_parent.as_deref(), Some(want), "{case_id} {name} parent");
         }
-        // 原版父级为动态建立的控制器（c_spine_0N.x / c_subneck_N.x），首期不建，父级留空。
-        Some(_) => assert_eq!(got_parent, None, "{case_id} {name} 控制器父级应留空"),
         None => assert_eq!(got_parent, None, "{case_id} {name} 无父级"),
     }
 }
@@ -139,7 +137,117 @@ pub(super) fn build_case_rig(case: &Value) -> EditRig {
 fn assert_case(case: &Value) {
     let case_id = case["settings"]["id"].as_str().unwrap_or("case");
     let rig = build_case_rig(case);
+    assert_generated_bones(case_id, &rig, case);
+}
 
+#[test]
+fn spine_switch_matches_blender() {
+    let states: Vec<Value> = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/spine_switch_fixture.json"
+    ))
+    .unwrap();
+    let mut rig = switch_input(&states[0]);
+    let steps = [
+        (6, true, true, true), (4, false, false, true), (4, false, true, false),
+        (5, true, true, false), (3, true, true, true),
+    ];
+    assert_eq!(states.len(), steps.len() + 1);
+    for (i, (count, grid, preserve, bottom)) in steps.into_iter().enumerate() {
+        super::smart_skeleton::set_spine(&mut rig, count, grid, preserve, bottom).unwrap();
+        assert_switch(&rig, &states, i);
+    }
+}
+
+#[test]
+fn twist_switch_matches_blender() {
+    let states: Vec<Value> = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/twist_switch_fixture.json"
+    )).unwrap();
+    let mut rig = switch_input(&states[0]);
+    let steps = [[4, 2, 3, 1], [2, 4, 1, 3], [3, 1, 4, 2], [1; 4]];
+    assert_eq!(states.len(), steps.len() + 1);
+    for (i, counts) in steps.into_iter().enumerate() {
+        for (j, side) in [".l", ".r"].into_iter().enumerate() {
+            super::twist::set_arm_twist(&mut rig, counts[j], side).unwrap();
+            super::twist::set_leg_twist(&mut rig, counts[j + 2], side).unwrap();
+        }
+        assert_switch(&rig, &states, i);
+    }
+}
+
+fn switch_input(initial: &Value) -> EditRig {
+    let mut rig = EditRig::from_template();
+    for (name, b) in initial.as_object().unwrap() {
+        rig.set_state_raw(
+            rig.index_of(name).unwrap(), vec3(&b["head"]), vec3(&b["tail"]),
+            b["roll"].as_f64().unwrap() as f32, b["connect"].as_bool().unwrap(),
+            b["deform"].as_bool().unwrap(), b["parent"].as_str(),
+        );
+    }
+    rig
+}
+
+fn assert_switch(rig: &EditRig, states: &[Value], i: usize) {
+    let expected = states[i + 1].as_object().unwrap();
+    for (name, state) in expected {
+        if let Some(parent) = state["parent"].as_str() {
+            assert!(rig.index_of(parent).is_some(), "{name} missing parent {parent}");
+        }
+        assert_bone(&format!("step {i}"), rig, name, state);
+    }
+    for name in states.iter().flat_map(|s| s.as_object().unwrap().keys()) {
+        assert_eq!(rig.index_of(name).is_some(), expected.contains_key(name), "{i} {name}");
+    }
+}
+
+#[test]
+fn legacy_digits_match_blender_pipeline() {
+    let data: Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/legacy_digits_fixture.json"
+    ))
+    .unwrap();
+    let cases = data["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 6);
+    for (i, (case, count)) in cases.iter().zip([37, 43, 51].into_iter().cycle()).enumerate() {
+        let alignment = ["STRAIGHT", "MODEL_FIT"][i / 3];
+        assert_eq!(case["settings"]["shoulders_align"], alignment);
+        assert_eq!(case["error"], "");
+        assert_eq!(case["match_settings"]["fingers_to_detect"], i % 3 + 1);
+        assert_eq!(case["bones"].as_object().unwrap().len(), count);
+        assert_case(case);
+    }
+}
+
+#[test]
+fn asymmetric_toes_match_blender_pipeline() {
+    let case: Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/toe_pipeline_fixture.json"
+    )).unwrap();
+    assert_toes(&case);
+}
+
+#[test]
+fn toe_matrix_matches_blender_pipeline() {
+    let cases: Vec<Value> = serde_json::from_slice(include_bytes!(
+        "../../../../../../assets/arp/toe_matrix_fixture.json"
+    )).unwrap();
+    assert_eq!(cases.len(), 4);
+    for (case, expected) in cases.iter().zip([90, 105, 61, 84]) {
+        assert_eq!(case["bones"].as_object().unwrap().len(), expected);
+        assert_toes(case);
+    }
+}
+
+fn assert_toes(case: &Value) {
+    assert_eq!(case["error"], "");
+    let rig = super::pipeline::build_rig_with_toes(
+        &markers_of(case), foot_dir_of(case), &options_of(case),
+        [[true; 5], [true, false, true, false, false]],
+    ).unwrap();
+    assert_generated_bones(case["settings"]["id"].as_str().unwrap(), &rig, case);
+}
+
+fn assert_generated_bones(case_id: &str, rig: &EditRig, case: &Value) {
     let post = case["bones"].as_object().expect("bones 对象");
     let mut want_names: Vec<String> = post.keys().cloned().collect();
     want_names.sort();

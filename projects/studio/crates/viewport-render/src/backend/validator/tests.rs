@@ -1,4 +1,6 @@
 use super::*;
+#[path = "attachment_motion.rs"]
+mod attachment_motion;
 #[path = "strategies.rs"]
 mod strategies;
 fn historical_palette(b: &RigBind, fixture: std::path::PathBuf) -> Result<JointsUniform> {
@@ -23,6 +25,71 @@ fn rigid_and_scaled() {
     assert_eq!(scores(a, a.map(|x| x * 2.)), [2., 0.5, 4., 0.25]);
     assert_eq!(scores(a, [Vec3::ZERO; 3])[3], 1e6);
 }
+#[test]
+#[ignore = "requires an isolated ARP project with selected attachments and a hardware GPU"]
+fn attachment_pose_readback() -> Result<()> {
+    let path = model_core::runtime::test_model_path()?;
+    let r = pollster::block_on(GpuRenderer::new_with_size(&path, 640, 640))?;
+    let mesh = Mesh::snapshot(&r)?;
+    let mut samples = Vec::new();
+    let mut ranges = Vec::new();
+    for (name, _, base) in &mesh.parts {
+        let part = r
+            .parts
+            .iter()
+            .find(|part| part.vertex_start == *base)
+            .unwrap();
+        if part.is_body {
+            continue;
+        }
+        let start = samples.len();
+        for i in *base..*base + part.vertex_count {
+            let row: Vec<_> = mesh.row(i).collect();
+            if !row.is_empty() {
+                samples.push((mesh.v[i].p, row));
+            }
+        }
+        assert!(samples.len() > start, "{name} has no weighted vertices");
+        ranges.push((name, start..samples.len()));
+    }
+    assert!(!ranges.is_empty());
+    let probe = super::super::volume::probe_skin(&samples)?;
+    let mut moved = vec![0.0_f32; ranges.len()];
+    let mut drift = 0.0_f32;
+    let poses = poses::generate(&r.rig_bind);
+    for (label, pose) in &poses.list {
+        let matrices = compute_joint_matrices(&r.rig_bind, pose);
+        let palette = JointsUniform::for_pose(&r.rig_bind, &matrices);
+        let gpu = probe(&palette)?;
+        assert_eq!(gpu.len(), samples.len());
+        for ((name, range), motion) in ranges.iter().zip(&mut moved) {
+            for i in range.clone() {
+                let (p, row) = &samples[i];
+                let error = gpu[i].distance(palette.position(*p, row.iter().copied()));
+                assert!(error < 1e-5, "{label} {name} {i}: {error}");
+                drift = drift.max(error);
+                *motion = motion.max(gpu[i].distance(*p));
+            }
+        }
+    }
+    for ((name, range), motion) in ranges.iter().zip(moved) {
+        eprintln!("{name} {} vertices, motion {motion}", range.len());
+        if motion <= 1e-5 {
+            eprintln!(
+                "{name} first weight row {:?}, rig {:?}",
+                samples[range.start].1, r.rig_bind.names
+            );
+        }
+        assert!(motion > 1e-5, "{name} never moved");
+    }
+    eprintln!(
+        "{} poses, {} weighted points, max drift {drift}",
+        poses.list.len(),
+        samples.len()
+    );
+    Ok(())
+}
+
 #[test]
 #[ignore = "isolated Petite and GPU"]
 fn petite_validator() -> Result<()> {
@@ -163,18 +230,7 @@ fn petite_validator() -> Result<()> {
         validation.select(Some(slot));
         assert!(validation.preview().is_some());
     }
-    let index = lines
-        .iter()
-        .position(|l| {
-            l.contains("crop top")
-                && l.contains("疑似权重突变")
-                && l.contains("35191–35192")
-                && l.contains("45.68")
-        })
-        .expect("shoulder jump missing from report");
-    validation.select(Some(index - (lines.len() - hits)));
-    let preview = validation.preview().unwrap();
-    let pal = JointsUniform::for_pose(&r.rig_bind, &compute_joint_matrices(&r.rig_bind, &preview));
+    // Blender 5.2.3 ARP Sharp 7, body + hair + shorts + top. Validate before rounding.
     let base = m
         .parts
         .iter()
@@ -182,6 +238,22 @@ fn petite_validator() -> Result<()> {
         .unwrap()
         .2;
     let [x, y] = [base + 35191, base + 35192];
+    let (joint, high) = m.row(y).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    let low = m.row(x).find(|(j, _)| *j == joint).unwrap().1;
+    assert!((low - 0.07731874).abs() < 1e-5 && (high - 0.5341844).abs() < 1e-5);
+    let jump = format!("相差 {:.2} 个百分点", 100. * (high - low));
+    let index = lines
+        .iter()
+        .position(|l| {
+            l.contains("crop top")
+                && l.contains("疑似权重突变")
+                && l.contains("35191–35192")
+                && l.contains(&jump)
+        })
+        .expect("shoulder jump missing from report");
+    validation.select(Some(index - (lines.len() - hits)));
+    let preview = validation.preview().unwrap();
+    let pal = JointsUniform::for_pose(&r.rig_bind, &compute_joint_matrices(&r.rig_bind, &preview));
     let moved = |i: usize| pal.position(m.v[i].p, m.row(i));
     assert!(moved(x).distance(moved(y)) / m.v[x].p.distance(m.v[y].p) > 17.);
     assert!(

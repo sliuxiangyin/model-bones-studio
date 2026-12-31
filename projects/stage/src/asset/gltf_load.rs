@@ -53,9 +53,27 @@ fn collect_external_inputs(document: &gltf::Document, base: &Path) -> Vec<PathBu
     paths
 }
 
+/// 按 `gltf 1.4.1` 的 `Scheme::parse` / `Scheme::read` 解析外部 URI。
+///
+/// - `data:` 为内嵌数据，不是外部文件；
+/// - `file://` 与 `file:` 去掉前缀后直接作为路径读取，不拼资产目录，也不做百分号解码；
+/// - 其他带 `:` 的 scheme 加载器不支持，不应当作普通相对路径本地输入；
+/// - 不含 `:` 的 URI 做百分号解码后拼到资产目录。
 fn resolve_uri(uri: &str, base: &Path) -> Option<PathBuf> {
-    if uri.is_empty() || uri.starts_with("data:") {
+    if uri.is_empty() {
         return None;
+    }
+    if uri.contains(':') {
+        if uri.starts_with("data:") {
+            return None;
+        }
+        let rest = uri
+            .strip_prefix("file://")
+            .or_else(|| uri.strip_prefix("file:"))?;
+        if rest.is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(rest));
     }
     let decoded = percent_decode(uri);
     let path = Path::new(&decoded);
@@ -291,54 +309,79 @@ impl<'a> Loader<'a> {
         for (semantic, _) in primitive.attributes() {
             let note = match semantic {
                 gltf::Semantic::Colors(_) => Some("顶点色"),
-                gltf::Semantic::Tangents => Some("切线"),
                 gltf::Semantic::Joints(_) | gltf::Semantic::Weights(_) => Some("蒙皮权重"),
                 gltf::Semantic::TexCoords(set) if set > 0 => Some("第二套及以后的 UV"),
                 _ => None,
             };
             if let Some(note) = note {
-                self.note_unsupported(format!("{note} 未参与 P1 着色"));
+                self.note_unsupported(format!("{note} 未参与着色"));
             }
         }
     }
 
-    /// 读取材质，并只解码被基础色贴图引用的图像。
+    /// 读取材质，并解码它引用的全部图像：基础色、金属粗糙度、法线、遮蔽与自发光。
     fn read_materials(&mut self) -> Result<(Vec<MaterialData>, Vec<ImageData>)> {
         let mut materials = Vec::new();
         let mut needed: BTreeSet<usize> = BTreeSet::new();
         for material in self.document.materials() {
             let pbr = material.pbr_metallic_roughness();
-            let source = pbr
-                .base_color_texture()
-                .map(|info| info.texture().source().index());
-            if let Some(index) = source {
-                needed.insert(index);
+            let sources = MaterialSources {
+                base_color: pbr
+                    .base_color_texture()
+                    .map(|info| info.texture().source().index()),
+                metallic_roughness: pbr
+                    .metallic_roughness_texture()
+                    .map(|info| info.texture().source().index()),
+                normal: material
+                    .normal_texture()
+                    .map(|info| info.texture().source().index()),
+                occlusion: material
+                    .occlusion_texture()
+                    .map(|info| info.texture().source().index()),
+                emissive: material
+                    .emissive_texture()
+                    .map(|info| info.texture().source().index()),
+            };
+            if let Some(info) = pbr.base_color_texture() {
+                self.note_tex_coord("基础色", info.tex_coord());
             }
+            if let Some(info) = pbr.metallic_roughness_texture() {
+                self.note_tex_coord("金属粗糙度", info.tex_coord());
+            }
+            if let Some(info) = material.normal_texture() {
+                self.note_tex_coord("法线", info.tex_coord());
+            }
+            if let Some(info) = material.occlusion_texture() {
+                self.note_tex_coord("遮蔽", info.tex_coord());
+            }
+            if let Some(info) = material.emissive_texture() {
+                self.note_tex_coord("自发光", info.tex_coord());
+            }
+            needed.extend(sources.iter());
             let alpha_mode = match material.alpha_mode() {
                 gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
                 gltf::material::AlphaMode::Mask => AlphaMode::Mask,
                 gltf::material::AlphaMode::Blend => AlphaMode::Blend,
             };
-            if alpha_mode != AlphaMode::Opaque {
-                self.note_unsupported(format!(
-                    "材质 #{} 的 alphaMode 不是 OPAQUE，P1 按不透明绘制",
-                    material.index().unwrap_or_default()
-                ));
-            }
             materials.push(MaterialData {
                 name: material.name().map(str::to_string),
                 base_color_factor: pbr.base_color_factor(),
-                base_color_texture: source,
+                base_color_texture: sources.base_color,
+                metallic_factor: pbr.metallic_factor(),
+                roughness_factor: pbr.roughness_factor(),
+                metallic_roughness_texture: sources.metallic_roughness,
+                normal_texture: sources.normal,
+                normal_scale: material.normal_texture().map_or(1.0, |info| info.scale()),
+                occlusion_texture: sources.occlusion,
+                occlusion_strength: material
+                    .occlusion_texture()
+                    .map_or(1.0, |info| info.strength()),
+                emissive_factor: material.emissive_factor(),
+                emissive_texture: sources.emissive,
                 alpha_mode,
+                alpha_cutoff: material.alpha_cutoff().unwrap_or(0.5),
                 double_sided: material.double_sided(),
             });
-        }
-        if self
-            .document
-            .materials()
-            .any(|material| has_non_base_color_texture(&material))
-        {
-            self.note_unsupported("法线、金属粗糙度、自发光与遮蔽贴图未参与 P1 着色".into());
         }
 
         let mut images = Vec::new();
@@ -354,19 +397,58 @@ impl<'a> Loader<'a> {
             images.push(data);
         }
         for material in materials.iter_mut() {
-            material.base_color_texture = material
-                .base_color_texture
-                .and_then(|index| remap.get(&index).copied());
+            for slot in [
+                &mut material.base_color_texture,
+                &mut material.metallic_roughness_texture,
+                &mut material.normal_texture,
+                &mut material.occlusion_texture,
+                &mut material.emissive_texture,
+            ] {
+                *slot = (*slot).and_then(|index| remap.get(&index).copied());
+            }
         }
         for image in self.document.images() {
             if !remap.contains_key(&image.index()) {
                 self.note_skipped(format!(
-                    "图像 #{} 未被基础色贴图引用，P1 未解码",
+                    "图像 #{} 没有被任何材质贴图引用，未解码",
                     image.index()
                 ));
             }
         }
         Ok((materials, images))
+    }
+
+    /// 记录贴图使用的 UV 集：只支持 TEXCOORD_0，其余只做说明。
+    fn note_tex_coord(&mut self, name: &str, tex_coord: u32) {
+        if tex_coord != 0 {
+            self.note_unsupported(format!(
+                "{name}贴图使用 TEXCOORD_{tex_coord}，只支持 TEXCOORD_0，按第 0 套 UV 采样"
+            ));
+        }
+    }
+}
+
+/// 材质引用的文档图像下标，读取后统一重映射到已解码图像列表。
+#[derive(Debug, Default)]
+struct MaterialSources {
+    base_color: Option<usize>,
+    metallic_roughness: Option<usize>,
+    normal: Option<usize>,
+    occlusion: Option<usize>,
+    emissive: Option<usize>,
+}
+
+impl MaterialSources {
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        [
+            self.base_color,
+            self.metallic_roughness,
+            self.normal,
+            self.occlusion,
+            self.emissive,
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -427,17 +509,6 @@ fn compute_stats(
     stats
 }
 
-/// 材质是否带基础色以外的贴图。
-fn has_non_base_color_texture(material: &gltf::Material<'_>) -> bool {
-    material.normal_texture().is_some()
-        || material.occlusion_texture().is_some()
-        || material.emissive_texture().is_some()
-        || material
-            .pbr_metallic_roughness()
-            .metallic_roughness_texture()
-            .is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::PrimitiveData;
@@ -458,6 +529,7 @@ mod tests {
                 material: None,
                 positions: vec![[0.0, 0.0, 0.0], [1.0, 2.0, 3.0]],
                 normals: None,
+                tangents: None,
                 uvs: None,
                 indices: None,
             }],
@@ -465,6 +537,38 @@ mod tests {
         let bounds = compute_bounds(&nodes, &meshes);
         assert_eq!(bounds.min, Vec3::new(10.0, 0.0, 0.0));
         assert_eq!(bounds.max, Vec3::new(11.0, 2.0, 3.0));
+    }
+
+    #[test]
+    fn uri_resolution_matches_gltf_loader_schemes() {
+        let base = Path::new("assets").join("dir");
+        assert_eq!(
+            resolve_uri("tex%20a.png", &base),
+            Some(base.join("tex a.png"))
+        );
+        assert_eq!(
+            resolve_uri("textures/a.png", &base),
+            Some(base.join("textures/a.png"))
+        );
+        assert_eq!(
+            resolve_uri("file:data.bin", &base),
+            Some(PathBuf::from("data.bin"))
+        );
+        assert_eq!(
+            resolve_uri("file:///abs/data.bin", &base),
+            Some(PathBuf::from("/abs/data.bin"))
+        );
+        assert_eq!(
+            resolve_uri("file:tex%20a.png", &base),
+            Some(PathBuf::from("tex%20a.png")),
+            "file: 分支不做百分号解码"
+        );
+        assert_eq!(
+            resolve_uri("data:application/octet-stream;base64,AAAA", &base),
+            None
+        );
+        assert_eq!(resolve_uri("https://example.com/a.png", &base), None);
+        assert_eq!(resolve_uri("", &base), None);
     }
 
     #[test]
@@ -483,6 +587,7 @@ mod tests {
                     material: None,
                     positions: vec![[0.0; 3]; 3],
                     normals: None,
+                    tangents: None,
                     uvs: None,
                     indices: Some(vec![0, 1, 2]),
                 }],
@@ -493,6 +598,7 @@ mod tests {
                     material: None,
                     positions: vec![[0.0; 3]; 6],
                     normals: None,
+                    tangents: None,
                     uvs: None,
                     indices: None,
                 }],

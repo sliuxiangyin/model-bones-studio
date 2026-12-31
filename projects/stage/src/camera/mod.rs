@@ -1,9 +1,21 @@
 //! 相机：视图与投影求值，以及按包围盒的基本取景。
 
 use anyhow::{Result, ensure};
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 
 use crate::scene::Aabb;
+
+mod output;
+mod pose;
+mod preset;
+
+pub use output::PixelRect;
+pub use pose::{CameraPose, interpolate_pose, slerp_shortest};
+pub use preset::{
+    CameraConfig, CameraMode, CameraPreset, OutputAspect, append_camera_entry, cameras_json,
+    default_camera_json, interpret_cameras, legacy_camera_json, preset_to_json,
+    remove_camera_entry, replace_camera_entry, validate_camera_preset,
+};
 
 /// 透视相机。视图朝局部 -Z，垂直 FOV 用度保存，数学调用处转弧度。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +48,28 @@ impl Camera {
         self.projection() * self.view()
     }
 
+    /// 当前相机世界朝向：局部 -Z 向前、+Y 向上，与 `view()` 正交基一致。
+    pub fn orientation(&self) -> Quat {
+        let forward = (self.target - self.position).normalize_or_zero();
+        let right = forward.cross(self.up).normalize_or_zero();
+        let up = right.cross(forward);
+        if right.length_squared() <= 1e-12 || up.length_squared() <= 1e-12 {
+            return Quat::IDENTITY;
+        }
+        let basis = Mat3::from_cols(right, up, -forward);
+        Quat::from_mat3(&basis).normalize()
+    }
+
+    /// 相机在世界空间中的前向、右向与上方向。
+    pub fn basis(&self) -> (Vec3, Vec3, Vec3) {
+        let rotation = self.orientation();
+        (
+            rotation * Vec3::NEG_Z,
+            rotation * Vec3::X,
+            rotation * Vec3::Y,
+        )
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.position.is_finite() && self.target.is_finite() && self.up.is_finite(),
@@ -54,18 +88,61 @@ impl Camera {
             self.aspect
         );
         ensure!(
-            self.near > 0.0 && self.far > self.near,
+            self.near.is_finite()
+                && self.far.is_finite()
+                && self.near > 0.0
+                && self.far > self.near,
             "近远裁剪面必须满足 0 < near < far，收到 {} 与 {}",
             self.near,
             self.far
         );
-        ensure!(
-            (self.target - self.position).length() > 1e-6,
-            "相机位置与目标不能重合"
-        );
+        let forward = self.target - self.position;
+        ensure!(forward.length() > 1e-6, "相机位置与目标不能重合");
         ensure!(self.up.length() > 1e-6, "相机上方向不能为零向量");
+        ensure!(
+            forward.normalize().cross(self.up).length() > 1e-6,
+            "相机上方向不能与视线平行"
+        );
         Ok(())
     }
+}
+
+/// 由机位预设构造 Camera：有 rotation 时以 rotation 为准，否则按 target 与默认上方向推导。
+/// 缺失 near/far 的旧条目使用 0.01/1000 的初值，由会话按场景自动裁剪范围覆盖。
+pub fn camera_from_preset(preset: &CameraPreset, aspect: f32) -> Result<Camera> {
+    ensure!(
+        aspect.is_finite() && aspect > 0.0,
+        "宽高比必须大于 0，收到 {aspect}"
+    );
+    let position = Vec3::from_array(preset.position);
+    let target_point = Vec3::from_array(preset.target);
+    let near = preset.near.unwrap_or(0.01);
+    let far = preset.far.unwrap_or(1000.0);
+    let (target, up) = if let Some(raw) = preset.rotation_quat() {
+        let forward = raw * Vec3::NEG_Z;
+        let up = raw * Vec3::Y;
+        let distance = (target_point - position).length().max(1e-4);
+        (position + forward * distance, up)
+    } else {
+        let direction = (target_point - position).normalize_or_zero();
+        let up = if direction.y.abs() > 0.999 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        (target_point, up)
+    };
+    let camera = Camera {
+        position,
+        target,
+        up,
+        fov_y_degrees: preset.fov_y,
+        aspect,
+        near,
+        far,
+    };
+    camera.validate()?;
+    Ok(camera)
 }
 
 /// 取景方向默认值：从斜上方看向场景。
@@ -152,6 +229,64 @@ mod tests {
         camera.validate().unwrap();
         let fallback = frame_bounds(&Aabb::empty(), 1.0, 45.0, default_view_direction());
         assert_eq!(camera.position, fallback.position);
+    }
+
+    #[test]
+    fn orientation_roundtrips_view_basis() {
+        let camera = frame_bounds(
+            &Aabb {
+                min: Vec3::new(-1.0, 0.0, -1.0),
+                max: Vec3::new(1.0, 2.0, 1.0),
+            },
+            16.0 / 9.0,
+            50.0,
+            Vec3::new(-0.4, -0.3, -0.8),
+        );
+        let pose = CameraPose::from_camera(&camera);
+        let roundtrip = pose.to_camera(camera.aspect);
+        let delta = roundtrip
+            .view()
+            .to_cols_array()
+            .iter()
+            .zip(camera.view().to_cols_array())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(delta <= 1e-5, "姿态往返视图矩阵最大差 {delta}");
+    }
+
+    #[test]
+    fn presets_carry_rotation_clip_and_legacy_defaults() {
+        let rotation = Quat::from_rotation_y(30.0_f32.to_radians());
+        let preset = CameraPreset {
+            id: "cam".into(),
+            position: [0.0, 1.0, 4.0],
+            target: [0.0, 0.0, 0.0],
+            rotation: Some(rotation.to_array()),
+            fov_y: 55.0,
+            near: Some(0.2),
+            far: Some(40.0),
+            aspect: Some(OutputAspect::Portrait9x16),
+            mode: CameraMode::Fixed,
+            target_object: None,
+            transition_secs: Some(0.0),
+        };
+        let camera = camera_from_preset(&preset, 9.0 / 16.0).unwrap();
+        assert_eq!(camera.near, 0.2);
+        assert_eq!(camera.far, 40.0);
+        let angle = camera.orientation().angle_between(rotation).to_degrees();
+        assert!(angle < 1e-3, "rotation 未还原：{angle}°");
+        let legacy = CameraPreset {
+            rotation: None,
+            near: None,
+            far: None,
+            aspect: None,
+            mode: CameraMode::Free,
+            ..preset
+        };
+        let camera = camera_from_preset(&legacy, 16.0 / 9.0).unwrap();
+        assert_eq!(camera.target, Vec3::ZERO);
+        assert_eq!(camera.near, 0.01);
+        assert_eq!(camera.far, 1000.0);
     }
 
     #[test]

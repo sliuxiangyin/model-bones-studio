@@ -109,7 +109,8 @@ impl GpuRenderer {
         let mut blocks = Vec::with_capacity(touched.len());
         for &body in touched {
             if let Some(gpu) = self.body_gpu_index(body) {
-                self.full_skin.sync(&self.queue, body, gpu, self.body_slots[body]);
+                self.full_skin
+                    .sync(&self.queue, body, gpu, self.body_slots[body]);
                 indices.push(gpu);
                 blocks.push(pack_slots(self.body_slots[body]));
             }
@@ -162,7 +163,10 @@ impl GpuRenderer {
             *p = if let Some(full) = self.full_skin.row(body, row) {
                 palette.position(*p, full.iter().copied())
             } else {
-                palette.position(*p, row.0.into_iter().zip(row.1).map(|(i, w)| (i as usize, w)))
+                palette.position(
+                    *p,
+                    row.0.into_iter().zip(row.1).map(|(i, w)| (i as usize, w)),
+                )
             };
         }
         let brush_def = brush::Brush {

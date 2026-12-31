@@ -120,7 +120,7 @@ fn run_check_binding(args: &[String]) -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         outcome.passed,
-        "ARP 运行时蒙皮或头部件跟随检查未通过"
+        "ARP 运行时检查未通过，请查看报告中的 FAIL 项"
     );
     Ok(())
 }

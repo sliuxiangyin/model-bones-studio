@@ -80,7 +80,13 @@ impl SurfaceHost {
                     caps.formats
                 )
             })?;
-        let mut host = SurfaceHost { context: context.clone(), surface, format, width, height };
+        let mut host = SurfaceHost {
+            context: context.clone(),
+            surface,
+            format,
+            width,
+            height,
+        };
         host.configure();
         Ok(host)
     }
@@ -88,17 +94,20 @@ impl SurfaceHost {
     /// (Re)configure the swapchain. Call after a resize / DPI change, and only
     /// while no `SurfaceTexture` from this surface is alive.
     pub fn configure(&mut self) {
-        self.surface.configure(&self.context.device, &wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: self.format,
-            width: self.width,
-            height: self.height,
-            present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        });
+        self.surface.configure(
+            &self.context.device,
+            &wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: self.format,
+                width: self.width,
+                height: self.height,
+                present_mode: wgpu::PresentMode::AutoVsync,
+                alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                color_space: wgpu::SurfaceColorSpace::Auto,
+                view_formats: vec![],
+                desired_maximum_frame_latency: 2,
+            },
+        );
     }
 
     /// Update the swapchain size. No-op when unchanged; reconfigures otherwise.
@@ -133,8 +142,9 @@ impl SurfaceHost {
                 }
                 Ok(None)
             }
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded => Ok(None),
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                Ok(None)
+            }
             wgpu::CurrentSurfaceTexture::Lost => {
                 anyhow::bail!("wgpu viewport surface was lost")
             }

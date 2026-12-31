@@ -638,7 +638,14 @@ fn lash_preview() -> Result<()> {
     ] {
         r.clear_morph_weights();
         r.set_morph_weight(key, w);
-        let f = r.render_interactive(cam, &PoseState::rest(RUNTIME_JOINT_CAPACITY), None, None, None, None)?;
+        let f = r.render_interactive(
+            cam,
+            &PoseState::rest(RUNTIME_JOINT_CAPACITY),
+            None,
+            None,
+            None,
+            None,
+        )?;
         assert!(!f.color.is_empty());
         if let Some(dir) = std::env::var_os("LASH_FRAMES") {
             std::fs::write(
@@ -740,7 +747,10 @@ fn blink_model() -> Result<()> {
         ] {
             let key = format!("eyeLook{dir}{side}");
             let slot = rt.index_of(&key).unwrap();
-            let joints = model_core::pose::compute_joint_matrices(&bind, &PoseState::rest(RUNTIME_JOINT_CAPACITY));
+            let joints = model_core::pose::compute_joint_matrices(
+                &bind,
+                &PoseState::rest(RUNTIME_JOINT_CAPACITY),
+            );
             assert!(joints[i].transform_point3(center).distance(center) < 1e-5);
             assert!(joints[i].transform_vector3(-Vec3::Y).dot(axis).abs() < 1e-5);
             let moved = s

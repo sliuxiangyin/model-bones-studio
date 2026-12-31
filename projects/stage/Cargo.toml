@@ -16,6 +16,11 @@ path = "src/lib.rs"
 name = "stage"
 path = "src/main.rs"
 
+[[bin]]
+# P2 开发者界面入口：窗口、输入、面板与视口装配，场景逻辑全部来自 stage 库。
+name = "stage-editor"
+path = "src/bin/stage-editor.rs"
+
 [dependencies]
 # 与 Studio 对齐的同一 wgpu 主版本，避免集成时出现第二个 wgpu。
 wgpu = "31.0.1"
@@ -30,3 +35,15 @@ anyhow = "1.0.105"
 gltf = "1.4.1"
 # P1 场景与相机数学：与 Studio 同版本区间，锁文件解析到同一 0.30.x。
 glam = "0.30.9"
+# P3 场景文件：v1 JSON 序列化与严格字段校验，版本与锁文件既有传递依赖一致。
+serde = { version = "1.0.230", features = ["derive"] }
+# float_roundtrip：解析浮点时改用 serde_json 内置的 lexical 精确算法，写盘文本能逐位
+# 读回同一个 f64。默认的尽力解析在十进制尾数超过 2^53 时会差一个最小精度
+# （1.8003904819488525 读回 1.8003904819488523），保存回读校验因此无法严格比较。
+# 该特性不引入任何新依赖：serde_json 1.0.157 的 float_roundtrip = []，lexical 是内置模块。
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+# P2 开发者界面：蓝图指定沿用 Studio 的 gpui-kit 暗色主题，版本与 Studio 相同
+# （projects/studio/Cargo.toml 固定 1.0.0，默认 feature：gpui-pre/component/assets）。
+# 仅 stage-editor 二进制使用；场景库与无头 stage 二进制不引用它。
+# 精确锁到 1.0.0，与 Studio 锁文件中的版本一致，避免集成时出现第二个 gpui-kit。
+gpui-kit = "=1.0.0"

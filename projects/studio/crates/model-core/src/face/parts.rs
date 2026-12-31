@@ -566,10 +566,10 @@ pub fn format_pending(report: &PendingReport, classifications: &[PartClassificat
     let mut out = String::new();
     let status = if report.passed() { "pass" } else { "block" };
     out.push_str(&format!(
-        "=== P2-0 PENDING parts (unconfirmed → keeps its existing binding) [{status}] ===\n"
+        "=== P2-0 PENDING parts (classification) [{status}] ===\n"
     ));
     if report.total() == 0 {
-        out.push_str("  every part is confirmed; nothing is silently bound to root\n");
+        out.push_str("  every part is confirmed\n");
         return out;
     }
     for entry in classifications.iter().filter(|entry| !entry.confirmed) {
@@ -591,8 +591,7 @@ pub fn format_pending(report: &PendingReport, classifications: &[PartClassificat
         report.blocking.len()
     ));
     out.push_str(
-        "  consequence: a pending part keeps its existing binding (root for these parts), so it\n  \
-         will not follow the limbs and will interpenetrate once the character animates.\n",
+        "  分类待确认的部件仍可通过独立的挂件方案绑定。\n",
     );
     if !report.passed() {
         out.push_str(

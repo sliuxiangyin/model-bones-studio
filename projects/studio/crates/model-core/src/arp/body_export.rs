@@ -153,7 +153,41 @@ pub(super) fn bind_voxel_body(
     resolution: i32,
     regions: Option<&[crate::loader::BodyRegion]>,
 ) -> Result<(BodyExport, crate::loader::FullSkin)> {
-    use super::bind_voxels::{BindVoxelsOptions, PseudoVoxelsType, bind_voxels};
+    let deform = DeformRig::from_edit(rig);
+    let twist = TwistInputs::from_rig(rig);
+    let source = regions
+        .filter(|labels| Some(&labels.len()) == object_offsets.first())
+        .map(|labels| (labels, rig.clone()));
+    let remesh = (super::bind_voxels::PseudoVoxelsType::Sharp, resolution);
+    let mut result = bind_object_weights(rig, rig_scale, points, triangles, object_offsets, remesh, &twist)?;
+    if let Some((labels, original)) = source {
+        for left in [true, false] {
+            if let Err(err) = refine_hand_weights(
+                &mut result.skin,
+                labels,
+                triangles,
+                &mut original.clone(),
+                rig_scale,
+                &twist,
+                left,
+            ) {
+                eprintln!("ARP local hand left={left}, keeping original: {err:#}");
+            }
+        }
+    }
+    pack_bound_skin(&deform, rig_scale, result)
+}
+
+pub(super) fn bind_object_weights(
+    rig: &mut EditRig,
+    rig_scale: f32,
+    points: &[Vec3],
+    triangles: &[[u32; 3]],
+    object_offsets: &[usize],
+    (remesh_type, resolution): (super::bind_voxels::PseudoVoxelsType, i32),
+    twist: &TwistInputs,
+) -> Result<super::bind_voxels::BindVoxelsResult> {
+    use super::bind_voxels::{BindVoxelsOptions, bind_voxels};
     use super::split_order::blender_mesh_edges;
     use super::weight_mesh::VGroupMesh;
     ensure!(
@@ -165,12 +199,9 @@ pub(super) fn bind_voxel_body(
                 .all(|&i| (i as usize) < points.len()),
         "体素绑定输入坐标或三角面无效"
     );
-    let deform = DeformRig::from_edit(rig);
-    let twist = TwistInputs::from_rig(rig);
+    ensure!(object_offsets.last() == Some(&points.len())
+        && object_offsets.windows(2).all(|pair| pair[0] < pair[1]), "无效的绑定对象范围");
     let faces: Vec<_> = triangles.iter().map(|t| t.to_vec()).collect();
-    let source = regions
-        .filter(|labels| Some(&labels.len()) == object_offsets.first())
-        .map(|labels| (labels, rig.clone()));
     let mut result = bind_voxels(
         VGroupMesh::new(points.to_vec()),
         &faces,
@@ -178,13 +209,13 @@ pub(super) fn bind_voxel_body(
         rig,
         rig_scale,
         &BindVoxelsOptions {
-            remesh_type: PseudoVoxelsType::Sharp,
+            remesh_type,
             resolution,
             improve_twists: true,
             improve_hips: true,
             improve_heels: true,
         },
-        &twist,
+        twist,
     )?;
     // ARP cleans both selected meshes after the first transfer. Subsequent objects
     // therefore sample the cleaned proxy. No edges cross object boundaries.
@@ -206,6 +237,14 @@ pub(super) fn bind_voxel_body(
                 object.groups == result.skin.groups,
                 "体素传递骨组顺序不一致"
             );
+            #[cfg(test)]
+            if let Some(path) = std::env::var_os("ARP_TRACE_TRANSFER_DIR") {
+                let path = std::path::Path::new(&path).join(format!("preclean-{}.json", pair[0]));
+                serde_json::to_writer(
+                    std::io::BufWriter::new(std::fs::File::create_new(path)?),
+                    &(&object.groups, &object.memberships),
+                )?;
+            }
             vertex_group_clean(&mut object, 0.01, false);
             clothes.memberships[pair[0] - body_len..pair[1] - body_len]
                 .swap_with_slice(&mut object.memberships);
@@ -220,21 +259,14 @@ pub(super) fn bind_voxel_body(
         result.skin.memberships.truncate(body_len);
         result.skin.memberships.extend(clothes.memberships);
     }
-    if let Some((labels, original)) = source {
-        for left in [true, false] {
-            if let Err(err) = refine_hand_weights(
-                &mut result.skin,
-                labels,
-                triangles,
-                &mut original.clone(),
-                rig_scale,
-                &twist,
-                left,
-            ) {
-                eprintln!("ARP local hand left={left}, keeping original: {err:#}");
-            }
-        }
-    }
+    Ok(result)
+}
+
+fn pack_bound_skin(
+    deform: &DeformRig,
+    rig_scale: f32,
+    result: super::bind_voxels::BindVoxelsResult,
+) -> Result<(BodyExport, crate::loader::FullSkin)> {
     #[cfg(test)]
     if let Some(path) = std::env::var_os("ARP_VOXEL_DUMP") {
         let mesh = &result.skin;
@@ -251,7 +283,7 @@ pub(super) fn bind_voxel_body(
             .collect();
         std::fs::write(path, serde_json::to_vec(&(rows, vox))?)?;
     }
-    pack_skin(&deform, rig_scale, &result.skin)
+    pack_skin(deform, rig_scale, &result.skin)
 }
 
 fn refine_hand_weights(
@@ -560,14 +592,18 @@ fn pack_skin(
         .memberships
         .iter()
         .enumerate()
-        .filter(|(_, r)| r.len() > 4)
+        .filter(|(_, r)| r.len() >= 3)
     {
         let mut items: Vec<_> = row
             .iter()
             .filter(|(_, w)| w.is_finite() && *w > 0.0)
             .map(|&(group, w)| (group_bone[group], w))
             .collect();
-        if items.len() > MAX_INFLUENCES {
+        // DQ hemisphere selection depends on the accumulated rotation. Preserve
+        // source order for 3/4 influences when the editable top four reordered them.
+        let reordered = items.len() >= 3 && items.iter().zip(export.joints[index])
+            .any(|(&(joint, _), slot)| joint != slot as usize);
+        if items.len() > MAX_INFLUENCES || reordered {
             let sum: f32 = items.iter().map(|(_, w)| w).sum();
             ensure!(sum.is_finite(), "invalid full skin sum at {index}");
             for (_, w) in &mut items {
@@ -577,6 +613,31 @@ fn pack_skin(
         }
     }
     Ok((export, full))
+}
+
+#[test]
+fn dq_preview_keeps_membership_order_without_reordering_export_slots() -> Result<()> {
+    let rig = DeformRig::from_edit(&EditRig::from_template());
+    let mut mesh = super::weight_mesh::VGroupMesh::new(vec![Vec3::ZERO; 4]);
+    for bone in &rig.bones()[..5] {
+        mesh.new_group(&bone.name);
+    }
+    mesh.memberships = vec![
+        vec![(0, 0.45), (1, 0.03), (2, 0.47)],
+        vec![(1, 0.1), (2, 0.4), (3, 0.3), (4, 0.2)],
+        vec![(0, 0.6), (1, 0.3), (2, 0.1)],
+        vec![(1, 0.1), (0, 0.9)],
+    ];
+    let (export, full) = pack_skin(&rig, 1.0, &mesh)?;
+    assert_eq!(&export.joints[0][..3], &[2, 0, 1]);
+    assert_eq!(export.joints[1], [2, 3, 4, 1]);
+    assert_eq!(full.len(), 2);
+    for i in 0..2 {
+        let row = &full[&i];
+        assert!(row.iter().map(|v| v.0).eq(mesh.memberships[i].iter().map(|v| v.0)));
+        assert!((row.iter().map(|v| v.1).sum::<f32>() - 1.).abs() < 1e-6);
+    }
+    Ok(())
 }
 
 /// 每顶点取权重最高的 4 个骨骼并归一化；无有效权重回退根骨。

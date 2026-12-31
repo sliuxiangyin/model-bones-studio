@@ -1,5 +1,30 @@
 # ARP
 
+双四元数保序查 `body_export::pack_skin` 和 `binding_store::solve`。`FullSkin` 包含超过四骨的完整行，也包含三或四骨被降序改变的预览行。`runtime/full_rows.rs` 分别统计，手绘槽覆盖及撤销仍由视口 `PreviewSkin` 管理。
+
+挂件恢复与验收查 `attachments::resolve`、`BoundBody::applied_plan`、`RuntimeSummary::attachment_error` 和 `runtime::attachment_report`。检查程序从本次求解结果报告实际模式，不从草稿推断。回归用 `failed_plan_reports_actual_binding`。
+
+| 文件 | 职责 |
+|---|---|
+| `crates/model-core/src/arp/runtime/full_rows.rs` | `--check` 与 `--check-binding` 检查主体和挂件扩展行的顶点范围、关节、正权及归一化 |
+| `crates/model-core/src/arp/body_source/reopen.rs` | `dump_saved_pose_input` 设置 `ARP_REOPEN_RIG` 时复核重开后的变形骨、静止轴和精简父级，另输出编辑骨直接父级与连接状态供原版对照 |
+
+自动挂件按原版联合对象权重逐行复核见 `attachments.rs` 的 `audit_selected_plan` 和 `compare_runtime_weights`，`ARP_ATTACHMENT_REFERENCE` 传 Blender 依次写出的身体及各 Auto 对象 `combined.json`。使用相同源节点、共用完整顶点块的多材质夹具。
+
+`tools/arp_pose_dependencies.py` 设 `ARP_IK_GRID=1` 在 191 帧上追加 48 帧。`arp_coverage.rs` 的 `check_axes` 核对默认 IK 和 nostr 的 16 根骨，`check_grid` 核对三种长度与四组三轴位移。`arp_independent.rs` 写入对应帧数。`viewport-render` 的 `arp_volume_gpu_sequence` 使用同一环境开关。`tools/arp_petite_compare.py` 记录联合对象空权重与代理点数，结果见隔离目录 `binding-result.json`。
+
+- `smart_skeleton.rs` 的 `set_spine` 处理分段、保形、底部骨，`edit_rig.rs` 的 `remove_bone` 断开子骨连接。`pipeline_fixture.rs` 的 `spine_switch_matches_blender`、`legacy_digits_match_blender_pipeline` 覆盖连续改段和 1–3 指。
+- 检测直连 Sharp 完整原版对照查 `offline_detect_to_skin`、`compare_sharp_reference` 与 `sharp_proxy_heat_reference`。骨组顺序查 `pipeline.rs` 的 `retarget_spine` 和 `EditRig::rebuild_edit_order`。极小三角形查 `selection_heat.rs` 的 `obtuse_corner`，ARP 按 Blender 原角度分摊面积。
+- `bind_objects.rs` 的 `BindScene` 按视图层顺序加入对象，删除保持相对顺序。`multi_heat_matches_blender_view_layer_order` 对照三个对象。`rest_frame.rs` → `bbone_spline.rs` 构造分段热源。`remesh.rs` 保护 DualCon 共享表。`loader/selection_heat.rs` 的身体路径调用 `arp_heat_solver.cpp` 独立 Eigen，缓存版本见 `binding_store.rs`。高面数对照用 `sharp_high_binding_matches_blender`。
+
+- `group_update.rs` 处理现有皮肤的脊柱与四肢组变更，复用 `twist_weights.rs`，段坐标来自世界空间姿态骨。`voxel_merge.rs` 处理两个体素后端的高面数 `remove_doubles`。回归见 `group_updates_match_blender`、`merge_matches_blender`、`voxel_binding_matches_blender`。
+
+- `crates/model-core/src/arp/toes.rs` 的 `set_toes` 和 `pipeline.rs` 的 `build_rig_with_toes` 处理左右独立 FK 脚趾。`neck_fixture.rs` 覆盖颈部段数与扭转连续切换。
+- `bind_flow.rs` 的 `validate_targets` 预检选区与高模阈值，`bind_heat.rs` 的 `prepare_heat_selection` 限制变形骨。`bind_flow_fixture.rs` 含原版组合选区与可选 VOXEL 绑定对照。
+- `bind_voxels.rs` 分派 SHARP 与 VOXEL，`openvdb.rs` 和 `openvdb_bridge.cpp` 对应 Blender 5.2.3 的网格转换。`crates/model-core/build.rs` 读取 `ARP_OPENVDB_ROOT`。开发期采样见 `tools/arp_vdb_probe.py` 和 `tools/arp_vertex_selection_probe.py`。
+
+完整默认人形验收入口 `crates/model-core/src/rig/pose/controllers/tests.rs` 的 `arp_full_body_replay`，相邻 `arp_coverage.rs` 核对 68 根变形骨、十组动作和每条肢体切换顺序。旧 `arp_ik_vertex_replay` 保留用于部分采样诊断。`crates/model-core/src/rig/pose/controllers/arp_independent.rs` 在设置 `ARP_REPLAY_SHARP8` 时比较独立权重与动作叠加误差，`ARP_NATIVE_FRAMES` 追加 Blender 骨架修改器逐帧顶点回读。
+
 上臂静止轴精度按 `auto_detect::Ctx::ray_cast` → `match_ref::Fit::to_arm` → `math::aligned_x_roll` 排查。参考骨、编辑骨共享两次方向评分，原始模板 Roll 不可按七位小数截断。回归见 `arm_roll_matches_both_blender_alignment_passes` 和 `arp_ik_vertex_replay`。
 
 单指诊断用本地 `tools/arp_finger_isolation.py`，首参为 dq1231 采样目录，后续参数为同几何权重目录。深度 7 仅测试构建同时设置 `MBS_LOCAL_HAND_BIND=1` 与 `MBS_TEST_LOCAL_HAND_DEPTH7=1`，绕开绑定缓存。
@@ -35,7 +60,15 @@ Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变�
 | `crates/model-core/src/arp/curve_fixture.rs` | 与后台 Blender 原版 `assets/arp/curve_fixture.json` 的曲线逐点对照（容差 2e-4） |
 | `crates/model-core/src/arp/edit_rig.rs` | 阶段 2 可变编辑骨 `EditRig`：`use_connect=True` 吸附父 tail、改 head/tail 联动相邻骨、`remove_bone`、`reference` 标记对应 Reference 集合；`bbone` 存 Blender B-Bone 属性（新建骨用默认值） |
 | `crates/model-core/src/arp/smart_skeleton.rs` | `_set_skeleton` 与 `set_spine` 参考骨/变形骨几何：`apply_set_skeleton`（脊柱 3–6 段 × 三形状、root_vertical、ARCHED+6、锁骨 STRAIGHT/MODEL_FIT/TILTED），串联 `set_neck` 与 `set_leg/arm_twist` |
-| `crates/model-core/src/arp/neck.rs` | `set_neck`（`neck_count` 1–16，twist=True）：`subneck_i_ref` 参考骨、`subneck_twist_i.x` 变形骨与 `neck_ref` 改挂末节；控制器与骨属性不建模 |
+| `crates/model-core/src/arp/decimate.rs` | HEAT_MAP 高分辨率三角网格折叠，`bind_flow.rs` 的 `solve_target` 负责权重回传 |
+| `crates/model-core/src/arp/decimate_heap.rs` | Blender 索引堆和等代价更新次序 |
+| `crates/model-core/src/arp/group_update.rs` | 已有皮肤的脊柱和扭转组变更 |
+| `crates/model-core/src/arp/openvdb.rs` | VOXEL 体素尺寸和原生接口 |
+| `crates/model-core/src/arp/rest_frame.rs` | 父链静止矩阵 |
+| `crates/model-core/src/arp/toes.rs` | 双侧脚趾开关 |
+| `crates/model-core/src/arp/voxel_merge.rs` | 高面数代理合并 |
+| `crates/model-core/src/rig/pose/controllers/arp_coverage.rs` | 全身动作覆盖检查 |
+| `crates/model-core/src/arp/neck.rs` | `set_neck`（`neck_count` 1–16）处理参考骨、分段主控、扭转和非扭转编辑骨，连续切换见 `neck_switch_matches_blender_edit_bones`。HEAT_MAP 选点恢复见 `bind_flow.rs` 的 `BindMesh::restore_selection` |
 | `crates/model-core/src/arp/twist.rs` | `set_arm_twist`/`set_leg_twist`（1–N 段非 bendy）：`*_stretch`/`*_twist` 端点、`*_twist_2..N` 增删与 `c_arm_twist_offset` 尾端 |
 | `crates/model-core/src/arp/smart_skeleton_fixture.rs` | 与 `assets/arp/spine_fixture.json` 的脊柱参数矩阵与锁骨对齐对照（12 组，容差 2e-4/5e-4） |
 | `crates/model-core/src/arp/neck_fixture.rs` | 与 `assets/arp/neck_fixture.json` 的颈部参数矩阵对照（6 组，1–16 段） |
@@ -69,7 +102,7 @@ Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变�
 | `crates/model-core/src/arp/bind_cleanup.rs` | 阶段 3.1 收尾与解绑：`bind_set_collec`（rig 所在 `*_rig` 子集合的父集合追加待蒙皮对象）、`apply_scale_fix`/`restore_scale_fix`（location/scale 缩放与逆缩放、非 rig/rig_add 先清父级保持世界矩阵）、`unbind_from_rig`（`_unbind_to_rig`：移除 ARMATURE modifier、保留 locked 与 modifier/粒子/INPUT_ATTRIBUTE 引用组、rig-add 虚拟组清理、full/selected/additive 分支、清父级） |
 | `crates/model-core/src/arp/bind_flow.rs` | 阶段 3.1 绑定编排：`BindOptions`（ARP 首期默认）、`BindMesh`/`BindPrepared`/`BindOutcome`、`bind_prepare`（非面部 body 路径：选中网格、代理/库骨架 `*_local` 本地化、rig_add、pose REST、镜像拓扑关闭、改善开关、变形骨准备）、`bind_to_rig`（HEAT_MAP：bind_prepare→可选 Scale Fix→逐对象骨热+改善+add_armature_modifiers→bind_set_collec→bind_finalize→restore_scale_fix→bind_parent；非默认未实现分支显式报错） |
 | `crates/model-core/src/arp/bind_objects_fixture.rs` | 与 `assets/arp/bind_objects_fixture.json` 的对象级绑定夹具对照（22 用例：modifier/parenting/bind_finalize/sequence/set_collec/restore_scale_fix/unbind 5 分支；属性/顺序精确，矩阵与向量 1e-4） |
-| `crates/model-core/src/arp/bind_flow_fixture.rs` | 与 `assets/arp/bind_heat_fixture.json` 的 `_bind_to_rig` 对象级全流程对照（5 用例逐顶点权重/组顺序/modifier/父级与 parent_inverse/集合/state，另测 `BindOptions::default()`、`TwistInputs::from_rig` 1/2/3 段、代理准备、未实现分支报错、Scale Fix 往返） |
+| `crates/model-core/src/arp/bind_flow_fixture.rs` | `check_voxel_masks` 核对两种体素选区。`joint_proxy`、`transfer_proxy` 与 `bind_object_weights` 两条入口复用相同三对象夹具，含世界空间变换。与 `assets/arp/bind_heat_fixture.json` 的 `_bind_to_rig` 对象级全流程对照（5 用例逐顶点权重/组顺序/modifier/父级与 parent_inverse/集合/state，另测 `BindOptions::default()`、`TwistInputs::from_rig` 1/2/3 段、代理准备、未实现分支报错、Scale Fix 往返） |
 | `crates/model-core/src/arp/poly_mesh.rs` | 3.3 共享多边形网格 `PolyMesh`（顶点/面，`bounds`，`triangles` 三角形/四边形 0-2 对角线/n-gon fan）；供 Remesh 与 Data Transfer 复用 |
 | `crates/model-core/src/arp/remesh.rs` | 3.3 Remesh SHARP 分支：`SharpRemeshOptions::arp(resolution)`（depth=res、scale=0.95、threshold=0.82、flood_fill=true、hermite_num=1.0）与 `remesh_sharp`（vendored Blender 5.2.3 `intern/dualcon` FFI）；VOXEL 分支未移植 |
 | `crates/model-core/src/arp/poly_interp.rs` | 3.3 Blender `math_geom.cc` f32 逐式移植：`interp_weights_poly_v3`（mean-value）、`closest_on_tri_to_point` 等；供 POLYINTERP_NEAREST 复用 |
@@ -81,9 +114,9 @@ Auto-Rig Pro 3.78.46 身体移植（仅人体、剔除头部/面部；首期变�
 | `crates/model-core/src/arp/twist_weights_fixture.rs` | 与 `assets/arp/twist_weights_fixture.json` 的权重后处理夹具对照（twist_count 1/2/3，OPERATOR/RAW，逐顶点权重与组顺序，含 `bind_improve_weights` 身体段，容差 1e-5） |
 
 | `crates/model-core/src/arp/body_export.rs` | 3.5 导出契约：`BodyExport`/`BodyBone`/`BodyExportOptions`/`bind_body_export`/`SKIN_NAME`/`REQUIRED`；`DeformRig::from_edit` 取 67/68 变形骨→`prepare_heat_bind`→`bind_mesh_heat(split_parts)`→`improve_bound_weights`（扭旋段数用 `TwistInputs::from_rig`），逐顶点 top4 降序归一化、空权重回退 `root.x`、必需骨缺失列表 |
-| `crates/model-core/src/arp/binding_store.rs` | ARP 体素绑定缓存输入校验、求解与进度事件 |
+| `crates/model-core/src/arp/binding_store.rs` | ARP 体素绑定缓存输入校验、求解与进度事件，手动重算经 `runtime::recalculate` 绕过缓存读取 |
 | `crates/model-core/src/arp/body_source.rs` | 无缓存测试 `dump_bind_input` 设 `ARP_BIND_PROFILE=1` 可仅计时，`loader/heat_solver.cpp` 对大型 ARP 求解按列最多四路并行。 `binding_depth` 优先使用方案深度，未配置时双手齐全用 8，否则用 7。`dump_bind_input` 配合 ARP_VOXEL_DUMP 输出绑定阶段对照。3.5/3.6/3.7 生产导出与界面共用链路：`export_body`（`LoadedCharacter` 地标/双手/FaceIt 下巴（`chin_center`→`chin_bottom`→`jaw`）→ `pose_to_markers` → `auto_detect(smart_depth=false)` → `build_rig`（默认参数，双手齐全才启用 5 指）→ `bind_body_export`）；3.6 新增 `BodyPreparation`（`passed`/`summary_lines`/`report`）、`prepare_body_parts`/`prepare_body`/`prepare_from_pose`（标记→自动检测→变形骨，不跑 HEAT_MAP；自动标记/骨架失败明确报错）与 `missing_required` 必需骨校验；3.7 新增 `export_pose_input`/`export_manual_markers` 供 `--arp-e2e --dump` 与导出口径一致；3.6 运行时新增 `BoundBody { export, preparation }` 与 `bind_body`（`export_body` 委托它），导出/运行时视口/检查共用同一份 ARP 绑定 |
-| `crates/model-core/src/arp/runtime.rs` | 3.6 运行时骨架与检查：`attach_runtime_rig`（ARP 变形骨按父先子后拓扑重排且 `root.x=0`，axes 用 `BodyBone::matrix()`；非身体部件非零权旧 SHA 骨按旧下标追加 legacy 闭包、零权槽忽略、爬旧 `head` 停止并挂 `head.x`、legacy `deform=false`；主体 GPU 顶点槽与 `SkinWeights` palette/per_vertex 重映射，`RUNTIME_JOINT_CAPACITY=128`）与 `run_runtime_check`/`run_runtime_check_loaded`/`emit_runtime_check`（权重槽校验 + pending + CPU LBS 绕 `head.x` 局部 X 40° 验证非身体头部件分区/主体头权重顶点单次跟随误差 <1e-5、颈/躯干/四肢位移 <1e-5；写 `arp-body-runtime-report.txt`） |
+| `crates/model-core/src/arp/runtime.rs` | 3.6 运行时骨架与检查：`attach_runtime_rig`（ARP 变形骨按父先子后拓扑重排且 `root.x=0`，axes 用缩放前的 `BoundBody::rest_axes`；非身体部件非零权旧 SHA 骨按旧下标追加 legacy 闭包、零权槽忽略、爬旧 `head` 停止并挂 `head.x`、legacy `deform=false`；主体 GPU 顶点槽与 `SkinWeights` palette/per_vertex 重映射，`RUNTIME_JOINT_CAPACITY=128`）与 `run_runtime_check`/`run_runtime_check_loaded`/`emit_runtime_check`（权重槽校验 + pending + CPU LBS 绕 `head.x` 局部 X 40° 验证非身体头部件分区/主体头权重顶点单次跟随误差 <1e-5、颈/躯干/四肢位移 <1e-5；写 `arp-body-runtime-report.txt`） |
 | `crates/model-core/src/arp/export_fixture.rs` | 3.5 夹具对照 `export_verify_matches_blender_fixtures`：`assets/arp/export_verify.json` 逐骨 rest/父子/轴与 `pipeline_fixture pipe_default`、逐顶点 top4 权重与 `bind_heat_fixture heat_improve` 对照 |
 | `crates/model-core/src/arp/export_glb_fixture.rs` | 3.5 GLB 回读夹具 `export_glb_roundtrip_matches_verify_fixture`：用契约 + 合成形态键页写 body-only GLB，gltf 回读核对 skin/骨序/父子/`extras.deform`/`skin.skeleton=root.x`/rest/逆绑定/JOINTS_0/WEIGHTS_0/形态键 targetNames 与 delta |
 | `crates/model-core/src/export/head_joint_tests.rs` | 3.6 头部联合测试（2 项）：旧 SHA `head` 子树挂 ARP `head.x`、rest/inverseBind 不变、绕 `head.x` 旋转后 LBS 单次跟随且无重复变形、缺 `head.x` 报错 |

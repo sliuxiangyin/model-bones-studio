@@ -81,6 +81,7 @@ pub(super) fn replay(
     group: &str,
     scale: f32,
     matrix: impl Fn(&serde_json::Value) -> glam::Mat4,
+    check: &mut impl FnMut(&str, &[glam::Mat4], &[glam::Mat4]),
 ) -> anyhow::Result<()> {
     use glam::{Mat3, Mat4};
     let mut pose = PoseState::rest(bind.bone_count());
@@ -102,6 +103,12 @@ pub(super) fn replay(
         let dir = std::path::PathBuf::from(dir).canonicalize()?;
         anyhow::ensure!(dir.iter().any(|part| part == "tests"));
         let names: Vec<_> = bones.iter().map(|&(i, name, _)| (i, name)).collect();
+        let mut axes = std::fs::File::create_new(dir.join("axes.bin"))?;
+        for &(i, _) in &names {
+            for x in bind.bone_axes(i).to_cols_array() {
+                std::io::Write::write_all(&mut axes, &x.to_le_bytes())?;
+            }
+        }
         let points: Vec<_> = samples
             .iter()
             .map(|(p, row)| ((*p / scale).to_array(), row))
@@ -267,6 +274,7 @@ pub(super) fn replay(
             worst[0] = worst[0].max(pos);
             worst[1] = worst[1].max(rot);
         }
+        check(label, &actual, &reference);
         let mut peak = (0.0_f32, 0);
         for (vertex, (p, row)) in samples.iter().enumerate() {
             let mut delta = Vec3::ZERO;
@@ -278,7 +286,10 @@ pub(super) fn replay(
             if err > peak.0 {
                 peak = (err, vertex);
             }
-            worst[2] = worst[2].max(err);
+        }
+        if peak.0 > worst[2] {
+            worst[2] = peak.0;
+            eprintln!("{group} {label} peak vertex {} error {} m", peak.1, peak.0);
         }
         if peak.0 >= 0.0001 {
             let (p, row) = &samples[peak.1];

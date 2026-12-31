@@ -25,12 +25,16 @@ pub struct PoseState {
     pub scales: Vec<f32>,
     // Control relative to the evaluated wrist/ankle. The control can move
     // beyond the limb even when auto_stretch is off. Keep this with undo.
-    ik_offsets: Vec<(usize, Vec3, Quat)>,
+    pub(super) ik_offsets: Vec<(usize, Vec3, Quat)>,
     pub(super) limb_lengths: Vec<f32>,
-    pub(super) stretch_controls: Vec<(usize, f32, bool)>,
+    pub(super) stretch_controls: Vec<(usize, f32, f32)>,
     // Local Y twist per side, retained across IK/FK evaluation.
     pub(super) arm_twist: [f32; 2],
+    pub(super) arm_twist_offset: [f32; 2],
     pub(super) thigh_twist: [f32; 2],
+    pub(super) foot_cursor: [Vec3; 2],
+    pub(super) toe_euler: [Vec3; 2],
+    pub(super) limb_modes: [super::controllers::LimbMode; 4],
     // c_root_master channel in c_traj space, separate from the global move.
     pub(super) cog: (Vec3, Quat),
 }
@@ -45,7 +49,11 @@ impl PoseState {
             limb_lengths: vec![1.0; bone_count],
             stretch_controls: Vec::new(),
             arm_twist: [0.0; 2],
+            arm_twist_offset: [0.0; 2],
             thigh_twist: [0.0; 2],
+            foot_cursor: [Vec3::ZERO; 2],
+            toe_euler: [Vec3::ZERO; 2],
+            limb_modes: Default::default(),
             cog: (Vec3::ZERO, Quat::IDENTITY),
         }
     }
@@ -78,7 +86,11 @@ impl PoseState {
         self.limb_lengths.fill(1.0);
         self.stretch_controls.clear();
         self.arm_twist = [0.0; 2];
+        self.arm_twist_offset = [0.0; 2];
         self.thigh_twist = [0.0; 2];
+        self.foot_cursor = [Vec3::ZERO; 2];
+        self.toe_euler = [Vec3::ZERO; 2];
+        self.limb_modes = Default::default();
         self.cog = (Vec3::ZERO, Quat::IDENTITY);
         for angles in &mut self.angles {
             *angles = [0.0; 3];
@@ -177,7 +189,9 @@ impl PoseState {
 }
 
 /// Precomputed bind data for one skeleton.
+#[derive(Clone)]
 pub struct RigBind {
+    pub foot_rolls: [Option<super::ArpFootRoll>; 2],
     pub names: Vec<String>,
     pub parent_index: Vec<Option<usize>>,
     bind_inverse: Vec<Mat4>,
@@ -225,6 +239,7 @@ impl RigBind {
             bind_local.push(local);
         }
         Self {
+            foot_rolls: [None; 2],
             names: skeleton
                 .bones
                 .iter()

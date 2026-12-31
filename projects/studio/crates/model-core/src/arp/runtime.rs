@@ -20,14 +20,17 @@ use crate::rig::skeleton::{DraftSkeleton, SkeletonBone};
 use crate::rig::skinning::{Influence, SkinWeights};
 use crate::report::{ArtifactReportSink, ReportSink};
 use anyhow::{Context, Result, ensure};
-use glam::{Mat4, Mat3, Vec3};
+use glam::{Mat4, Vec3};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
+mod full_rows;
+
 /// 运行时骨架摘要（检查器/日志/文档复现用）。
 #[derive(Clone, Debug)]
 pub struct RuntimeSummary {
+    pub foot_rolls: [Option<crate::pose::ArpFootRoll>; 2],
     pub preparation: BodyPreparation,
     pub arp_bones: usize,
     pub legacy_bones: usize,
@@ -37,6 +40,9 @@ pub struct RuntimeSummary {
     /// ARP 变形骨在合并骨架中的拓扑下标（按新顺序排列的骨名）。
     pub bone_names: Vec<String>,
     pub head_bone: usize,
+    /// The plan that produced the current weights, including any restored plan.
+    pub applied_plan: Option<super::attachments::Plan>,
+    pub attachment_error: Option<String>,
 }
 
 /// 运行时检查结果（`--check` / `--check-binding` 共用）。
@@ -98,14 +104,31 @@ pub fn attach_with_plan(
     character: &mut LoadedCharacter,
     plan: Option<&super::attachments::Plan>,
 ) -> Result<RuntimeSummary> {
+    attach(input, character, plan, false)
+}
+
+/// 手动重算绕过求解缓存，仍按已确认的挂件方案和分区生成绑定。
+pub fn recalculate(input: &Path, character: &mut LoadedCharacter) -> Result<RuntimeSummary> {
+    attach(input, character, None, true)
+}
+
+fn attach(
+    input: &Path,
+    character: &mut LoadedCharacter,
+    plan: Option<&super::attachments::Plan>,
+    force: bool,
+) -> Result<RuntimeSummary> {
     let bound = match plan {
-        Some(plan) => super::body_source::bind_selected(input, character, Some(plan))?,
+        Some(plan) => super::body_source::bind_selected(input, character, Some(plan), false)?,
+        None if force => super::attachments::resolve(input, character, true)?,
         None => bind_body(input, character)?,
     };
     let export = bound.export;
     let preparation = bound.preparation;
     ensure!(!export.bones.is_empty(), "ARP 变形骨为空，无法建立运行时骨架");
     let arp_count = export.bones.len();
+    ensure!(bound.rest_axes.len() == arp_count && preparation.bones.iter()
+        .eq(export.bones.iter().map(|bone| &bone.name)), "ARP 静止轴与绑定骨顺序不一致");
     let old_skeleton = character.skeleton.as_ref().clone();
 
     // ARP 变形骨拓扑重排，保证 `parent < index`。
@@ -194,7 +217,7 @@ pub fn attach_with_plan(
             head: bone.head,
             tail: bone.tail,
             deform: true,
-            axes: Mat3::from_cols_array_2d(&bone.matrix()),
+            axes: bound.rest_axes[old],
         });
     }
     // 旧骨闭包（旧下标升序天然父先于子；旧 head 挂 ARP head.x）。
@@ -276,11 +299,31 @@ pub fn attach_with_plan(
         export.joints.len()
     );
 
+    // Only the loader's all-root placeholder may be replaced by an explicit
+    // source head binding. Existing facial chains and confirmed plans win.
+    let root_only = |v: &crate::loader::Vertex| v.joints[0] == 0 && v.weights == [1., 0., 0., 0.];
+    let head_sources = if arp_head.is_some() && character.parts.iter().any(|p| {
+        !p.is_body && character.vertices.get(p.vertex_start).is_some_and(root_only)
+    }) {
+        gltf::Gltf::open(input).map(|file| crate::loader::rigid_head_sources(&file, &character.parts))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     // 重映射非身体部件顶点槽（零权重槽填根骨，避免越界索引）。
     for part in character.parts.iter().filter(|part| !part.is_body) {
         let end = part.vertex_start + part.vertex_count;
         ensure!(end <= character.vertices.len(), "部件 {} 顶点范围越界", part.node);
-        for vertex in &mut character.vertices[part.vertex_start..end] {
+        let vertices = &mut character.vertices[part.vertex_start..end];
+        if let Some(head) = arp_head.filter(|_| head_sources.contains(&part.vertex_start)) {
+            if vertices.iter().all(root_only) {
+                for vertex in vertices {
+                    vertex.joints = [head as u32, 0, 0, 0];
+                }
+                continue;
+            }
+        }
+        for vertex in vertices {
             for slot in 0..4 {
                 if vertex.weights[slot] == 0.0 {
                     vertex.joints[slot] = 0;
@@ -361,6 +404,7 @@ pub fn attach_with_plan(
     )?;
 
     Ok(RuntimeSummary {
+        foot_rolls: bound.foot_rolls,
         preparation,
         arp_bones: arp_count,
         legacy_bones: legacy_count,
@@ -369,6 +413,8 @@ pub fn attach_with_plan(
         bone_count: total,
         bone_names,
         head_bone,
+        applied_plan: bound.applied_plan,
+        attachment_error: bound.attachment_error,
     })
 }
 
@@ -505,11 +551,9 @@ pub fn run_runtime_check_loaded(
         summary.body_vertices, summary.head_bone
     ));
     report.push_str(&summary.preparation.report());
-    report.push_str(&crate::face::format_pending(
-        &crate::face::check_pending(&loaded.classifications),
-        &loaded.classifications,
-    ));
     let pending = crate::face::check_pending(&loaded.classifications);
+    report.push_str(&crate::face::format_pending(&pending, &loaded.classifications));
+    report.push_str(&attachment_report(&summary, &loaded.classifications));
     let pending_passed = pending.passed();
 
     // 权重槽校验（运行时 SkinWeights + GPU 顶点槽）。
@@ -607,8 +651,18 @@ pub fn run_runtime_check_loaded(
             "权重和偏离 1：主体 {sum_delta:.8} · 顶点槽 {vertex_sum_delta:.8}"
         ));
     }
+    let extended = full_rows::check(loaded, summary.arp_bones);
+    if let Err(error) = &extended {
+        failures.push(format!("扩展权重校验失败：{error:#}"));
+    }
     let weights_passed = failures.is_empty();
     report.push_str("=== 运行时权重槽校验 ===\n");
+    if let Ok(stats) = extended {
+        report.push_str(&format!(
+            "扩展权重行：主体 {} · 挂件 {} · 保序行 {} · 最多 {} 影响 · 和偏差 {:.8}\n",
+            stats.body, stats.attachments, stats.ordered, stats.max_count, stats.max_delta
+        ));
+    }
     report.push_str(&format!(
         "主体权重行 {rows} · 最多 {max_influences} 影响 · 和偏差 {sum_delta:.8}\n\
          顶点槽 {} 个 · 关节越界 {vertex_out_of_range} · 零和 {vertex_zero_sum} · 和偏差 {vertex_sum_delta:.8}\n",
@@ -779,12 +833,13 @@ pub fn run_runtime_check_loaded(
         "头部跟随结论：head.x 子树内单次跟随，子树外静止。\n"
     ));
 
-    let passed = pending_passed && weights_passed && head_pose_passed;
+    let passed = pending_passed && weights_passed && head_pose_passed && summary.attachment_error.is_none();
     report.push_str(&format!(
-        "=== 总结：pending {} · 权重槽 {} · head.x 姿态 {} ===\n",
+        "=== 总结：pending {} · 权重槽 {} · head.x 姿态 {} · 挂件方案 {} ===\n",
         if pending_passed { "pass" } else { "FAIL" },
         if weights_passed { "pass" } else { "FAIL" },
-        if head_pose_passed { "pass" } else { "FAIL" }
+        if head_pose_passed { "pass" } else { "FAIL" },
+        if summary.attachment_error.is_some() { "FAIL" } else if summary.applied_plan.is_some() { "pass" } else { "skip" }
     ));
 
     Ok(RuntimeCheckOutcome {
@@ -795,6 +850,34 @@ pub fn run_runtime_check_loaded(
         report,
         passed,
     })
+}
+
+fn attachment_report(summary: &RuntimeSummary, parts: &[crate::face::PartClassification]) -> String {
+    use super::attachments::{Mode, key};
+    let mut report = String::from("=== ARP 实际挂件绑定 ===\n");
+    if let Some(error) = &summary.attachment_error {
+        report.push_str(&format!("  [FAIL] {error}\n"));
+    }
+    let Some(plan) = &summary.applied_plan else {
+        report.push_str("  未应用挂件方案\n");
+        return report;
+    };
+    let mut pending = 0;
+    for part in parts {
+        let Some(mode) = plan.selected.get(&key(part)) else { continue };
+        let binding = match mode {
+            Mode::Auto => format!("Auto SHARP {}", plan.voxel_resolution),
+            Mode::Surface => "Surface".into(),
+            Mode::Rigid(bone) => format!("Rigid {bone}"),
+        };
+        let status = if part.confirmed { "分类已确认" } else {
+            pending += 1;
+            "分类待确认"
+        };
+        report.push_str(&format!("  {}#{} · {binding} · {status}\n", part.node, part.primitive));
+    }
+    report.push_str(&format!("  已绑定 {} 个挂件部件，其中 {pending} 个分类待确认\n", plan.selected.len()));
+    report
 }
 
 /// 运行时检查 + 写报告产物（供 CLI 共用）。

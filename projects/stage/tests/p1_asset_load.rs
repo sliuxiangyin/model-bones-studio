@@ -118,7 +118,7 @@ fn write_unsupported_glb(path: &Path) -> io::Result<()> {
     write_glb(path, &json, &buffer.bytes)
 }
 
-/// 含未被引用网格与未被基础色引用图像的 GLB：应记入 skipped。
+/// 含未被引用网格与未被任何材质贴图引用图像的 GLB：应记入 skipped。
 fn write_unreferenced_glb(path: &Path, png: &[u8]) -> io::Result<()> {
     let mut buffer = BufferBuilder::new();
     let positions = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
@@ -360,7 +360,16 @@ fn reports_unsupported_features() {
     assert_has(&data.unsupported, "动画未实现");
     assert_has(&data.unsupported, "顶点色");
     assert_has(&data.unsupported, "第二套及以后的 UV");
-    assert_has(&data.unsupported, "alphaMode 不是 OPAQUE");
+    // P4 起 MASK 与 BLEND 已实现：非 OPAQUE 不再记入未实现特性，而是解释成 alpha 模式。
+    assert!(
+        !data
+            .unsupported
+            .iter()
+            .any(|item| item.contains("alphaMode")),
+        "alpha 模式已实现，不应再记入未实现特性：{:?}",
+        data.unsupported
+    );
+    assert_eq!(data.materials[0].alpha_mode, AlphaMode::Blend);
     // 未实现特性只做记录，资产本身仍按静态姿态成功读取。
     assert_eq!(data.stats.primitives, 1);
     assert_eq!(data.stats.triangles, 1);
@@ -378,9 +387,11 @@ fn records_unreferenced_mesh_and_image_as_skipped() {
     assert!(data.meshes[1].primitives.is_empty());
     assert_eq!(data.stats.meshes, 1, "统计只计被引用网格");
     assert_eq!(data.stats.primitives, 1);
-    assert!(data.images.is_empty(), "未被基础色引用的图像不解码");
+    // P4 起五个材质槽位（基础色、金属粗糙度、法线、遮蔽、自发光）都参与引用判定：
+    // 仍未被任何槽位引用的图像不解码，说明文字随之改为「没有被任何材质贴图引用」。
+    assert!(data.images.is_empty(), "未被任何材质贴图引用的图像不解码");
     assert_has(&data.skipped, "网格 #1 未被场景节点引用");
-    assert_has(&data.skipped, "图像 #0 未被基础色贴图引用");
+    assert_has(&data.skipped, "图像 #0 没有被任何材质贴图引用");
 }
 
 #[test]

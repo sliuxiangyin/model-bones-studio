@@ -40,6 +40,9 @@ impl Render for StudioPrototype {
         // BlendShape sliders are created once the render thread publishes the
         // sidecar's shape names. No-op on subsequent frames.
         self.sync_morph_sliders(cx);
+        if self.pose_panel_expanded && self.app_mode == crate::app::AppMode::Pose {
+            self.sync_ik_sliders(window, cx);
+        }
         // A 归零 clicked in the shape editor needs a window to move the thumb.
         self.apply_pending_morph_reset(window, cx);
         #[cfg(windows)]

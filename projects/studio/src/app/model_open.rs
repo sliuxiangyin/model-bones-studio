@@ -11,6 +11,7 @@ use super::*;
 pub(crate) enum ModelOpenEvent {
     Progress(String),
     BodyResult(Result<String, String>),
+    Rebound(Result<String, String>),
     /// The round ended. `path` is `None` when the load never started.
     Done {
         path: Option<PathBuf>,
@@ -199,6 +200,11 @@ impl StudioPrototype {
             return;
         }
         if self.partition.is_some() {return;}
+        if force && self.weight_brush.has_uncommitted_weights() {
+            self.project_alert = Some("请先保存手绘权重，再编辑身体分区".into());
+            cx.notify();
+            return;
+        }
         if !force {
             self.request_binding(path, None, cx);
             return;
@@ -232,6 +238,32 @@ impl StudioPrototype {
                 self.flash_region(0);
             },
             Err(e) => self.project_alert = Some(format!("{e:#}")),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn recalculate_binding(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.model_path.clone() else { return };
+        if self.model_open_rx.is_some() || self.auto_detect_rx.is_some()
+            || self.bake_rx.is_some() || self.annotation_job_rx.is_some()
+            || self.annotation_session_open() || self.partition.is_some()
+        {
+            self.project_alert = Some("请先完成加载、识别或编辑，再重新计算绑定".into());
+        } else if self.weight_brush.has_uncommitted_weights() {
+            self.project_alert = Some("请先在权重涂抹面板保存手绘权重，再重新计算绑定".into());
+        } else {
+            let (tx, rx) = mpsc::channel();
+            let (reply, answer) = mpsc::sync_channel(1);
+            self.model_open_rx = Some(rx);
+            self.bottom.begin(path.clone());
+            self.bottom.progress("正在按已确认的身体分区重新计算绑定");
+            let commands = self.render_command_tx.clone();
+            std::thread::spawn(move || {
+                let result = commands.send(crate::render::RenderCommand::RecalculateBinding { path, reply })
+                    .map_err(|_| "渲染线程已退出".to_string())
+                    .and_then(|_| answer.recv().unwrap_or_else(|_| Err("绑定重算已中断".into())));
+                let _ = tx.send(ModelOpenEvent::Rebound(result));
+            });
         }
         cx.notify();
     }
@@ -309,6 +341,26 @@ impl StudioPrototype {
                     self.bottom.progress(&text);
                     changed = true;
                 }
+                ModelOpenEvent::Rebound(result) => {
+                    self.model_open_rx = None;
+                    self.bottom.poll();
+                    let failed = result.is_err();
+                    self.status = match result {
+                        Ok(note) => {
+                            self.weight_brush.end_and_clear();
+                            self.history = Default::default();
+                            self.set_selected(None);
+                            self.vertex_query = None;
+                            format!("绑定已重新计算。{note}")
+                        }
+                        Err(error) => {
+                            self.project_alert = Some(error.clone());
+                            error
+                        }
+                    };
+                    self.bottom.complete(&self.status, failed);
+                    changed = true;
+                }
                 ModelOpenEvent::BodyResult(result) => {
                     use crate::ui::bottom::Level;
                     self.body_attempted = true;
@@ -343,6 +395,9 @@ impl StudioPrototype {
                             self.status = note;
                         }
                         (Some(path), Err(error)) => {
+                            let partition_error = error.strip_prefix(crate::render::service::PARTITION_REQUIRED);
+                            let needs_partition = partition_error.is_some();
+                            let error = partition_error.unwrap_or(&error).to_owned();
                             self.bottom.poll();
                             self.bottom.complete(&error, true);
                             if let Some(work) = self.partition.as_mut() {
@@ -351,12 +406,10 @@ impl StudioPrototype {
                                 changed = true;
                                 continue;
                             }
-                            if let Ok(mut work) =
-                                crate::ui::partition::Workspace::for_edit(&path, None)
+                            if needs_partition
+                                && let Ok(mut work) = crate::ui::partition::Workspace::for_edit(&path, None)
                             {
-                                work.binding_error(&format!(
-                                    "自动绑定失败，请校正身体分区。{error}"
-                                ));
+                                work.binding_error(&error);
                                 self.app_mode = super::AppMode::Edit;
                                 self.partition = Some(work);
                                 self.status = error;

@@ -33,7 +33,12 @@ impl DeferredLight {
     ) -> Self {
         // Retain the old estimator only for explicit comparison runs.
         if std::env::var_os("MBS_LEGACY_UNBAKE").as_deref() != Some(std::ffi::OsStr::new("1")) {
-            return Self { texture, samples: None, size, pending: None };
+            return Self {
+                texture,
+                samples: None,
+                size,
+                pending: None,
+            };
         }
         let neutral = vec![255; ILLUMINATION_GRID * ILLUMINATION_GRID * 4];
         let mut samples = Vec::new();

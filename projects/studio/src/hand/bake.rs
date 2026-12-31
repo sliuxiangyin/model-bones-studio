@@ -562,6 +562,29 @@ pub fn run(
         }
     }
 
+    // The ARP dorsal capture uses the bundled task. Never substitute it for
+    // a caller's custom task or replace a side already found by the probe.
+    let missing = [set.left.is_none(), set.right.is_none()];
+    if missing.contains(&true)
+        && runtime::resource("runtime/models/hand_landmarker.task").is_ok_and(|p| p == task_path)
+    {
+        let (results, _, _) = super::capture::automatic_with_renderer(
+            model_path, renderer, loaded, missing, Some(placements),
+        );
+        failures.clear();
+        for (i, result) in results.into_iter().enumerate() {
+            if !missing[i] { continue; }
+            let side = ["left", "right"][i];
+            match result {
+                Ok(points) => {
+                    let slot = if i == 0 { &mut set.left } else { &mut set.right };
+                    *slot = Some(HandPoints { points });
+                    println!("{side}: ARP dorsal capture recovered 21 landmarks");
+                }
+                Err(error) => failures.push(format!("{side}: ARP dorsal capture failed: {error:#}")),
+            }
+        }
+    }
     if set.is_empty() {
         bail!("no hand detected: {}", failures.join("; "));
     }
@@ -576,7 +599,7 @@ pub fn run(
         eprintln!("incomplete: {failure}");
     }
     println!(
-        "baked {} finger bones ({} hands); re-run --check to regenerate the rig with SHA 1.2",
+        "baked {} finger bones ({} hands), run --check to verify the ARP rig",
         set.bone_count(),
         set.side_count()
     );

@@ -46,6 +46,9 @@ impl StudioPrototype {
         // 权重涂抹通道：UI 提交笔刷请求，渲染线程应用后回传增量供撤销记账。
         let weight_brush_channel = crate::render::WeightBrush::new();
         cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.interrupt_pose_drag() {
+                cx.notify();
+            }
             if !window.is_window_active()
                 && let Some(w) = this.partition.as_mut()
             {
@@ -308,6 +311,9 @@ impl StudioPrototype {
                                     }
                                 }
                                 Event::BrushInterrupted | Event::CaptureLost => {
+                                    if view.interrupt_pose_drag() {
+                                        cx.notify();
+                                    }
                                     if matches!(event, Event::BrushInterrupted)
                                         && view.annotation_drag.is_some()
                                     {
@@ -522,6 +528,13 @@ impl StudioPrototype {
             pose,
             pose_overlay,
             pose_selected: None,
+            ik_sliders: None,
+            fk_segment: 0,
+            fk_sliders: None,
+            fk_length_sliders: [None, None],
+            fk_toe_sliders: None,
+            fk_blend_slider: None,
+            foot_sliders: None,
             pose_hover: None,
             pose_show_bones: false,
             pose_panel_expanded: false,

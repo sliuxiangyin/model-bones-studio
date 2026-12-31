@@ -205,7 +205,11 @@ pub fn prepare_from_pose(
 
 /// ARP 身体骨架与蒙皮绑定结果（导出、运行时视口与检查器共用）。
 pub struct BoundBody {
+    pub(super) foot_rolls: [Option<crate::pose::ArpFootRoll>; 2],
+    pub(super) rest_axes: Vec<glam::Mat3>,
     pub(super) accessories: Vec<super::attachments::Staged>,
+    pub(super) applied_plan: Option<super::attachments::Plan>,
+    pub(super) attachment_error: Option<String>,
     pub(crate) full_skin: crate::loader::FullSkin,
     pub export: BodyExport,
     pub preparation: BodyPreparation,
@@ -264,6 +268,12 @@ fn dump_bind_input() -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+pub(super) fn unconfigured_depth(input: &Path, character: &LoadedCharacter) -> i32 {
+    let pose = pose_input_for(input, &character.landmarks, character.hands.as_ref());
+    binding_depth(two_hands(&pose), None)
+}
+
 // Keep small finger segments represented on the SHARP proxy before bone heat.
 // A saved attachment plan always owns its depth, including an explicit 7.
 fn binding_depth(fingers: bool, configured: Option<i32>) -> i32 {
@@ -286,13 +296,14 @@ fn finger_depth_respects_saved_plans() {
 
 /// 视口和导出共用 ARP PSEUDO_VOXELS（Sharp）。
 pub fn bind_body(input: &Path, character: &LoadedCharacter) -> Result<BoundBody> {
-    super::attachments::resolve(input, character)
+    super::attachments::resolve(input, character, false)
 }
 
 pub(super) fn bind_selected(
     input: &Path,
     character: &LoadedCharacter,
     plan: Option<&super::attachments::Plan>,
+    force: bool,
 ) -> Result<BoundBody> {
     let pose_input = pose_input_for(input, &character.landmarks, character.hands.as_ref());
     let markers = manual_markers(&pose_input, &character.landmarks);
@@ -367,6 +378,15 @@ pub(super) fn bind_selected(
     // Blender joins the active (last selected) object's faces first. Keep output vertex order.
     faces.rotate_left(active_start);
     object_offsets.push(vertices.len());
+    let foot_rolls = ["l", "r"].map(|side| {
+        super::foot_roll::from_rig(&prepared.rig, prepared.options.rig_scale, side)
+    });
+    // Preserve armature-space directions before binding adds helper bones.
+    // Subtracting scaled endpoints loses precision on short phalanges.
+    let rest_axes = prepared.rig.bones().iter().enumerate()
+        .filter(|(_, bone)| bone.deform)
+        .map(|(i, _)| glam::Mat3::from_cols_array_2d(&prepared.rig.matrix(i)))
+        .collect();
     let (mut export, mut full_skin) = super::binding_store::solve(
         input,
         &character.display_regions.labels,
@@ -376,6 +396,7 @@ pub(super) fn bind_selected(
         &faces,
         &object_offsets,
         binding_depth(fingers, plan.map(|p| p.voxel_resolution)),
+        force,
     )
     .context("ARP 联合体素蒙皮失败")?;
     let extra = full_skin.split_off(&points.len());
@@ -396,7 +417,11 @@ pub(super) fn bind_selected(
         super::attachments::stage(plan, character, &export, &mut accessories)?;
     }
     Ok(BoundBody {
+        foot_rolls,
+        rest_axes,
         accessories,
+        applied_plan: plan.cloned(),
+        attachment_error: None,
         full_skin,
         export,
         preparation: prepared.preparation,
@@ -411,13 +436,20 @@ fn dump_saved_pose_input() -> Result<()> {
     let input = crate::runtime::test_model_path()?;
     let c = crate::loader::load_glb(&input)?;
     let pose = pose_input_for(&input, &c.landmarks, c.hands.as_ref());
-    anyhow::ensure!(two_hands(&pose), "both hands required for finger replay");
+    let fingers = two_hands(&pose);
+    anyhow::ensure!(fingers || std::env::var_os("ARP_ATTACHMENT_MOTION").is_some(),
+        "both hands required for finger replay");
     let manual = manual_markers(&pose, &c.landmarks);
     let mesh = &c.body_mesh;
     let flat: Vec<_> = mesh.triangles.iter().flatten().copied().collect();
-    let opts = default_options(true, initial_scale(height_of(&mesh.positions)?));
+    let opts = default_options(fingers, initial_scale(height_of(&mesh.positions)?));
     let detected = auto_detect(&manual, &BodyMesh { vertices: &mesh.positions, triangles: &flat },
         &AutoDetectInput { smart_depth: opts.smart_depth }).map_err(|e| anyhow!("{e}"))?;
+    if let Some(path) = std::env::var_os("ARP_REOPEN_RIG") {
+        let rig = build_rig(&detected.markers, detected.foot_dir, &opts)
+            .map_err(|e| anyhow!("{e}"))?;
+        reopen::verify(&input, &rig, opts.rig_scale, Path::new(&path))?;
+    }
     let markers = |map: &BodyMarkers| map.names().into_iter().map(|k| (k.to_string(), map.get(k).unwrap().to_array()))
         .collect::<std::collections::BTreeMap<_,_>>();
     let data = serde_json::json!({
@@ -429,12 +461,15 @@ fn dump_saved_pose_input() -> Result<()> {
             "fingers_to_detect": opts.fingers_to_detect, "spine_count": opts.skeleton.spine_count,
             "spine_shape": "STRAIGHT", "root_vertical": opts.skeleton.root_vertical,
             "neck_count": opts.skeleton.neck_count, "twist_count": opts.skeleton.twist_count,
-            "shoulders_align": "STRAIGHT", "breast": opts.breast, "detect_hands": true}
+            "shoulders_align": "STRAIGHT", "breast": opts.breast, "detect_hands": fingers}
     });
     let file = std::fs::File::create_new(std::env::var("ARP_POSE_DUMP")?)?;
     serde_json::to_writer(std::io::BufWriter::new(file), &data)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod reopen;
 
 /// 挂件只复用由主体求得的骨架，不以挂件轮廓重新定位骨骼。
 #[cfg(test)]

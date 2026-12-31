@@ -2,7 +2,23 @@
 //! Resolve the evaluated rotations on the deform-only hierarchy.
 use super::{Mat3, PoseState, Quat, RigBind, Vec3, compute_joint_matrices};
 
+pub(super) mod blend;
+pub use blend::ArpLimbBlend;
+
 impl PoseState {
+    /// ARP's neutral controls still evaluate the limb constraints.
+    pub fn reset_arp_controls(&mut self, bind: &RigBind) {
+        self.reset_all();
+        let mut neutral = self.clone();
+        for id in ["hand_l", "hand_r", "foot_l", "foot_r"] {
+            let Some(end) = super::controller_by_id(id).and_then(|def| bind.bone_index(def.bone)) else { return };
+            if !neutral.solve_arp_limb(bind, id, bind.bone_head(end), Mat3::IDENTITY, None) {
+                return;
+            }
+        }
+        *self = neutral;
+    }
+
     /// Absolute c_shoulder.arm_twist and c_arm_twist_offset local Y in radians.
     /// Set before solving the corresponding hand target or FK chain.
     pub fn set_arp_arm_twist(&mut self, id: &str, shoulder: f32, offset: f32) -> bool {
@@ -11,11 +27,11 @@ impl PoseState {
             "hand_r" => 1,
             _ => return false,
         };
-        let angle = shoulder + offset;
-        if !angle.is_finite() {
+        if !(-6.0..=6.0).contains(&shoulder) || !offset.is_finite() {
             return false;
         }
-        self.arm_twist[side] = angle;
+        self.arm_twist[side] = shoulder;
+        self.arm_twist_offset[side] = offset;
         true
     }
 
@@ -26,7 +42,7 @@ impl PoseState {
             "foot_r" => 1,
             _ => return false,
         };
-        if !angle.is_finite() {
+        if !(-6.0..=6.0).contains(&angle) {
             return false;
         }
         self.thigh_twist[side] = angle;
@@ -35,14 +51,26 @@ impl PoseState {
 
     /// Set c_hand_ik / c_foot_ik properties for subsequent target solves.
     pub fn set_arp_stretch(&mut self, end: usize, length: f32, auto: bool) {
-        if end >= self.angles.len() || !length.is_finite() || length <= 0.0 { return; }
-        self.stretch_controls.retain(|entry| entry.0 != end);
-        if auto || length != 1.0 { self.stretch_controls.push((end, length, auto)); }
+        self.set_arp_stretch_influence(end, length, if auto { 1.0 } else { 0.0 });
     }
 
     /// Evaluate the two endpoints of ik_fk_switch. FK channels are local
     /// matrices in proximal, distal, hand/foot order. IK keeps its own target.
     pub fn solve_arp_limb(&mut self, bind: &RigBind, id: &str, target: Vec3, ik_delta: Mat3, fk: Option<[Mat3; 3]>) -> bool {
+        self.solve_arp_limb_with_length(bind, id, target, ik_delta, fk, self.arp_fk_length(id).unwrap_or(1.0))
+    }
+
+    fn solve_arp_limb_with_length(&mut self, bind: &RigBind, id: &str, target: Vec3, ik_delta: Mat3, fk: Option<[Mat3; 3]>, fk_length: f32) -> bool {
+        // FK tracking and rest-axis extraction both require unit-length axes.
+        // Keep c_traj scale outside the segment solver, as for direct IK edits.
+        if let Some((scale, local)) = self.unscaled_ik_target(bind, target) {
+            let mut next = self.clone();
+            next.set_arp_root_scale(bind, 1.0);
+            if !next.solve_arp_limb_with_length(bind, id, local, ik_delta, fk, fk_length) { return false; }
+            next.set_arp_root_scale(bind, scale);
+            *self = next;
+            return true;
+        }
         let Some(chain) = super::controller_by_id(id).and_then(|d| d.ik_chain) else { return false };
         let [Some(root), Some(mid), Some(end)] = chain.map(|n| bind.bone_index(n)) else { return false };
         let (Some(upper), Some(lower), Some(parent)) = (bind.parent_index[mid], bind.parent_index[end], bind.parent_index[root]) else { return false };
@@ -65,10 +93,12 @@ impl PoseState {
             let a = Mat3::from_mat4(joints[base]) * rest(upper) * first * rest(upper).transpose();
             let b = a * rest(mid) * second * rest(mid).transpose();
             let c = b * basis * last * basis.transpose();
-            let m = s + a * (bind.bone_head(mid) - bind.bone_head(root));
-            let e = m + b * (bind.bone_head(end) - bind.bone_head(mid));
+            let length = fk_length;
+            let m = s + a * (bind.bone_head(mid) - bind.bone_head(root)) * length;
+            let e = m + b * (bind.bone_head(end) - bind.bone_head(mid)) * length;
             if !apply_segments(bind, &mut next, [root,mid,end], [s,m,e], arm, Vec3::ZERO, Vec3::ZERO,
                 Some([a * rest(upper), b * rest(mid), c * rest(end)])) { return false; }
+            for i in [root, upper, mid, lower] { next.limb_lengths[i] = length; }
         } else {
             let control = basis * ik_delta * basis.transpose() * rest(end);
             next.apply_world_delta(bind, end, control * bind.world_rotation(end, &next).transpose());
@@ -117,12 +147,43 @@ impl PoseState {
         self.retarget_arp(bind, &before, root, true);
     }
 
-    fn trajectory(&self, bind: &RigBind, root: usize) -> (Mat3, Vec3) {
-        let total = Mat3::from_mat4(compute_joint_matrices(bind, self)[root]) / self.scale(root);
+    pub(super) fn trajectory(&self, bind: &RigBind, root: usize) -> (Mat3, Vec3) {
+        let total = bind.world_rotation(root, self) * bind.bone_axes(root).transpose();
         let global = total * Mat3::from_quat(self.cog.1).transpose();
         let offset = bind.bone_head(root) - bind.bone_tail(root);
-        let displacement = (global * self.cog.0 + (total - global) * offset) * self.scale(root);
+        let scale = self.scale(root);
+        let pivot = bind.bone_head(root);
+        let displacement = (global * self.cog.0 + (total - global) * offset) * scale
+            + (global * pivot * scale - pivot);
         (global, displacement)
+    }
+
+    /// Scale c_traj about its origin, keeping global translation and COG channels.
+    pub fn set_arp_root_scale(&mut self, bind: &RigBind, scale: f32) {
+        let Some(root) = bind.bone_index("root.x") else { return };
+        let old = self.scale(root);
+        self.set_scale(root, scale);
+        let ratio = self.scale(root) / old;
+        let (_, displacement) = self.trajectory(bind, root);
+        self.translations[root] += (displacement + bind.bone_head(root)) * (1.0 - ratio.recip());
+        for (_, offset, _) in &mut self.ik_offsets { *offset *= ratio; }
+    }
+
+    pub(super) fn unscaled_ik_target(&self, bind: &RigBind, target: Vec3) -> Option<(f32, Vec3)> {
+        let root = bind.bone_index("root.x")?;
+        let scale = self.scale(root);
+        if scale == 1.0 { return None; }
+        let (_, displacement) = self.trajectory(bind, root);
+        let origin = self.translation(root) - displacement;
+        Some((scale, origin + (target - origin) / scale))
+    }
+
+    /// Default human c_traj has rest axes (-X, -Y, Z) in armature space.
+    pub fn rotate_arp_root_local(&mut self, bind: &RigBind, local: Mat3) {
+        let Some(root) = bind.bone_index("root.x") else { return };
+        let (global, _) = self.trajectory(bind, root);
+        let axes = global * Mat3::from_cols(-Vec3::X, -Vec3::Y, Vec3::Z);
+        self.apply_world_delta(bind, root, axes * local * axes.transpose());
     }
 
     pub fn reset_arp_body(&mut self, bind: &RigBind, id: &str, rotation: bool) {
@@ -133,7 +194,8 @@ impl PoseState {
             ("cog", false) => self.apply_arp_cog(bind, -(global * self.cog.0) * self.scale(root), Mat3::IDENTITY),
             ("root", true) => {
                 self.apply_world_delta(bind, root, global.transpose());
-                self.translations[root] += global.transpose() * displacement - displacement;
+                let (_, reset) = self.trajectory(bind, root);
+                self.translations[root] += reset - displacement;
             }
             ("root", false) => self.translations[root] = displacement,
             _ => {}
@@ -159,6 +221,10 @@ impl PoseState {
             let Some(chain) = super::controller_by_id(id).and_then(|d| d.ik_chain) else { continue };
             let Some(end) = bind.bone_index(chain[2]) else { continue };
             let arm = id.starts_with("hand");
+            if self.arp_fk_active(id) {
+                if master || (arm && torso) { self.refresh_fk(bind, id); }
+                continue;
+            }
             if changed != end {
                 if !master && (!arm || !torso) { continue; }
                 let mut ancestor = bind.parent_index[end];
@@ -187,7 +253,10 @@ fn twist_channels_are_absolute_and_reset_with_pose() {
     assert!(!pose.set_arp_arm_twist("foot_l", 0.0, 0.0));
     assert!(!pose.set_arp_arm_twist("hand_l", f32::NAN, 0.0));
     assert!(!pose.set_arp_thigh_twist("foot_r", f32::INFINITY));
-    assert_eq!(pose.arm_twist, [0.25, 0.0]);
+    assert!(!pose.set_arp_arm_twist("hand_l", 6.01, 0.0));
+    assert!(!pose.set_arp_thigh_twist("foot_r", -6.01));
+    assert_eq!(pose.arm_twist, [0.5, 0.0]);
+    assert_eq!(pose.arm_twist_offset, [-0.25, 0.0]);
     assert_eq!(pose.thigh_twist, [0.0, -0.5]);
     pose.reset_all();
     assert!(pose == PoseState::rest(0));
@@ -274,6 +343,9 @@ pub(super) fn solve_plane(upper: Vec3, lower: Vec3, distance: f32) -> Option<[(f
     };
     for iteration in 0..500 {
         let (joint, tip) = points(first, second);
+        // IK_QPositionTask::ComputeJacobian clamps beta before projecting it.
+        // ComputeScale normalizes the sum of the two maximum extensions to one.
+        let beta = (target - tip).clamp_length_max(1.0 / (2.0 * 2.0));
         let j0 = tip.perp();
         let j1 = (tip - joint).perp();
         // Right singular vectors from the symmetric 2x2 J^T J.
@@ -287,7 +359,7 @@ pub(super) fn solve_plane(upper: Vec3, lower: Vec3, distance: f32) -> Option<[(f
             if sigma <= 1e-10 {
                 continue;
             }
-            let step = axis * (projected.dot(target - tip) / (sigma * sigma));
+            let step = axis * (projected.dot(beta) / (sigma * sigma));
             let bound = FRAC_PI_4 * (sigma / axis.abs().dot(norms)).min(1.0);
             delta += step * (0.8 * (bound / step.abs().max_element()).min(1.0));
         }
@@ -303,6 +375,107 @@ pub(super) fn solve_plane(upper: Vec3, lower: Vec3, distance: f32) -> Option<[(f
     }
     let (joint, tip) = points(first, second);
     Some([joint, tip].map(|p| ((p.x * scale) as f32, (p.y * scale) as f32)))
+}
+
+// ARP's autostretch constraint follows the nostr solve. In the bend plane
+// the spherical root and locked child contribute one rotation each. Blender
+// inserts a local Y translation after each rotation (IK_SetTransform).
+mod stretch;
+pub(super) use stretch::solve as stretch_plane;
+
+fn stretch_target(
+    lengths: [f32; 2], goal: (f32, f32), joint: (f32, f32), tip: (f32, f32), realign: bool,
+) -> ([(f32, f32); 2], [f32; 2]) {
+    use glam::DVec2;
+    use std::f64::consts::FRAC_PI_4;
+    let original = lengths.map(f64::from);
+    let scale = original[0] + original[1];
+    let longest = original[0].max(original[1]);
+    // ARP _align_arm_limbs / _align_leg_limbs, iksolver_plugin.cc.
+    let weights = original.map(|len| {
+        let stretch = (len.cbrt() / longest.cbrt()) as f32;
+        f64::from(1.0 - (1.0 - stretch * stretch))
+    });
+    let w = [1.0, weights[0], 1.0, weights[1]];
+    let point = |(x, y): (f32, f32)| DVec2::new(x.into(), y.into());
+    let mut a = point(joint).to_angle();
+    let mut b = (point(tip) - point(joint)).to_angle();
+    if realign {
+        let angle = point(tip).to_angle();
+        a -= angle;
+        b -= angle;
+    }
+    let mut len = original.map(|x| x / scale);
+    let target = point(goal) / scale;
+    for iteration in 0..500 {
+        let (u, v) = (DVec2::from_angle(a), DVec2::from_angle(b));
+        let lower = v * len[1];
+        let end = u * len[0] + lower;
+        let beta = (target - end).clamp_length_max(0.125);
+        let j = [end.perp(), u * w[1].sqrt(), lower.perp(), v * w[3].sqrt()];
+        // Left singular vectors of the two-row position Jacobian.
+        let xy = j.iter().map(|p| p.x * p.y).sum::<f64>();
+        let diff = j.iter().map(|p| p.x * p.x - p.y * p.y).sum::<f64>();
+        let axis = DVec2::from_angle(0.5 * (2.0 * xy).atan2(diff));
+        let mut delta = [0.0; 4];
+        for left in [axis, axis.perp()] {
+            let projected = j.map(|p| p.dot(left));
+            let sigma = projected.iter().map(|x| x * x).sum::<f64>().sqrt();
+            if sigma <= 1e-10 { continue; }
+            let right = projected.map(|x| x / sigma);
+            let m = (0..4).map(|i| right[i].abs() * j[i].length()).sum::<f64>() / sigma;
+            let step = right.map(|x| x * left.dot(beta) / sigma);
+            let peak = (0..4).map(|i| step[i].abs() * w[i].sqrt()).fold(0.0, f64::max);
+            let damp = (FRAC_PI_4 / m.max(1.0) / peak).min(1.0);
+            for i in 0..4 { delta[i] += 0.8 * (damp / w[i]).min(1.0) * step[i]; }
+        }
+        for i in 0..4 { delta[i] *= w[i]; }
+        let peak = delta.iter().copied().map(f64::abs).fold(0.0, f64::max);
+        if peak > FRAC_PI_4 { delta = delta.map(|d| d * FRAC_PI_4 / (FRAC_PI_4 + peak)); }
+        a += delta[0];
+        b += delta[0] + delta[2];
+        len[0] += delta[1];
+        len[1] += delta[3];
+        if iteration > 10 && delta[0].abs().max(delta[2].abs()) < 1e-3
+            && delta[1].abs().max(delta[3].abs()) < 1e-5 { break; }
+    }
+    let mid = DVec2::from_angle(a) * (scale * len[0]);
+    let end = mid + DVec2::from_angle(b) * (scale * len[1]);
+    ([mid, end].map(|p| (p.x as f32, p.y as f32)),
+        std::array::from_fn(|i| (len[i] * scale / original[i]) as f32))
+}
+
+#[test]
+fn stretch_realigns_the_nostr_tip_before_solving() {
+    // Blender 5.2.3 c_foot_ik.r/auto, projected into the target/pole plane.
+    let ([mid, end], factors) = stretch_plane(
+        [0.4266278, 0.4387652], 0.983282,
+        (0.4266265, 0.0010564333), (0.8653906, 0.000059745), true, 1.0,
+    );
+    for (got, expected) in [(mid.0, 0.48474535), (mid.1, 0.0011572624),
+                            (end.0, 0.983282), (end.1, 0.0),
+                            (factors[0], 1.1362283), (factors[1], 1.1362295)] {
+        assert!((got - expected).abs() < 0.00001, "{got} vs {expected}");
+    }
+}
+
+#[test]
+fn position_task_clamps_before_sdls() {
+    // Blender 5.2.3 e13b728c6880, tools/arp_plane_reference.py.
+    let a = Vec3::new(0.4, 0.2, 0.0);
+    let b = Vec3::new(0.6, -0.2, 0.0);
+    for (distance, expected) in [
+        (0.12, [-0.44720665, 0.00248423, 0.18524274, -0.00034340]),
+        (0.25, [-0.27491322, 0.35273606, 0.25001404, -0.00004068]),
+        (0.50, [0.05002749, 0.44440654, 0.50001436, -0.00001654]),
+        (1.90, [0.44720942, 0.00192430, 1.07966352, 0.00045037]),
+        (3.00, [0.44720942, 0.00193127, 1.07966411, 0.00075029]),
+    ] {
+        let [(x, y), (tx, ty)] = solve_plane(a, b, distance).unwrap();
+        for (got, want) in [x, y, tx, ty].into_iter().zip(expected) {
+            assert!((got - want).abs() < 1e-5, "{distance}: {got} vs {want}");
+        }
+    }
 }
 
 fn swing(from: Vec3, to: Vec3) -> Mat3 {
@@ -420,7 +593,7 @@ pub(super) fn apply_segments(
         let normal = distal.x_axis.cross(z).normalize_or_zero();
         // arm_twist_twk copies local Y AFTER tracking. Its offset child
         // shares that axis. Keep the independent arm_stretch world target.
-        let twist = Mat3::from_rotation_y(pose.arm_twist[side]);
+        let twist = Mat3::from_rotation_y(pose.arm_twist[side] + pose.arm_twist_offset[side]);
         (
             Mat3::from_cols(x, y, x.cross(y)) * twist,
             Mat3::from_cols(z.cross(normal), z, normal),

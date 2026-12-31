@@ -7,8 +7,16 @@
 
 pub mod asset;
 pub mod camera;
+pub mod character;
 pub mod cli;
+pub mod editor;
+pub mod environment;
 pub mod image_io;
+pub mod persist;
 pub mod preflight;
 pub mod render;
 pub mod scene;
+pub mod script_io;
+pub mod show;
+pub mod spatial;
+pub mod storage;

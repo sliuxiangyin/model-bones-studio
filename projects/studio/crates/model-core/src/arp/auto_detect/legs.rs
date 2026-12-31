@@ -201,10 +201,12 @@ pub(super) fn legs(ctx: &mut Ctx<'_>) -> Result<()> {
             }
             knee_back_ray = Some(last.y);
         }
-        match (knee_front_ray.map(|h| h.y), knee_back_ray) {
-            (Some(front), Some(back)) => knee_empty_loc.y = back + (front - back) * 0.75,
-            _ => knee_empty_loc.y = knee_back + (knee_front - knee_back) * 0.75,
-        }
+        // auto_rig_smart.py 4839–4842 uses Python floats until create_empty_loc.
+        let (front, back) = knee_front_ray.map(|h| h.y).zip(knee_back_ray)
+            .filter(|&(front, back)| front != 0.0 && back != 0.0)
+            .unwrap_or((knee_front, knee_back));
+        let (front, back) = (f64::from(front), f64::from(back));
+        knee_empty_loc.y = (back + (front - back) * 0.75) as f32;
 
         // 4844-4848 有膝盖标记时以标记为准。
         if let Some(knee_loc) = ctx.marker_opt(&format!("knee_loc{suff}")) {

@@ -16,7 +16,7 @@ use crate::{
         ControllerDef, ControllerGroup, ControllerKind, ControllerSide, ControllerValues, GizmoHit,
         PoseState, FACE_VIEW_ZOOM, apply_face_controllers, apply_finger_controllers,
         camera_basis_sha, camera_screen_rotation_axis_sha, compute_joint_matrices,
-        controller_anchor, controller_by_id, face_scale_px, finger_length_px, finger_slot,
+        controller_by_id, face_scale_px, finger_length_px, finger_slot,
         focus_controller_group, hit_test_controllers, hit_test_gizmo, ik_end_position,
         layout_controllers, solve_two_bone_ik,
     },
@@ -401,6 +401,153 @@ impl StudioPrototype {
         self.set_pose_view(PoseView::Hand(left));
     }
 
+    pub(crate) fn selected_fk(&self) -> Option<bool> {
+        let id = self.pose_selected?;
+        controller_by_id(id)?.ik_chain?;
+        Some(self.pose.lock().ok()?.arp_fk_active(id))
+    }
+
+    pub(crate) fn switch_selected_fk(&mut self, fk: bool) {
+        self.set_selected_fk_influence(if fk { 1.0 } else { 0.0 });
+    }
+
+    pub(crate) fn selected_fk_influence(&self) -> Option<f32> {
+        self.pose.lock().ok()?.arp_fk_influence(self.pose_selected?)
+    }
+
+    pub(crate) fn set_selected_fk_influence(&mut self, influence: f32) {
+        let Some(id) = self.pose_selected else { return };
+        self.cancel_pose_modal();
+        let Some(rig) = self.shared_rig.get() else { return };
+        let Ok(mut pose) = self.pose.lock() else { return };
+        let ok = pose.set_arp_fk_influence(&rig.bind, id, influence);
+        drop(pose);
+        if !ok { self.flash_pose("当前骨架缺少切换所需的肢体骨骼"); }
+        self.sync_pose_overlay();
+    }
+
+    pub(crate) fn match_selected_limb(&mut self, to_fk: bool) {
+        let Some(id) = self.pose_selected else { return };
+        self.cancel_pose_modal();
+        let Some(rig) = self.shared_rig.get() else { return };
+        let Ok(mut pose) = self.pose.lock() else { return };
+        let matched = if to_fk {
+            pose.match_arp_fk(&rig.bind, id)
+        } else {
+            pose.match_arp_ik(&rig.bind, id)
+        };
+        drop(pose);
+        if !matched { self.flash_pose("无法匹配当前肢体，已保留原姿态"); }
+        self.sync_pose_overlay();
+    }
+
+    pub(crate) fn set_selected_fk_angles(&mut self, degrees: [f32; 3]) {
+        let Some(id) = self.pose_selected else { return };
+        let Some(rig) = self.shared_rig.get() else { return };
+        let Ok(mut pose) = self.pose.lock() else { return };
+        let Some(mut angles) = pose.arp_fk_angles(id) else { return };
+        angles[self.fk_segment] = Vec3::from_array(degrees.map(f32::to_radians));
+        pose.change_arp_fk_angles(&rig.bind, id, angles);
+        drop(pose);
+        self.sync_pose_overlay();
+    }
+
+    pub(crate) fn selected_fk_length(&self) -> Option<f32> {
+        let id = self.pose_selected?;
+        let pose = self.pose.lock().ok()?;
+        if !pose.arp_fk_active(id) {
+            return None;
+        }
+        pose.arp_fk_length(id)
+    }
+
+    pub(crate) fn selected_fk_toes(&self) -> Option<[f32; 3]> {
+        let id = self.pose_selected?;
+        let pose = self.pose.lock().ok()?;
+        if !pose.arp_fk_active(id) {
+            return None;
+        }
+        Some(pose.arp_fk_toes(id)?.to_array().map(f32::to_degrees))
+    }
+
+    pub(crate) fn set_selected_fk_length(&mut self, length: f32) {
+        self.edit_selected_fk(|pose, bind, id| pose.change_arp_fk_length(bind, id, length));
+    }
+
+    pub(crate) fn set_selected_fk_toes(&mut self, degrees: [f32; 3]) {
+        let local = Vec3::from_array(degrees.map(f32::to_radians));
+        self.edit_selected_fk(|pose, bind, id| pose.change_arp_fk_toes(bind, id, local));
+    }
+
+    fn edit_selected_fk(
+        &mut self,
+        edit: impl FnOnce(&mut PoseState, &crate::pose::RigBind, &str) -> bool,
+    ) {
+        let Some(id) = self.pose_selected else { return };
+        let Some(rig) = self.shared_rig.get() else { return };
+        let Ok(mut pose) = self.pose.lock() else { return };
+        let applied = edit(&mut pose, &rig.bind, id);
+        drop(pose);
+        if !applied {
+            self.flash_pose("当前骨架无法应用 FK 控制");
+        }
+        self.sync_pose_overlay();
+    }
+
+    pub(crate) fn selected_ik_channels(&self) -> Option<[f32; 3]> {
+        let id = self.pose_selected?;
+        let chain = controller_by_id(id)?.ik_chain?;
+        let rig = self.shared_rig.get()?;
+        let [Some(_), Some(_), Some(end)] = chain.map(|name| rig.bind.bone_index(name)) else { return None };
+        let pose = self.pose.lock().ok()?;
+        if pose.arp_fk_influence(id)? == 1.0 { return None; }
+        let (length, influence) = pose.arp_stretch(end)?;
+        Some([length, influence, pose.arp_ik_twist(id)?])
+    }
+
+    pub(crate) fn selected_foot_channels(&self) -> Option<[f32; 5]> {
+        if self.selected_fk_influence()? == 1.0 { return None; }
+        let rig = self.shared_rig.get()?;
+        let pose = self.pose.lock().ok()?;
+        let cursor = pose.arp_foot_cursor(&rig.bind, self.pose_selected?)?;
+        let toe = pose.arp_toe_rotation(&rig.bind, self.pose_selected?)?;
+        Some([cursor.x, cursor.z, toe.x.to_degrees(), toe.y.to_degrees(), toe.z.to_degrees()])
+    }
+
+    pub(crate) fn set_selected_toe_rotation(&mut self, angles: [f32; 3]) {
+        let local = Vec3::from_array(angles.map(f32::to_radians));
+        self.edit_selected_ik(|pose, bind, id| pose.change_arp_toe_rotation(bind, id, local));
+    }
+
+    pub(crate) fn set_selected_foot_cursor(&mut self, [roll, bank]: [f32; 2]) {
+        self.edit_selected_ik(|pose, bind, id| pose.change_arp_foot_cursor(bind, id, Vec3::new(roll, 0.0, bank)));
+    }
+
+    pub(crate) fn set_selected_ik_twist(&mut self, angle: f32) {
+        self.edit_selected_ik(|pose, bind, id| {
+            pose.change_arp_ik_twist(bind, id, angle);
+            true
+        });
+    }
+
+    pub(crate) fn set_selected_ik_stretch(&mut self, length: f32, influence: f32) {
+        self.edit_selected_ik(|pose, bind, id| {
+            let Some(chain) = controller_by_id(id).and_then(|def| def.ik_chain) else { return false };
+            pose.change_arp_stretch(bind, chain, length, influence);
+            true
+        });
+    }
+
+    fn edit_selected_ik(&mut self, edit: impl FnOnce(&mut PoseState, &crate::pose::RigBind, &str) -> bool) {
+        let Some(id) = self.pose_selected else { return };
+        let Some(rig) = self.shared_rig.get() else { return };
+        let Ok(mut pose) = self.pose.lock() else { return };
+        let applied = pose.edit_arp_ik(&rig.bind, id, |next| edit(next, &rig.bind, id));
+        drop(pose);
+        if !applied { self.flash_pose("当前骨架无法应用 IK 控制"); }
+        self.sync_pose_overlay();
+    }
+
     /// One-line value of a controller for the left list ("42%", "X+12° …").
     pub(crate) fn pose_controller_value(&self, def: &ControllerDef) -> String {
         let shared = self.shared_rig.clone();
@@ -409,6 +556,7 @@ impl StudioPrototype {
         match def.group {
             ControllerGroup::Body => {
                 if let Some(chain) = def.ik_chain {
+                    if pose.arp_fk_active(def.id) { return "FK".into(); }
                     // IK writes the upper limb bones, not the end bone, so read
                     // the mid joint (or the root joint when the mid is straight)
                     // to show the live bend in the list.

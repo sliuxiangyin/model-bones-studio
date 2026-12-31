@@ -1,4 +1,59 @@
 use super::*;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
+mod fk;
+
+impl StudioPrototype {
+    pub(crate) fn sync_ik_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_fk_blend_slider(window, cx);
+        self.sync_fk_sliders(window, cx);
+        let Some(values) = self.selected_ik_channels() else { return };
+        let sliders = self.ik_sliders.get_or_insert_with(|| {
+            std::array::from_fn(|i| {
+                let (min, max) = [(0.1, 4.0), (0.0, 1.0), (-6.0, 6.0)][i];
+                let slider = cx.new(|_| SliderState::new().min(min).max(max).step(0.001).default_value(values[i]));
+                cx.subscribe(&slider, move |this, _, event: &SliderEvent, cx| {
+                    let SliderEvent::Change(SliderValue::Single(value)) = event else { return };
+                    let Some(mut channels) = this.selected_ik_channels() else { return };
+                    channels[i] = value.clamp(min, max);
+                    if i == 2 {
+                        this.set_selected_ik_twist(channels[2]);
+                    } else {
+                        this.set_selected_ik_stretch(channels[0], channels[1]);
+                    }
+                    cx.notify();
+                }).detach();
+                slider
+            })
+        });
+        for (slider, value) in sliders.iter().zip(values) {
+            if slider.read(cx).value() != SliderValue::Single(value) {
+                slider.update(cx, |s, cx| s.set_value(value, window, cx));
+            }
+        }
+        let Some(cursor) = self.selected_foot_channels() else { return };
+        let feet = self.foot_sliders.get_or_insert_with(|| {
+            std::array::from_fn(|i| {
+                let (limit, step) = if i < 2 { (1.0, 0.001) } else { (180.0, 0.1) };
+                let slider = cx.new(|_| SliderState::new().min(-limit).max(limit).step(step).default_value(cursor[i]));
+                cx.subscribe(&slider, move |this, _, event: &SliderEvent, cx| {
+                    let SliderEvent::Change(SliderValue::Single(value)) = event else { return };
+                    let Some(mut cursor) = this.selected_foot_channels() else { return };
+                    cursor[i] = value.clamp(-limit, limit);
+                    let [roll, bank, x, y, z] = cursor;
+                    if i < 2 { this.set_selected_foot_cursor([roll, bank]); }
+                    else { this.set_selected_toe_rotation([x, y, z]); }
+                    cx.notify();
+                }).detach();
+                slider
+            })
+        });
+        for (slider, value) in feet.iter().zip(cursor) {
+            if slider.read(cx).value() != SliderValue::Single(value) {
+                slider.update(cx, |s, cx| s.set_value(value, window, cx));
+            }
+        }
+    }
+}
 
 /// Pose drawer content: view preset, skeleton-overlay toggle, controller
 /// list (click selects, value column mirrors the pose state) and the probe
@@ -123,7 +178,7 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
                     .text_size(px(11.))
                     .line_height(relative(1.3))
                     .text_color(palette::fg())
-                    .child(def.label),
+                    .child(if value == "FK" { def.label.replace("IK", "FK") } else { def.label.to_string() }),
             )
             .child(
                 div()
@@ -333,6 +388,58 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
                 .child(label)
         }))
         .child(section_heading(group_label))
+        .children(fk::controls(this, cx))
+        .children(this.selected_ik_channels().zip(this.ik_sliders.as_ref()).map(|([length, value, twist], sliders)| {
+            let limb = if selected.is_some_and(|id| id.starts_with("hand_")) { "上臂" } else { "大腿" };
+            div().flex().flex_col().gap(px(4.)).text_size(px(11.))
+                .children([format!("拉伸长度 {length:.3}"), format!("自动拉伸 {:.1}%", value * 100.0), format!("{limb}扭转 {twist:.3}")]
+                    .into_iter().zip(sliders).map(|(label, slider)| {
+                        div().flex().items_center().gap(px(6.)).h(px(24.))
+                            .child(div().w(px(98.)).child(label))
+                            .child(div().flex_1().child(Slider::new(slider)))
+                    }))
+                .child(div().flex().gap(px(4.)).items_center()
+                .child(div().cursor_pointer().py(px(4.)).child("扭转归零")
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.set_selected_ik_twist(0.0);
+                        cx.notify();
+                    })))
+                .child(div().cursor_pointer().py(px(4.)).child("长度复位")
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.set_selected_ik_stretch(1.0, value);
+                        cx.notify();
+                    })))
+                .children([0, 25, 50, 75, 100].map(|percent| {
+                    let influence = percent as f32 / 100.0;
+                    div().flex_1().flex().justify_center().rounded(px(4.)).py(px(4.))
+                        .bg(if (value - influence).abs() < 0.0005 { palette::accent().alpha(0.22) } else { palette::control() })
+                        .cursor_pointer().child(format!("{percent}%"))
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            this.set_selected_ik_stretch(length, influence);
+                            cx.notify();
+                        }))
+                })))
+        }))
+        .children(this.selected_foot_channels().zip(this.foot_sliders.as_ref()).map(|(cursor, sliders)| {
+            div().flex().flex_col().gap(px(4.)).text_size(px(11.))
+                .children(["脚掌滚动", "脚掌侧倾", "脚趾 X", "脚趾 Y", "脚趾 Z"].into_iter().enumerate().map(|(i, label)| {
+                    let text = if i < 2 { format!("{label} {:.3}", cursor[i]) } else { format!("{label} {:.1}°", cursor[i]) };
+                    div().flex().items_center().gap(px(6.)).h(px(24.))
+                        .child(div().w(px(98.)).child(text))
+                        .child(div().flex_1().child(Slider::new(&sliders[i])))
+                }))
+                .child(div().flex().gap(px(16.))
+                .child(div().cursor_pointer().py(px(4.)).child("脚掌复位")
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.set_selected_foot_cursor([0.; 2]);
+                        cx.notify();
+                    })))
+                .child(div().cursor_pointer().py(px(4.)).child("脚趾归零")
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.set_selected_toe_rotation([0.; 3]);
+                        cx.notify();
+                    }))))
+        }))
         .child(
             div()
                 .flex()
@@ -362,7 +469,11 @@ pub(crate) fn pose_panel(this: &StudioPrototype, cx: &mut Context<StudioPrototyp
                         this.pose_modal = None;
                         this.pose_values = crate::pose::ControllerValues::default();
                         if let Ok(mut pose) = this.pose.lock() {
-                            pose.reset_all();
+                            if let Some(rig) = this.shared_rig.get() {
+                                pose.reset_arp_controls(&rig.bind);
+                            } else {
+                                pose.reset_all();
+                            }
                         }
                         this.flash_pose("已复位全部姿态");
                         cx.notify();

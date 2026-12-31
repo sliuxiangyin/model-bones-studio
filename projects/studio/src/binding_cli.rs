@@ -75,7 +75,7 @@ pub(super) fn configure(args: &mut Vec<String>) -> Result<bool> {
     if !outcome.pending_passed {
         eprintln!("[FAIL] 待确认部件未通过");
     }
-    ensure!(outcome.passed, "ARP 运行时蒙皮或头部件跟随检查未通过");
+    ensure!(outcome.passed, "ARP 运行时检查未通过，请查看报告中的 FAIL 项");
     Ok(true)
 }
 

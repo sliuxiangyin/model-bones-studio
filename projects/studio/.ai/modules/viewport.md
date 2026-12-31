@@ -1,5 +1,9 @@
 # 视口与着色器
 
+极限 DQ 对照查看 `attachment_motion` 的 `failed frames` 和 `over=` 日志。LBS 和保持体积独立判定。Blender 对照入口为 `mat4_to_dquat`、`orthogonalize_m4(axis=1)` 与 `add_weighted_dq_dq`。完整变形矩阵含拉伸，避免在顶点输入上重复缩放。
+
+挂件随动用 `crates/viewport-render/src/backend/validator/tests.rs` 的 `attachment_pose_readback`，复用 `volume.rs` 测试入口 `probe_skin` 对照角色着色器投影前坐标。
+
 带贴图的顶点色由 `loader.rs` 的 `append_node` 相乘，`character.wgsl` 的 `material_sample` 统一颜色和拾取透明覆盖。修改 92 字节顶点布局时同步 `PackedVertex`、`init.rs` 及 `weight_brush.rs` 的布局校验。
 
 画面异常从 draw 查起，资源绑定看 init。拾取比对 camera 和 pick，原生窗口事件转 app。
@@ -40,10 +44,12 @@
 | `crates/viewport-render/src/backend/validator/diagnosis.rs` | 边长峰值回放、邻接权重突变与衰减、孤立远骨串扰对照及诊断摘要 |
 | `crates/viewport-render/src/backend/validator/joint_trial.rs` | 仅测试编译的多姿态邻域联合求解与逐指标退化限制 |
 | `crates/viewport-render/src/backend/validator/repair.rs` | 仅测试编译的局部平滑、调和重建与逐姿态退化对照 |
+| `crates/viewport-render/src/backend/validator/regional.rs` | 隔离试验，局部候选融合、分组评价与回退 |
 | `crates/viewport-render/src/backend/validator/strategies.rs` | Petite A/B/C/D 隔离对照，固定姿态与肩部面集合，D 通过本地 tools/validator_inpaint.py 对 C 快照补全衣物权重 |
 | `crates/viewport-render/src/backend/validator/contact.rs` | 三角面横穿及急折判定，测试另含固定肩部区域对照 |
 | `crates/viewport-render/src/backend/validator/garments.rs` | 手动报告的衣物与待分类挂件检测，身体 BVH 重拟合、静止相交排除、姿态回放 |
 | `crates/viewport-render/src/backend/validator/tests.rs` | 形变指标与隔离 Petite 双后端回归 |
+| `crates/viewport-render/src/backend/validator/attachment_motion.rs` | `attachment_native_motion` 对照 Blender 原生修改器与 Studio GPU 的 Auto 挂件逐帧顶点，覆盖多材质重复块、线性蒙皮及保持体积。`ARP_TWIST_CHANNELS=1` 另测 44 帧身体与挂件连续扭转 |
 | `crates/viewport-render/src/backend/volume.rs` | ARP 保持体积的关节旋转、CPU 双四元数变形，与 character.wgsl 同步 |
 | `crates/viewport-render/src/backend/volume_gpu.rs` | 仅测试，复用 character.wgsl 回读投影前坐标，与 Blender 保持体积网格逐点比较 |
 | `crates/viewport-render/src/backend/full_skin.rs` | ARP 身体超过四项的完整权重行、按场景顶点映射、重绑与笔刷覆盖、Petite GPU 对照 |

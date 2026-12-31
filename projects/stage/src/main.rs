@@ -2,7 +2,10 @@
 //!
 //! 入口层负责文件读写与报告，场景层、资产层和渲染层都不写盘。
 
+mod bench;
+mod output_files;
 mod report;
+mod session_run;
 
 use std::{
     path::{Path, PathBuf},
@@ -16,10 +19,17 @@ use stage::{
     asset::{AssetCache, AssetData, declared_external_inputs},
     camera::{Camera, default_view_direction, frame_bounds},
     cli::{self, Command, InspectArgs, SceneArgs, SceneOp},
+    environment::{
+        DaylightEval, FrameLighting, LocalTimeSample, environment_needs_image, host_local_time,
+        load_hdr, resolve_lighting_at,
+    },
     image_io,
     preflight::{self, IoPath},
     render,
-    scene::{Aabb, AssetId, InstanceId, Scene, SceneSnapshot, Transform, instance},
+    scene::{
+        Aabb, AssetId, InstanceId, LightingConfig, Scene, SceneSnapshot, Transform, instance,
+        interpret,
+    },
 };
 
 fn main() -> ExitCode {
@@ -32,6 +42,9 @@ fn main() -> ExitCode {
         Ok(Command::Clear(clear)) => run_clear(&clear),
         Ok(Command::Inspect(inspect)) => run_inspect(&inspect),
         Ok(Command::Scene(scene)) => run_scene(&scene),
+        Ok(Command::Session(session)) => session_run::run(&session),
+        Ok(Command::Bench(bench)) => bench::run_bench(&bench),
+        Ok(Command::SwitchLoop(switch_loop)) => bench::run_switch_loop(&switch_loop),
         Err(error) => {
             eprintln!(
                 "stage: 参数无效：{error}
@@ -82,8 +95,8 @@ fn preflight_inspect(args: &InspectArgs) -> Result<()> {
     preflight::check_io(&inputs, &outputs)
 }
 
-/// 场景模式：输入为全部资产、重载、外部资源与比较图，输出为 PNG 与可选报告。
-fn preflight_scene(args: &SceneArgs) -> Result<()> {
+/// 场景模式：输入为全部资产、重载、外部资源、环境 HDRI 与比较图，输出为 PNG 与可选报告。
+fn preflight_scene(args: &SceneArgs, hdri: Option<&Path>) -> Result<()> {
     let mut inputs = Vec::new();
     for op in &args.ops {
         match op {
@@ -95,6 +108,9 @@ fn preflight_scene(args: &SceneArgs) -> Result<()> {
             }
             _ => {}
         }
+    }
+    if let Some(path) = hdri {
+        inputs.push(IoPath::new("--env 的 hdri", path));
     }
     if let Some(path) = &args.compare {
         inputs.push(IoPath::new("--compare", path));
@@ -142,12 +158,119 @@ fn run_inspect(args: &InspectArgs) -> Result<()> {
     Ok(())
 }
 
+/// 命令行给出的灯光与环境：解释结果、未解释项与需要加载的 HDRI 路径。
+struct SceneLighting {
+    config: LightingConfig,
+    hdri: Option<PathBuf>,
+    ignored: Vec<String>,
+}
+
+/// 解释命令行的灯光与环境；只做纯计算，不读盘。
+fn interpret_scene_lighting(args: &SceneArgs) -> SceneLighting {
+    let raw_lights = serde_json::Value::Array(args.lights.clone());
+    let raw_environment = args
+        .environment
+        .clone()
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+    let config = interpret(&raw_lights, &raw_environment);
+    let ignored = config
+        .ignored
+        .iter()
+        .map(|entry| match entry.index {
+            Some(index) => format!("lights[{index}]：{}", entry.reason),
+            None => format!("environment：{}", entry.reason),
+        })
+        .collect();
+    let hdri = config
+        .environment
+        .as_ref()
+        .filter(|environment| environment_needs_image(environment))
+        .and_then(|environment| environment.hdri.as_deref())
+        .map(PathBuf::from);
+    SceneLighting {
+        config,
+        hdri,
+        ignored,
+    }
+}
+
+/// 一帧光照求值与自动昼夜参数来源。
+struct LightingEvaluation {
+    frame: Option<FrameLighting>,
+    daylight: Option<DaylightEval>,
+    time_source: Option<&'static str>,
+}
+
+/// 按需解码 HDRI 并求出一帧的灯光参数；场景不需要光照时返回 None。
+///
+/// 仅在自动昼夜启用时取时间样本：优先开发 `--time`，否则采样宿主本地时间；
+/// 旧场景未配置 daylight 时完全不读宿主时钟。
+fn lighting_frame(
+    lighting: &SceneLighting,
+    time_override: Option<&LocalTimeSample>,
+) -> Result<LightingEvaluation> {
+    if !lighting.config.is_lit() {
+        return Ok(LightingEvaluation {
+            frame: None,
+            daylight: None,
+            time_source: None,
+        });
+    }
+    let needs_image = lighting
+        .config
+        .environment
+        .as_ref()
+        .is_some_and(environment_needs_image);
+    let image = if needs_image {
+        let path = lighting
+            .hdri
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("环境层启用但未配置 hdri"))?;
+        ensure!(path.is_file(), "环境 HDRI {} 不存在", path.display());
+        let decoded =
+            load_hdr(path).with_context(|| format!("解码环境 HDRI {} 失败", path.display()))?;
+        Some(Arc::new(decoded))
+    } else {
+        None
+    };
+    let daylight_enabled = lighting
+        .config
+        .environment
+        .as_ref()
+        .and_then(|environment| environment.daylight)
+        .is_some_and(|daylight| daylight.enabled);
+    let (sample, time_source) = if daylight_enabled {
+        match time_override {
+            Some(sample) => (Some(*sample), Some("--time")),
+            None => (
+                Some(host_local_time().context("读取宿主本地时间失败")?),
+                Some("host"),
+            ),
+        }
+    } else {
+        (None, None)
+    };
+    let frame = resolve_lighting_at(&lighting.config, image, sample.as_ref());
+    let daylight = frame.daylight.clone();
+    Ok(LightingEvaluation {
+        frame: Some(frame),
+        daylight,
+        time_source,
+    })
+}
+
 /// 一次场景绘制：装配场景、上传资产、绘制、落盘并写报告。
 fn run_scene(args: &SceneArgs) -> Result<()> {
-    preflight_scene(args)?;
+    let lighting = interpret_scene_lighting(args);
+    preflight_scene(args, lighting.hdri.as_deref())?;
     let (build, cache) = build_scene(&args.ops)?;
     let snapshot = build.scene.snapshot()?;
     let camera = resolve_camera(args, &snapshot)?;
+    let LightingEvaluation {
+        frame: frame_lighting,
+        daylight: daylight_eval,
+        time_source: daylight_time_source,
+    } = lighting_frame(&lighting, args.time.as_ref())?;
 
     let context = render::create_context()?;
     let pipeline = render::ScenePipeline::new(&context)?;
@@ -162,6 +285,8 @@ fn run_scene(args: &SceneArgs) -> Result<()> {
     }
     let options = render::RenderOptions {
         reverse_order: args.reverse_order,
+        lighting: frame_lighting,
+        sample_count: args.sample_count,
         ..render::RenderOptions::default()
     };
     let (frame, stats) = render::render_scene(
@@ -176,14 +301,7 @@ fn run_scene(args: &SceneArgs) -> Result<()> {
     )?;
 
     let png = image_io::encode_png(frame.width, frame.height, &frame.rgba)?;
-    image_io::write_atomic(&args.output, &png)?;
-    let decoded = image_io::decode_png(&args.output)?;
-    ensure!(
-        decoded.width == frame.width
-            && decoded.height == frame.height
-            && decoded.rgba == frame.rgba,
-        "写出的 PNG 与本次帧不一致"
-    );
+    verify_png_bytes(&png, &frame)?;
 
     let compare = match &args.compare {
         Some(path) => Some(report::compare_png(
@@ -206,7 +324,28 @@ fn run_scene(args: &SceneArgs) -> Result<()> {
             data: Arc::clone(&entry.data),
         })
         .collect();
-    if let Some(path) = &args.report {
+    let daylight_report = lighting
+        .config
+        .environment
+        .as_ref()
+        .and_then(|environment| environment.daylight)
+        .map(|daylight| report::DaylightReport {
+            enabled: daylight.enabled,
+            preset: daylight.preset.as_str(),
+            time_source: daylight_time_source,
+            eval: daylight_eval,
+        });
+    let lighting_report = report::LightingReport {
+        lit: lighting.config.is_lit(),
+        summary: lighting.config.summary(),
+        hdri: lighting
+            .hdri
+            .as_ref()
+            .map(|path| path.display().to_string()),
+        ignored: lighting.ignored.clone(),
+        daylight: daylight_report,
+    };
+    let report_json = args.report.as_ref().map(|path| {
         let json = report::scene_report_json(&report::SceneReport {
             backend: &context.info,
             width: frame.width,
@@ -218,12 +357,21 @@ fn run_scene(args: &SceneArgs) -> Result<()> {
             gpu: resources.gpu_stats(),
             render: stats,
             reverse_order: args.reverse_order,
+            lighting: &lighting_report,
             output: &args.output,
             png_bytes: png.len(),
             frame_hash: report::frame_hash(&frame.rgba),
             compare: compare.as_ref(),
         });
-        image_io::write_atomic(path, json.as_bytes())?;
+        (path.clone(), json)
+    });
+
+    let mut outputs: Vec<(&Path, &[u8])> = vec![(&args.output, png.as_slice())];
+    if let Some((path, json)) = &report_json {
+        outputs.push((path.as_path(), json.as_bytes()));
+    }
+    output_files::write_scene_outputs(&outputs)?;
+    if let Some((path, json)) = &report_json {
         println!("report: {} ({} bytes)", path.display(), json.len());
     }
 
@@ -234,9 +382,26 @@ fn run_scene(args: &SceneArgs) -> Result<()> {
         &build,
         &resources,
         stats,
+        &lighting,
+        lighting_report.daylight.as_ref(),
         &args.output,
         png.len(),
         compare.as_ref(),
+    );
+    Ok(())
+}
+
+/// 独立解码编码后的 PNG 字节，确认尺寸与像素与本次帧完全一致。
+fn verify_png_bytes(png: &[u8], frame: &render::Frame) -> Result<()> {
+    let decoded = image::load_from_memory(png)
+        .context("编码后的 PNG 无法独立解码")?
+        .into_rgba8();
+    let width = decoded.width();
+    let height = decoded.height();
+    let pixels = decoded.into_raw();
+    ensure!(
+        width == frame.width && height == frame.height && pixels == frame.rgba,
+        "编码后的 PNG 与本次帧不一致"
     );
     Ok(())
 }
@@ -430,6 +595,8 @@ fn print_scene_summary(
     build: &SceneBuild,
     resources: &render::SceneResources,
     stats: render::RenderStats,
+    lighting: &SceneLighting,
+    daylight: Option<&report::DaylightReport>,
     output: &std::path::Path,
     png_bytes: usize,
     compare: Option<&report::CompareReport>,
@@ -477,6 +644,53 @@ fn print_scene_summary(
         "render: draw_calls={} triangles={}",
         stats.draw_calls, stats.triangles
     );
+    println!("lighting: {}", lighting.config.summary());
+    for reason in &lighting.ignored {
+        println!("lighting-ignored: {reason}");
+    }
+    if let Some(daylight) = daylight {
+        if daylight.enabled {
+            if let Some(eval) = &daylight.eval {
+                println!(
+                    "daylight: 自动=开 预设={} 时源={} 时间={} 强度={:.6} 色温={:.1}K 颜色=({:.4},{:.4},{:.4}) 方向=({:.4},{:.4},{:.4}) 仰角={:+.2}°",
+                    daylight.preset,
+                    daylight.time_source.unwrap_or("未采样"),
+                    eval.time.format(),
+                    eval.intensity,
+                    eval.kelvin,
+                    eval.color[0],
+                    eval.color[1],
+                    eval.color[2],
+                    eval.direction[0],
+                    eval.direction[1],
+                    eval.direction[2],
+                    eval.elevation_deg
+                );
+            } else {
+                println!(
+                    "daylight: 自动=开 预设={} 时源=未采样 时间=无",
+                    daylight.preset
+                );
+            }
+        } else {
+            println!("daylight: 自动=关 预设={}（手动光照）", daylight.preset);
+        }
+    }
+    if let Some(lit) = stats.lit {
+        println!(
+            "lit: lights={} dropped={} shadow_lights={} shadow_passes={} shadow_dropped={} opaque={} mask={} blend={} environment={} samples={}",
+            lit.lights,
+            lit.lights_dropped,
+            lit.shadow_lights,
+            lit.shadow_passes,
+            lit.shadow_dropped,
+            lit.opaque_draws,
+            lit.mask_draws,
+            lit.blend_draws,
+            lit.environment,
+            lit.samples
+        );
+    }
     for reload in &build.reloads {
         println!(
             "reload: id={} path={} ok={} error={}",

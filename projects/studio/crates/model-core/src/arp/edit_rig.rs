@@ -36,6 +36,34 @@ pub struct EditRig {
 }
 
 impl EditRig {
+    /// Blender leaves edit mode and recreates the edit list by walking root and
+    /// child lists in insertion order. All previous bone indices expire here.
+    pub(super) fn rebuild_edit_order(&mut self) {
+        let mut lists = vec![Vec::new(); self.bones.len() + 1];
+        let root = self.bones.len();
+        for (i, bone) in self.bones.iter().enumerate() {
+            lists[bone.parent.unwrap_or(root)].push(i);
+        }
+        let mut stack = lists[root].clone();
+        stack.reverse();
+        let mut order = Vec::with_capacity(root);
+        let mut indices = vec![0; root];
+        while let Some(i) = stack.pop() {
+            indices[i] = order.len();
+            order.push(i);
+            stack.extend(lists[i].iter().rev());
+        }
+        assert_eq!(order.len(), root, "cycle in ARP edit rig");
+        self.children.iter_mut().for_each(Vec::clear);
+        self.bones = order.into_iter().enumerate().map(|(new, old)| {
+            let mut bone = self.bones[old].clone();
+            bone.parent = bone.parent.map(|p| indices[p]);
+            if let Some(parent) = bone.parent { self.children[parent].push(new); }
+            self.lookup.insert(bone.name.clone(), new);
+            bone
+        }).collect();
+    }
+
     /// 由 human.blend 模板快照建立可编辑骨架（339 骨）。
     pub fn from_template() -> Self {
         let tpl = HumanTemplate::get();
@@ -171,7 +199,9 @@ impl EditRig {
         self.bones.remove(i);
         for b in self.bones.iter_mut() {
             if b.parent == Some(i) {
+                // ED_armature_ebone_remove passes clear_connected=true.
                 b.parent = removed_parent;
+                b.connect = false;
             }
             if let Some(p) = b.parent {
                 if p > i {

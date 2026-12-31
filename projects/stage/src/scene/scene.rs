@@ -1,92 +1,29 @@
-//! 场景数据：稳定 ID、实例、层级、世界变换、包围盒与只读快照。
+//! 场景：资产登记、实例集合与结构修改。
 //!
 //! 本模块只依赖基础数学，不做 GPU、文件或时钟操作；资产包围盒由资产层登记进来。
+//! 稳定 ID 在 `ids`，实例与快照类型在 `instance`，只读查询与快照在 `query`。
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail, ensure};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 
-use super::{Aabb, Transform};
-
-/// 资产 ID：稳定字符串，持久化用，不用数组下标、名称或显存地址。
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AssetId(String);
-
-/// 实例 ID：与资产 ID 分离，同样是稳定字符串。
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct InstanceId(String);
-
-/// 校验稳定 ID：非空、无空白。
-fn checked_id(kind: &str, value: impl Into<String>) -> Result<String> {
-    let value = value.into();
-    ensure!(!value.trim().is_empty(), "{kind} 不能为空");
-    ensure!(
-        !value.chars().any(char::is_whitespace),
-        "{kind} 不能含空白字符：{value}"
-    );
-    Ok(value)
-}
-
-impl AssetId {
-    pub fn new(value: impl Into<String>) -> Result<Self> {
-        Ok(Self(checked_id("资产 ID", value)?))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl InstanceId {
-    pub fn new(value: impl Into<String>) -> Result<Self> {
-        Ok(Self(checked_id("实例 ID", value)?))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// 一个场景实例：引用资产、拥有独立变换，可挂在父实例下。
-#[derive(Debug, Clone, PartialEq)]
-pub struct Instance {
-    pub id: InstanceId,
-    pub asset: AssetId,
-    pub parent: Option<InstanceId>,
-    pub transform: Transform,
-    pub visible: bool,
-}
-
-/// 快照里的一个实例：世界矩阵与包围盒已求值，渲染层只读。
-#[derive(Debug, Clone, PartialEq)]
-pub struct InstanceSnapshot {
-    pub id: InstanceId,
-    pub asset: AssetId,
-    /// 父实例；根实例为 None。
-    pub parent: Option<InstanceId>,
-    pub visible: bool,
-    pub world: Mat4,
-    pub world_bounds: Aabb,
-}
-
-/// 只读场景快照：按实例 ID 稳定排序，绘制顺序反转只影响遍历顺序。
-#[derive(Debug, Clone, PartialEq)]
-pub struct SceneSnapshot {
-    pub instances: Vec<InstanceSnapshot>,
-    pub bounds: Aabb,
-    pub asset_refcounts: BTreeMap<AssetId, usize>,
-}
+use super::{Aabb, AssetId, Instance, InstanceId, Transform};
 
 /// 场景：资产登记与实例集合。
-#[derive(Debug, Clone, Default)]
+///
+/// 资产表与实例表按 ID 排序保存便于查询；另记插入/文档顺序，
+/// 持久化按该顺序写出，保证打开再保存后对象与资源顺序稳定。
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Scene {
-    assets: BTreeMap<AssetId, Aabb>,
-    instances: BTreeMap<InstanceId, Instance>,
+    pub(super) assets: BTreeMap<AssetId, Aabb>,
+    pub(super) asset_order: Vec<AssetId>,
+    pub(super) instances: BTreeMap<InstanceId, Instance>,
+    pub(super) instance_order: Vec<InstanceId>,
 }
 
 /// 缺失实体的统一错误。
-trait MissingContext<T> {
+pub(super) trait MissingContext<T> {
     fn or_missing(self, kind: &str, id: &str) -> Result<T>;
 }
 
@@ -117,7 +54,8 @@ impl Scene {
             "资产 {} 的包围盒含非有限值",
             id.as_str()
         );
-        self.assets.insert(id, local_bounds);
+        self.assets.insert(id.clone(), local_bounds);
+        self.asset_order.push(id);
         Ok(())
     }
 
@@ -142,6 +80,37 @@ impl Scene {
         self.assets.keys().cloned().collect()
     }
 
+    /// 资产登记顺序，对应场景文档 assets 数组顺序。
+    pub fn asset_order(&self) -> &[AssetId] {
+        &self.asset_order
+    }
+
+    /// 实例创建/文档顺序，对应场景文档 objects 数组顺序。
+    pub fn instance_order(&self) -> &[InstanceId] {
+        &self.instance_order
+    }
+
+    /// 载入文档时恢复对象顺序：必须是现有实例的一个排列。
+    pub(crate) fn set_instance_order(&mut self, order: Vec<InstanceId>) -> Result<()> {
+        ensure!(
+            order.len() == self.instances.len(),
+            "实例顺序数量与实例数不一致：{} != {}",
+            order.len(),
+            self.instances.len()
+        );
+        let mut seen = BTreeSet::new();
+        for id in &order {
+            ensure!(
+                self.instances.contains_key(id),
+                "实例顺序引用了不存在的实例 {}",
+                id.as_str()
+            );
+            ensure!(seen.insert(id.clone()), "实例顺序重复：{}", id.as_str());
+        }
+        self.instance_order = order;
+        Ok(())
+    }
+
     pub fn asset_local_bounds(&self, id: &AssetId) -> Option<Aabb> {
         self.assets.get(id).copied()
     }
@@ -153,12 +122,14 @@ impl Scene {
             "实例 ID 重复：{}",
             instance.id.as_str()
         );
-        ensure!(
-            self.assets.contains_key(&instance.asset),
-            "实例 {} 引用了未登记的资产 {}",
-            instance.id.as_str(),
-            instance.asset.as_str()
-        );
+        if let Some(asset) = &instance.asset {
+            ensure!(
+                self.assets.contains_key(asset),
+                "实例 {} 引用了未登记的资产 {}",
+                instance.id.as_str(),
+                asset.as_str()
+            );
+        }
         instance.transform.validate()?;
         if let Some(parent) = &instance.parent {
             ensure!(
@@ -177,7 +148,10 @@ impl Scene {
         self.instances.insert(id.clone(), instance);
         // 结构校验失败时撤回本次插入，保证失败不留半成品。
         match self.validate() {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                self.instance_order.push(id);
+                Ok(())
+            }
             Err(error) => {
                 self.instances.remove(&id);
                 Err(error)
@@ -261,6 +235,7 @@ impl Scene {
             children.join("、")
         );
         self.instances.remove(id);
+        self.instance_order.retain(|ordered| ordered != id);
         Ok(())
     }
 
@@ -276,98 +251,58 @@ impl Scene {
         self.instances.len()
     }
 
-    /// 每个资产被多少实例引用；引用归零才允许释放共享资源。
-    pub fn asset_refcounts(&self) -> BTreeMap<AssetId, usize> {
-        let mut counts: BTreeMap<AssetId, usize> =
-            self.assets.keys().map(|id| (id.clone(), 0usize)).collect();
-        for instance in self.instances.values() {
-            *counts.entry(instance.asset.clone()).or_insert(0) += 1;
-        }
-        counts
+    /// 设置自身可见标记；隐藏祖先会让子树整体不可见。
+    pub fn set_visible(&mut self, id: &InstanceId, visible: bool) -> Result<()> {
+        let instance = self.instances.get_mut(id).or_missing("实例", id.as_str())?;
+        instance.visible = visible;
+        Ok(())
     }
 
-    /// 世界矩阵：world = parent_world * T * R * S。
-    pub fn world_matrix(&self, id: &InstanceId) -> Result<Mat4> {
-        let instance = self.instances.get(id).or_missing("实例", id.as_str())?;
-        let mut matrix = instance.transform.matrix();
-        let mut cursor = instance.parent.clone();
-        let mut guard = 0usize;
-        while let Some(parent) = cursor {
-            let parent_instance = self
-                .instances
-                .get(&parent)
-                .or_missing("父实例", parent.as_str())?;
-            matrix = parent_instance.transform.matrix() * matrix;
-            cursor = parent_instance.parent.clone();
-            guard += 1;
+    /// 设置自身锁定标记。
+    pub fn set_locked(&mut self, id: &InstanceId, locked: bool) -> Result<()> {
+        let instance = self.instances.get_mut(id).or_missing("实例", id.as_str())?;
+        instance.locked = locked;
+        Ok(())
+    }
+
+    /// 改名：名称不能为空。
+    pub fn set_name(&mut self, id: &InstanceId, name: &str) -> Result<()> {
+        ensure!(
+            !name.trim().is_empty(),
+            "实例 {} 的名称不能为空",
+            id.as_str()
+        );
+        let instance = self.instances.get_mut(id).or_missing("实例", id.as_str())?;
+        instance.name = name.to_string();
+        Ok(())
+    }
+
+    /// 替换资产引用：`None` 变成分组；未登记的资产直接拒绝且不改动实例。
+    pub fn set_asset(&mut self, id: &InstanceId, asset: Option<AssetId>) -> Result<()> {
+        if let Some(asset) = &asset {
             ensure!(
-                guard <= self.instances.len(),
-                "实例 {} 的层级存在环",
+                self.assets.contains_key(asset),
+                "资产 {} 未登记，无法替换实例 {}",
+                asset.as_str(),
                 id.as_str()
             );
         }
-        Ok(matrix)
-    }
-
-    /// 场景包围盒：可见实例的资产包围盒按世界矩阵变换后求并。
-    pub fn bounds(&self) -> Aabb {
-        let mut bounds = Aabb::empty();
-        for instance in self.instances.values() {
-            if !instance.visible {
-                continue;
-            }
-            let Some(local) = self.assets.get(&instance.asset) else {
-                continue;
-            };
-            let Ok(world) = self.world_matrix(&instance.id) else {
-                continue;
-            };
-            bounds = bounds.union(&local.transformed(&world));
-        }
-        bounds
-    }
-
-    /// 生成只读快照：实例按 ID 稳定排序，世界矩阵与包围盒已求值。
-    pub fn snapshot(&self) -> Result<SceneSnapshot> {
-        self.validate()?;
-        let mut instances = Vec::with_capacity(self.instances.len());
-        let mut bounds = Aabb::empty();
-        for instance in self.instances.values() {
-            let world = self.world_matrix(&instance.id)?;
-            let local = self
-                .assets
-                .get(&instance.asset)
-                .copied()
-                .unwrap_or_else(Aabb::empty);
-            let world_bounds = local.transformed(&world);
-            if instance.visible {
-                bounds = bounds.union(&world_bounds);
-            }
-            instances.push(InstanceSnapshot {
-                id: instance.id.clone(),
-                asset: instance.asset.clone(),
-                parent: instance.parent.clone(),
-                visible: instance.visible,
-                world,
-                world_bounds,
-            });
-        }
-        Ok(SceneSnapshot {
-            instances,
-            bounds,
-            asset_refcounts: self.asset_refcounts(),
-        })
+        let instance = self.instances.get_mut(id).or_missing("实例", id.as_str())?;
+        instance.asset = asset;
+        Ok(())
     }
 
     /// 结构校验：父引用闭合、无层级环、资产已登记、变换合法。
     pub fn validate(&self) -> Result<()> {
         for instance in self.instances.values() {
-            ensure!(
-                self.assets.contains_key(&instance.asset),
-                "实例 {} 引用了未登记的资产 {}",
-                instance.id.as_str(),
-                instance.asset.as_str()
-            );
+            if let Some(asset) = &instance.asset {
+                ensure!(
+                    self.assets.contains_key(asset),
+                    "实例 {} 引用了未登记的资产 {}",
+                    instance.id.as_str(),
+                    asset.as_str()
+                );
+            }
             instance.transform.validate()?;
             let mut seen = BTreeSet::new();
             seen.insert(instance.id.clone());
@@ -390,171 +325,10 @@ impl Scene {
     }
 }
 
-/// 便于测试与命令行使用的实例构造。
-pub fn instance(
-    id: &str,
-    asset: &str,
-    transform: Transform,
-    parent: Option<&str>,
-) -> Result<Instance> {
-    Ok(Instance {
-        id: InstanceId::new(id)?,
-        asset: AssetId::new(asset)?,
-        parent: parent.map(InstanceId::new).transpose()?,
-        transform,
-        visible: true,
-    })
-}
-
 /// 单位盒包围盒，测试与空场景取景共用。
 pub fn unit_bounds() -> Aabb {
     Aabb {
         min: Vec3::splat(-0.5),
         max: Vec3::splat(0.5),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scene_with_asset() -> Scene {
-        let mut scene = Scene::new();
-        scene
-            .register_asset(AssetId::new("chair").unwrap(), unit_bounds())
-            .unwrap();
-        scene
-    }
-
-    fn add(scene: &mut Scene, id: &str, parent: Option<&str>) {
-        scene
-            .add_instance(instance(id, "chair", Transform::IDENTITY, parent).unwrap())
-            .unwrap();
-    }
-
-    #[test]
-    fn rejects_duplicate_asset_and_instance_ids() {
-        let mut scene = scene_with_asset();
-        assert!(
-            scene
-                .register_asset(AssetId::new("chair").unwrap(), unit_bounds())
-                .is_err()
-        );
-        add(&mut scene, "a", None);
-        assert!(
-            scene
-                .add_instance(instance("a", "chair", Transform::IDENTITY, None).unwrap())
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn replace_asset_updates_bounds_and_rejects_unknown_ids() {
-        let mut scene = scene_with_asset();
-        let id = AssetId::new("chair").unwrap();
-        let wider = Aabb {
-            min: Vec3::splat(-2.0),
-            max: Vec3::splat(2.0),
-        };
-        scene.replace_asset(&id, wider).unwrap();
-        assert_eq!(scene.asset_local_bounds(&id), Some(wider));
-        assert!(
-            scene
-                .replace_asset(&AssetId::new("ghost").unwrap(), wider)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn rejects_unknown_asset_and_unknown_parent() {
-        let mut scene = scene_with_asset();
-        assert!(
-            scene
-                .add_instance(instance("a", "table", Transform::IDENTITY, None).unwrap())
-                .is_err()
-        );
-        assert!(
-            scene
-                .add_instance(instance("a", "chair", Transform::IDENTITY, Some("ghost")).unwrap())
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn rejects_hierarchy_cycles_and_keeps_structure() {
-        let mut scene = scene_with_asset();
-        add(&mut scene, "a", None);
-        add(&mut scene, "b", Some("a"));
-        let error = scene
-            .set_parent(
-                &InstanceId::new("a").unwrap(),
-                Some(InstanceId::new("b").unwrap()),
-            )
-            .unwrap_err();
-        assert!(format!("{error:#}").contains("环"));
-        assert_eq!(
-            scene
-                .instance(&InstanceId::new("a").unwrap())
-                .unwrap()
-                .parent,
-            None
-        );
-    }
-
-    #[test]
-    fn refuses_to_remove_an_instance_with_children() {
-        let mut scene = scene_with_asset();
-        add(&mut scene, "a", None);
-        add(&mut scene, "b", Some("a"));
-        assert!(
-            scene
-                .remove_instance(&InstanceId::new("a").unwrap())
-                .is_err()
-        );
-        scene
-            .remove_instance(&InstanceId::new("b").unwrap())
-            .unwrap();
-        scene
-            .remove_instance(&InstanceId::new("a").unwrap())
-            .unwrap();
-        assert_eq!(scene.instance_count(), 0);
-    }
-
-    #[test]
-    fn counts_asset_references() {
-        let mut scene = scene_with_asset();
-        add(&mut scene, "a", None);
-        add(&mut scene, "b", None);
-        assert_eq!(scene.asset_refcounts()[&AssetId::new("chair").unwrap()], 2);
-    }
-
-    #[test]
-    fn empty_scene_has_empty_bounds_and_snapshot() {
-        let scene = Scene::new();
-        assert!(scene.bounds().is_empty());
-        let snapshot = scene.snapshot().unwrap();
-        assert!(snapshot.instances.is_empty());
-        assert!(snapshot.bounds.is_empty());
-    }
-
-    #[test]
-    fn hidden_instances_do_not_contribute_bounds() {
-        let mut scene = scene_with_asset();
-        scene
-            .add_instance(
-                instance(
-                    "a",
-                    "chair",
-                    Transform::from_translation(Vec3::new(10.0, 0.0, 0.0)),
-                    None,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        let mut hidden = instance("b", "chair", Transform::IDENTITY, None).unwrap();
-        hidden.visible = false;
-        scene.add_instance(hidden).unwrap();
-        let bounds = scene.bounds();
-        assert!(bounds.min.x > 9.0, "隐藏实例不应进入包围盒：{bounds:?}");
     }
 }

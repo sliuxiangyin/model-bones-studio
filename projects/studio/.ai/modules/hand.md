@@ -9,7 +9,7 @@
 | `src/hand/capture.rs` | 正式分区标签裁剪单手（腕缝保留短前臂袖口）、特写常驻 worker 复用离屏渲染器、分区腕掌定位、单侧失败复核、手背取景和同帧回投 |
 | `src/hand/mod.rs` | 宿主手部检测与烘焙入口 |
 | `src/hand/landmarker.rs` | MediaPipe 手部动态库加载及 FFI |
-| `src/hand/bake.rs` | 手背离屏检测、深度回投影与关节缓存 |
+| `src/hand/bake.rs` | 手背离屏检测、深度回投影与关节缓存。默认手部模型多视角未命中的侧别复用 `capture::automatic_with_renderer`，自定义 task 仍使用指定模型 |
 | `src/hand/geometry.rs` | 手掌主轴、指链贴合度与取景机位换算 |
 | `crates/model-core/src/hand/mod.rs` | 纯数据手部模块入口 |
 | `crates/model-core/src/hand/landmark.rs` | 手部检测点数据类型 |

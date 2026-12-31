@@ -184,7 +184,11 @@ impl GpuRenderer {
             mode
         };
         // Mode 5 reuses triangle drawing but highlights all four validator metrics on clothing too.
-        let mode = if self.skin.validator && mode == 3 { 5 } else { mode };
+        let mode = if self.skin.validator && mode == 3 {
+            5
+        } else {
+            mode
+        };
         if self.cached_weight_heat != Some((selected, mode)) {
             let uniform = WeightHeatUniform { selected, mode };
             self.queue

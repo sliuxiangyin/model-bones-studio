@@ -62,6 +62,76 @@ fn ik_parent(bind: &RigBind, end: usize, rest: &PoseState, local: Mat4) -> Optio
 }
 
 impl PoseState {
+    pub fn arp_toe_rotation(&self, bind: &RigBind, id: &str) -> Option<Vec3> {
+        self.arp_foot_cursor(bind, id)?;
+        Some(self.toe_euler[usize::from(id == "foot_r")])
+    }
+
+    /// Local c_toes_ik XYZ angles in radians, independent of the foot cursor.
+    pub fn change_arp_toe_rotation(&mut self, bind: &RigBind, id: &str, angles: Vec3) -> bool {
+        let Some(cursor) = self.arp_foot_cursor(bind, id) else { return false };
+        if !angles.is_finite() { return false; }
+        let side = usize::from(id == "foot_r");
+        let old = self.toe_euler[side];
+        if angles == old { return true; }
+        let Some(chain) = super::controller_by_id(id).and_then(|d| d.ik_chain) else { return false };
+        let Some(target) = super::ik_end_position(bind, self, chain) else { return false };
+        self.toe_euler[side] = angles;
+        if self.solve_cursor_target(bind, chain, target, cursor) { return true; }
+        self.toe_euler[side] = old;
+        false
+    }
+
+    pub fn arp_foot_cursor(&self, bind: &RigBind, id: &str) -> Option<Vec3> {
+        let side = match id { "foot_l" => 0, "foot_r" => 1, _ => return None };
+        bind.foot_rolls[side]?;
+        Some(self.foot_cursor[side])
+    }
+
+    pub fn change_arp_foot_cursor(&mut self, bind: &RigBind, id: &str, cursor: Vec3) -> bool {
+        let Some(old) = self.arp_foot_cursor(bind, id) else { return false };
+        if !cursor.is_finite() || cursor.y != 0.0 { return false; }
+        if old == cursor { return true; }
+        let Some(chain) = super::controller_by_id(id).and_then(|d| d.ik_chain) else { return false };
+        let Some(target) = super::ik_end_position(bind, self, chain) else { return false };
+        self.solve_cursor_target(bind, chain, target, cursor)
+    }
+
+    pub(super) fn solve_cursor_target(&mut self, bind: &RigBind, chain: [&str; 3], target: Vec3, cursor: Vec3) -> bool {
+        if let Some((scale, local)) = self.unscaled_ik_target(bind, target) {
+            let mut next = self.clone();
+            next.set_arp_root_scale(bind, 1.0);
+            if !next.solve_cursor_target(bind, chain, local, cursor) { return false; }
+            next.set_arp_root_scale(bind, scale);
+            *self = next;
+            return true;
+        }
+        let (side, id) = match chain[2] {
+            "foot.l" => (0, "foot_l"), "foot.r" => (1, "foot_r"), _ => return false,
+        };
+        let Some(rig) = bind.foot_rolls[side] else { return false };
+        let Some(end) = bind.bone_index(chain[2]) else { return false };
+        let rest = Self::rest(bind.bone_count());
+        let rest_axes = bind.world_rotation(end, &rest);
+        let Some(basis) = ik_basis(rest_axes) else { return false };
+        let axes = bind.world_rotation(end, self) * self.ik_offset(end).1;
+        let local = Mat4::from_mat3_translation(
+            basis.transpose() * axes * rest_axes.transpose() * basis,
+            basis.transpose() * (target - bind.bone_head(end)),
+        );
+        let toe = self.toe_euler[side];
+        let toe_local = Mat3::from_rotation_z(toe.z) * Mat3::from_rotation_y(toe.y)
+            * Mat3::from_rotation_x(toe.x);
+        if !self.solve_arp_foot_ik(bind, id, &rig, local, cursor, toe_local) { return false; }
+        // The visible control precedes the bank/heel stack. Its offset is
+        // relative to the evaluated ankle, including unreachable IK motion.
+        let ankle = super::compute_joint_matrices(bind, self)[end].transform_point3(bind.bone_head(end));
+        let inverse = bind.world_rotation(end, self).transpose();
+        self.set_ik_offset(end, inverse * (target - ankle), inverse * axes);
+        self.foot_cursor[side] = cursor;
+        true
+    }
+
     /// Absolute cursor and local c_toes_ik rotation with neutral c_foot_ik.
     pub fn solve_arp_foot_roll(&mut self, bind: &RigBind, id: &str, rig: &ArpFootRoll,
         cursor: Vec3, toe_local: Mat3) -> bool {
