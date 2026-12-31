@@ -19,7 +19,6 @@ pub use viewport_render as render;
 pub use model_core::annotation;
 pub use model_core::config;
 pub use model_core::loader;
-pub use model_core::pipeline;
 pub use model_core::project;
 pub use model_core::report;
 pub use model_core::runtime;

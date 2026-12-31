@@ -321,7 +321,14 @@ fn parse_bone_name(raw: &str) -> Option<BoneKind> {
     }
     // 手指与面部细骨不参与角色映射；下颌单独保留。
     const FINGERS: [&str; 8] = [
-        "thumb", "index", "middle", "ring", "pinky", "finger", "findex", "handindex",
+        "thumb",
+        "index",
+        "middle",
+        "ring",
+        "pinky",
+        "finger",
+        "findex",
+        "handindex",
     ];
     if FINGERS.iter().any(|needle| compact.contains(needle)) {
         return None;
@@ -364,7 +371,11 @@ fn parse_bone_name(raw: &str) -> Option<BoneKind> {
         })
         .map(BoneKind::Role);
     }
-    if compact == "leg" || compact.contains("shin") || compact.contains("calf") || compact.contains("lowerleg") {
+    if compact == "leg"
+        || compact.contains("shin")
+        || compact.contains("calf")
+        || compact.contains("lowerleg")
+    {
         return with_side(|l| {
             Some(if l {
                 HumanoidRole::LeftShin
@@ -629,8 +640,8 @@ mod tests {
         ] {
             overrides.insert(role.to_string(), target.to_string());
         }
-        let rig = HumanoidRig::detect_with_overrides(&nodes, &[1, 2, 3, 4, 5, 6], &overrides)
-            .unwrap();
+        let rig =
+            HumanoidRig::detect_with_overrides(&nodes, &[1, 2, 3, 4, 5, 6], &overrides).unwrap();
         assert_eq!(rig.node(HumanoidRole::Hips), Some(1));
         assert_eq!(rig.node(HumanoidRole::Head), Some(4));
         let parsed = parse_rig_overrides(&serde_json::json!({"head": "b3"})).unwrap();

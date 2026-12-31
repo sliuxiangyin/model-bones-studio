@@ -11,6 +11,14 @@ pub trait ReportSink {
     fn write(&self, report: &str, filename: &str) -> std::io::Result<PathBuf>;
 }
 
+/// Persist a report and print its location or write error.
+pub fn emit_report(sink: &dyn ReportSink, report: &str, filename: &str) {
+    match sink.write(report, filename) {
+        Ok(path) => println!("report artifact: {}", path.display()),
+        Err(error) => eprintln!("failed to write {filename}: {error}"),
+    }
+}
+
 /// Writes reports into `<crate>/artifacts/`, creating the directory if needed.
 pub struct ArtifactReportSink;
 

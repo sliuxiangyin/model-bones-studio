@@ -34,7 +34,6 @@ pub use service::{BrushAnswer, BrushAnswerKind, BrushCursor, BrushRequest, Brush
 pub use model_core::config;
 pub use model_core::landmarks;
 pub use model_core::loader;
-pub use model_core::pipeline;
 pub use model_core::pose;
 pub use model_core::report;
 pub use model_core::runtime;

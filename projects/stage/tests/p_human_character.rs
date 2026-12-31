@@ -40,7 +40,10 @@ fn finite_frame(frame: &PerformanceFrame) -> bool {
 fn mannequin_asset_loads_and_identifies_rig() {
     let asset = load_default();
     let summary = asset.summary();
-    println!("{}", serde_json::to_string_pretty(&summary.to_json()).unwrap());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary.to_json()).unwrap()
+    );
     assert_eq!(summary.name, "AnimationLibrary");
     assert!(summary.joints >= 40 && summary.joints <= 128);
     assert!(summary.vertices >= 8000);
@@ -280,7 +283,8 @@ fn load_options_scale_clips_speed_and_errors() {
         walk_speed_override_mps: Some(1.2),
         ..LoadOptions::default()
     };
-    let scaled = CharacterAsset::load_with_options(&CharacterAsset::default_path(), &options).unwrap();
+    let scaled =
+        CharacterAsset::load_with_options(&CharacterAsset::default_path(), &options).unwrap();
     let summary = scaled.summary();
     assert!((summary.height_world - 1.6).abs() < 1e-3);
     assert!(summary.walk_speed_overridden);
@@ -333,7 +337,11 @@ fn load_options_scale_clips_speed_and_errors() {
         walk_clip: Some("Walk_Loop".into()),
         ..LoadOptions::default()
     };
-    let asset = CharacterAsset::load_with_options(&CharacterAsset::default_path(), &idle_none).unwrap();
-    assert_eq!(asset.idle().map(|clip| clip.name.as_str()), Some("Idle_Loop"));
+    let asset =
+        CharacterAsset::load_with_options(&CharacterAsset::default_path(), &idle_none).unwrap();
+    assert_eq!(
+        asset.idle().map(|clip| clip.name.as_str()),
+        Some("Idle_Loop")
+    );
     let _ = Vec3::ZERO;
 }

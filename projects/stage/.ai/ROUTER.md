@@ -13,3 +13,5 @@
 | [相机与取景](modules/camera.md) | 机位预设解析/校验与 JSON 保留、姿态与最短弧插值、输出画幅矩形、视图投影求值与按包围盒取景 | `CameraPreset` |
 | [渲染层](modules/render.md) | 设备创建、离屏目标、清屏、读回、letterbox 合成、资产上传、场景绘制与光照材质/阴影路径（9 槽灯光 uniform：8 手动 + 1 合成昼夜光） | `render_scene` |
 | [图像落盘与校验](modules/image.md) | PNG 编码、原子写入、独立解码与像素校验 | `check_pixels` |
+| [数字人角色](modules/character.md) | 带骨骼 GLB 读取与蒙皮、人形骨骼角色识别/覆盖表、片段采样与调色板、待机/走/停/转身/挥手动作状态机、角色摘要与替换接口 | `load_with_options`（`CharacterAsset`） |
+| [数字人舞台](modules/show.md) | 四景别与跟随/环绕导播、可调聚光灯/补光、GPU 蒙皮舞台渲染器与阴影、Win32 子窗口 wgpu 直接呈现、`stage-show` 界面/演示脚本/取证捕获与实时报告 | `update`、`render_surface`、`tick` |

@@ -79,8 +79,10 @@ impl StageLighting {
         };
         self.key_intensity = clamp_or(self.key_intensity, 0.0, 4.0, 1.75);
         self.key_angle_deg = clamp_or(self.key_angle_deg, 8.0, 80.0, DEFAULT_KEY_ANGLE_DEG);
-        self.key_azimuth_deg = clamp_or(self.key_azimuth_deg, -180.0, 180.0, DEFAULT_KEY_AZIMUTH_DEG);
-        self.key_elevation_deg = clamp_or(self.key_elevation_deg, 6.0, 82.0, DEFAULT_KEY_ELEVATION_DEG);
+        self.key_azimuth_deg =
+            clamp_or(self.key_azimuth_deg, -180.0, 180.0, DEFAULT_KEY_AZIMUTH_DEG);
+        self.key_elevation_deg =
+            clamp_or(self.key_elevation_deg, 6.0, 82.0, DEFAULT_KEY_ELEVATION_DEG);
         self.key_distance_m = clamp_or(self.key_distance_m, 2.0, 14.0, DEFAULT_KEY_DISTANCE_M);
         self.fill_intensity = clamp_or(self.fill_intensity, 0.0, 3.0, DEFAULT_FILL_INTENSITY);
         self.fill_azimuth_deg = clamp_or(self.fill_azimuth_deg, -180.0, 180.0, 118.0);
@@ -90,10 +92,10 @@ impl StageLighting {
         self.floor_intensity = clamp_or(self.floor_intensity, 0.2, 2.5, 1.0);
     }
 
-    /// 根据人物中心和朝向求本帧灯光架世界参数。
+    /// 根据人物中心和朝向求本帧灯光架世界参数；heading_yaw 为弧度，方位角字段为度。
     pub fn solve(&self, center: Vec3, heading_yaw: f32) -> LightRig {
         let key_direction = direction_from_spherical(
-            heading_yaw.to_radians() + self.key_azimuth_deg.to_radians(),
+            heading_yaw + self.key_azimuth_deg.to_radians(),
             self.key_elevation_deg.to_radians(),
         );
         let key_position = center + key_direction * self.key_distance_m;
@@ -113,11 +115,10 @@ impl StageLighting {
         let shadow_bias = Mat4::from_cols_array(&[
             0.5, 0.0, 0.0, 0.0, // 列 0
             0.0, -0.5, 0.0, 0.0, // 列 1：v 翻转
-            0.0, 0.0, 1.0, 0.0,
-            0.5, 0.5, 0.0, 1.0,
+            0.0, 0.0, 1.0, 0.0, 0.5, 0.5, 0.0, 1.0,
         ]);
         let fill_direction = direction_from_spherical(
-            heading_yaw.to_radians() + self.fill_azimuth_deg.to_radians(),
+            heading_yaw + self.fill_azimuth_deg.to_radians(),
             self.fill_elevation_deg.to_radians(),
         );
         let fill_position = center + fill_direction * 4.2;

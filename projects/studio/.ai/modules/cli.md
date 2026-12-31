@@ -1,6 +1,6 @@
 # 启动与检查
 
-命令行开关查 cli，生成操作查 generate，检查结果查 pipeline 与 report。
+命令行开关查 cli，生成操作查 generate，运行时检查查 `arp/runtime.rs`，报告写入查 report。
 
 首查 `src/main.rs` 中的 `main`。
 
@@ -17,5 +17,5 @@
 | `src/cli/snapshots.rs` | 面部姿态、标注和形态键验收 |
 | `src/cli/model.rs` | 模型信息、导出及身体检测 |
 | `src/generate.rs` | cli 的生成与实时重新生成子模块 |
-| `crates/model-core/src/pipeline.rs` | 草稿骨架、蒙皮求值和检查报告编排 |
+| `crates/model-core/src/arp/runtime.rs` | `run_runtime_check` / `run_runtime_check_loaded` 检查 ARP 骨架、蒙皮和挂件 |
 | `crates/model-core/src/report.rs` | 报告输出接口与写入实现 |

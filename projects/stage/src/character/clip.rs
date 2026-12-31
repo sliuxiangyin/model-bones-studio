@@ -234,7 +234,10 @@ pub fn estimate_walk_speed(
     }
     let dt = duration / samples as f32;
     let mut locals = rest.to_vec();
-    let mut positions: [Vec<Vec3>; 2] = [Vec::with_capacity(samples + 1), Vec::with_capacity(samples + 1)];
+    let mut positions: [Vec<Vec3>; 2] = [
+        Vec::with_capacity(samples + 1),
+        Vec::with_capacity(samples + 1),
+    ];
     for step in 0..=samples {
         let time = step as f32 * dt;
         sample_pose(clip, time, rest, &mut locals);

@@ -185,4 +185,7 @@ mod verify;
 mod head_joint_tests;
 
 #[cfg(test)]
+mod arp_faceit_joint;
+
+#[cfg(test)]
 mod tests;

@@ -196,10 +196,7 @@ impl DirectedCamera {
     /// 投影到画面 UV（x 向右、y 向下，0..1 为画面内；画面外也会返回数值）。
     pub fn project_uv(&self, world: Vec3) -> Option<Vec2> {
         let ndc = self.project_ndc(world)?;
-        Some(Vec2::new(
-            ndc.x * 0.5 + 0.5,
-            1.0 - (ndc.y * 0.5 + 0.5),
-        ))
+        Some(Vec2::new(ndc.x * 0.5 + 0.5, 1.0 - (ndc.y * 0.5 + 0.5)))
     }
 
     /// 只返回画面内的投影点。
@@ -236,10 +233,8 @@ impl DirectedCamera {
         let in_frame = |uv: Option<Vec2>| {
             uv.is_some_and(|uv| (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y))
         };
-        let all_in_frame = in_frame(head_top_uv)
-            && in_frame(root_uv)
-            && in_frame(face_uv)
-            && in_frame(hips_uv);
+        let all_in_frame =
+            in_frame(head_top_uv) && in_frame(root_uv) && in_frame(face_uv) && in_frame(hips_uv);
         FramingMetrics {
             shot: self.shot,
             face_uv,
@@ -516,11 +511,9 @@ impl Director {
                 (desired_distance - self.distance) * (1.0 - (-dt / TAU_DISTANCE).exp());
             let azimuth_delta = wrap_deg(desired_azimuth - self.azimuth_deg);
             self.azimuth_deg = wrap_deg(
-                self.azimuth_deg
-                    + azimuth_delta * (1.0 - (-dt / tau_azimuth.max(1e-4)).exp()),
+                self.azimuth_deg + azimuth_delta * (1.0 - (-dt / tau_azimuth.max(1e-4)).exp()),
             );
-            self.pitch_deg +=
-                (desired_pitch - self.pitch_deg) * (1.0 - (-dt / TAU_PITCH).exp());
+            self.pitch_deg += (desired_pitch - self.pitch_deg) * (1.0 - (-dt / TAU_PITCH).exp());
         }
 
         let azimuth = self.azimuth_deg.to_radians();

@@ -7,12 +7,7 @@
 //! - group 0：帧 uniform、蒙皮调色板（128 矩阵）、聚光灯阴影贴图与比较采样器；
 //! - group 1：材质基础色贴图、采样器与材质参数 uniform。
 
-use std::{
-    collections::HashMap,
-    num::NonZeroU64,
-    sync::mpsc,
-    time::Instant,
-};
+use std::{collections::HashMap, num::NonZeroU64, sync::mpsc, time::Instant};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use glam::{Mat4, Vec3};
@@ -129,6 +124,20 @@ pub struct GpuCharacterStats {
     pub triangles: usize,
     pub vertex_bytes: usize,
     pub joints: usize,
+}
+
+impl GpuCharacterStats {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "primitives": self.primitives,
+            "materials": self.materials,
+            "textures": self.textures,
+            "vertices": self.vertices,
+            "triangles": self.triangles,
+            "vertex_bytes": self.vertex_bytes,
+            "joints": self.joints,
+        })
+    }
 }
 
 struct GpuSkinnedPrimitive {
@@ -297,31 +306,32 @@ impl ShowRenderer {
             ],
         });
         // 阴影通道只写深度、只读帧 uniform；不能把同一张阴影贴图绑进正在写入它的通道。
-        let shadow_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("show-shadow-group-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: NonZeroU64::new(FRAME_UNIFORM_SIZE),
+        let shadow_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("show-shadow-group-layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(FRAME_UNIFORM_SIZE),
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: NonZeroU64::new(PALETTE_UNIFORM_SIZE),
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(PALETTE_UNIFORM_SIZE),
+                        },
+                        count: None,
                     },
-                    count: None,
-                },
-            ],
-        });
+                ],
+            });
         let single_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("show-single-layout"),
             bind_group_layouts: &[Some(&group0_layout)],
@@ -546,7 +556,8 @@ impl ShowRenderer {
         for primitive in &asset.primitives {
             ensure!(!primitive.vertices.is_empty(), "蒙皮图元没有顶点");
             ensure!(!primitive.indices.is_empty(), "蒙皮图元没有索引");
-            let mut vertex_bytes = Vec::with_capacity(primitive.vertices.len() * SKINNED_VERTEX_BYTES);
+            let mut vertex_bytes =
+                Vec::with_capacity(primitive.vertices.len() * SKINNED_VERTEX_BYTES);
             for vertex in &primitive.vertices {
                 vertex.write_bytes(&mut vertex_bytes);
             }
@@ -648,9 +659,11 @@ impl ShowRenderer {
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("show-surface-frame"),
-        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("show-surface-frame"),
+            });
         let draws = self.encode_passes(&mut encoder, &view, format, params)?;
         self.queue.submit([encoder.finish()]);
         let encode_submit_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -686,9 +699,11 @@ impl ShowRenderer {
         self.ensure_msaa(width, height, wgpu::TextureFormat::Rgba8Unorm)?;
         self.write_uniforms(params, width, height);
         let capture = self.capture.as_ref().context("舞台捕获目标尚未创建")?;
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("show-capture-frame"),
-        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("show-capture-frame"),
+            });
         let draws = self.encode_passes(
             &mut encoder,
             &capture.view,
@@ -881,10 +896,7 @@ impl ShowRenderer {
         };
         push_vec4(&mut bytes, [key_color.x, key_color.y, key_color.z, 0.0]);
         let axis = (lighting.key_target - lighting.key_position).normalize_or_zero();
-        push_vec4(
-            &mut bytes,
-            [axis.x, axis.y, axis.z, lighting.key_inner_cos],
-        );
+        push_vec4(&mut bytes, [axis.x, axis.y, axis.z, lighting.key_inner_cos]);
         push_vec4(
             &mut bytes,
             [
@@ -919,10 +931,7 @@ impl ShowRenderer {
             ],
         );
         let root = params.anchors.root;
-        push_vec4(
-            &mut bytes,
-            [root.x, root.y, root.z, params.anchors.height],
-        );
+        push_vec4(&mut bytes, [root.x, root.y, root.z, params.anchors.height]);
         push_vec4(
             &mut bytes,
             [

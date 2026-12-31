@@ -75,7 +75,10 @@ fn shots_compose_subject_as_expected() {
         let (camera, anchors) = last.unwrap();
         let metrics = camera.framing_metrics(&anchors);
         print_metrics(shot.code(), &camera, &metrics);
-        assert!(camera.to_stage_camera().validate().is_ok(), "相机无效：{camera:?}");
+        assert!(
+            camera.to_stage_camera().validate().is_ok(),
+            "相机无效：{camera:?}"
+        );
         match shot {
             ShotSize::CloseUp => {
                 let face = metrics.face_uv.expect("特写脸部应可投影");
@@ -123,7 +126,10 @@ fn shots_compose_subject_as_expected() {
                 );
                 let head_top = metrics.head_top_uv.unwrap();
                 let root = metrics.root_uv.unwrap();
-                assert!((0.03..=0.22).contains(&head_top.y), "全身头顶留边：{head_top:?}");
+                assert!(
+                    (0.03..=0.22).contains(&head_top.y),
+                    "全身头顶留边：{head_top:?}"
+                );
                 assert!((0.78..=0.97).contains(&root.y), "全身脚底留边：{root:?}");
                 assert!((root.x - 0.5).abs() < 0.06, "全身应水平居中：{root:?}");
             }
@@ -168,7 +174,11 @@ fn switching_shots_mid_transition_is_continuous_and_keeps_action() {
             rig.director.set_shot(ShotSize::Wide);
         }
         let (camera, frame) = rig.step(DT);
-        assert_eq!(frame.state.activity, Activity::Walking, "相机切换不应中断人物动作");
+        assert_eq!(
+            frame.state.activity,
+            Activity::Walking,
+            "相机切换不应中断人物动作"
+        );
         if frame.state.position.z + 1e-4 < last_z {
             monotonic = false;
         }
@@ -195,7 +205,11 @@ fn switching_shots_mid_transition_is_continuous_and_keeps_action() {
     );
     assert!(monotonic, "行走位移应持续推进（相机切换不打断动作）");
     assert!(max_delta < 0.75, "最大单帧相机位移过大：{max_delta}");
-    assert!(deltas[47] < 0.45, "Full→CloseUp 切换首帧位移过大：{}", deltas[47]);
+    assert!(
+        deltas[47] < 0.45,
+        "Full→CloseUp 切换首帧位移过大：{}",
+        deltas[47]
+    );
     assert!(
         second_switch_distance < 2.3 && second_switch_distance > 1.0,
         "第二次改选应发生在特写过渡途中，当时距离 {second_switch_distance}"
@@ -207,7 +221,10 @@ fn switching_shots_mid_transition_is_continuous_and_keeps_action() {
         "过渡中改选首帧位移应按指数平滑收敛（gap={second_gap:.3}，step={:.3}，ratio={second_ratio:.3}）",
         deltas[61]
     );
-    assert!(max_target_delta < 0.08, "目标点单帧变化过大：{max_target_delta}");
+    assert!(
+        max_target_delta < 0.08,
+        "目标点单帧变化过大：{max_target_delta}"
+    );
     assert!(
         metrics.all_in_frame && (0.28..=0.44).contains(&metrics.body_fill.unwrap()),
         "过渡中改选后应稳定到远景构图：{metrics:?}"
@@ -297,8 +314,14 @@ fn follow_filters_gait_bob_and_tracks_horizontally() {
     };
     let raw_p2p = p2p(&raw_ys);
     let smooth_p2p = p2p(&smooth_ys);
-    let max_early = horizontal_errors_early.iter().copied().fold(0.0f32, f32::max);
-    let max_late = horizontal_errors_late.iter().copied().fold(0.0f32, f32::max);
+    let max_early = horizontal_errors_early
+        .iter()
+        .copied()
+        .fold(0.0f32, f32::max);
+    let max_late = horizontal_errors_late
+        .iter()
+        .copied()
+        .fold(0.0f32, f32::max);
     println!(
         "bob filter: raw_p2p={raw_p2p:.4} smooth_p2p={smooth_p2p:.4} ratio={:.3} horizontal lag early={max_early:.3} late={max_late:.3}",
         smooth_p2p / raw_p2p.max(1e-6)

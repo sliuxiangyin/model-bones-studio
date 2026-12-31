@@ -26,9 +26,8 @@ use crate::backend::{
 use crate::camera::{CameraState, ShadingMode};
 use crate::gizmo::ViewGizmoState;
 use crate::loader::Component;
-use crate::pipeline::emit_report;
 use crate::pose::{PoseOverlayState, PoseState, RigBind};
-use crate::report::ArtifactReportSink;
+use crate::report::{ArtifactReportSink, emit_report};
 use crate::skeleton::DraftSkeleton;
 use model_core::face::parts::PartClassification;
 use model_core::skinning::brush::BrushOutcome;

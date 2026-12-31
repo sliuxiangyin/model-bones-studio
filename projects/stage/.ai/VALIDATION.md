@@ -794,3 +794,38 @@ powershell -NoProfile -ExecutionPolicy Bypass -File projects/stage/tools/p7_chec
 - P6 R1 证据与旧失败/诊断目录原样保留未删（`workspace/tests/stage/P6/r1/a63/ui-a63`、`workspace/tests/stage/P6/r1/a63/ui-direct/evidence`、`workspace/tests/stage/P6/r1/a63/ui-wall/evidence`、`workspace/tests/stage/P6/r1/diag/`、`workspace/tests/stage/P6/r1/check07/`）；R2 失败/干扰样本 `workspace/tests/stage/P6/r2/a62/ui-a62-attempt1-interference` 与 `workspace/tests/stage/P6/r2/p5-failed-observe-interference` 也保留未删。R2 正式结论只依据 `workspace/tests/stage/P6/r2/a62/ui-a62`、`workspace/tests/stage/P6/r2/a62/ui-a62-reopen`、`workspace/tests/stage/P6/r2/a62-pedestal/`、`workspace/tests/stage/P6/r2/a63/ui-seven-cam`、`workspace/tests/stage/P6/r2/a63-conservative/ui-conservative`、`workspace/tests/stage/P6/r2/headless/`、`workspace/tests/stage/P6/r2/p5/`、`workspace/tests/stage/P6/r2/analysis/p6-verify-r2.json` 与 `workspace/tests/stage/P6/r2/check07/`。
 - P5 失败/污染尝试目录保留未删（`ui-observe`、`ui-observe-2`、`ui-observe-3`（整段排除不引用/不分发）、`ui-reopen-b`、`diag-resize-1`、`diag-min-1`、`diag-capture-1`）；正式结论只依据干净目录与 `workspace/tests/stage/P5/run03/analysis/` 重生成报告。
 - P7 已实现并取证：宿主本地时间与时区采样及与镜头单调时钟分离、午夜/时区/回拨/休眠恢复不倒退且无无效矩阵、固定机位四时刻与午夜连续及参数表、关闭自动不改手动灯光且真实界面可用、保存/换钟重开/运行模式时间语义、CLI 拒绝固定时刻与运行模式混用、A44 20/21 与旧基准一致且 room-both 既有 P4 差异经 legacy 复现、A52 真实界面 67 步与 123/123 回归。未测：其他 GPU/驱动/软件后端、多显示器、其他 DPI、非 Windows 平台；真实 OS 休眠/时区切换/跨年回拨仅以确定性注入样本覆盖（不修改系统时间）；实时挂钟自动采样的连续界面动画帧率；昼夜首版非天文精度。R2 已修正 8 盏手动灯 + 自动昼夜光被丢弃的边界并取得离屏实测证据（9 槽、无丢弃、早晚/开关有差与还原，旧两灯场景逐字节不变）；超过 8 盏手动灯仍按上限截断前 8 并计入丢弃（仅单测 10 手动 ± daylight，未做离屏画面）；8 灯 + daylight 界面与无关 UI 套件未重跑（沿用 R1 界面证据）。失败/残留样本保留未删，最终结论依据 `workspace/tests/stage/P7/r2/` 的 R2 证据、`workspace/tests/stage/P7/r2/analysis/p7-verify-r2-final.json`、`workspace/tests/stage/P7/r2/check07/`，并保留 `workspace/tests/stage/P7/r1/` 的 R1 通过目录、`workspace/tests/stage/P7/r1/analysis/p7-verify-r1-final.json` 与 `workspace/tests/stage/P7/r1/check07-r2/`。
+
+## H1 数字人舞台
+
+实时窗口（手动导播 + 键盘/鼠标；可选 --demo 演示脚本）：
+
+~~~powershell
+cargo run --locked --manifest-path projects/stage/Cargo.toml --bin stage-show
+~~~
+
+取证捕获（不开窗口；固定步长 1/60，800x450，输出 PNG 帧、联系表与 report.json，约 138 帧）：
+
+~~~powershell
+cargo run --release --locked --manifest-path projects/stage/Cargo.toml --bin stage-show -- --capture workspace/tests/stage/human-stage/run01/capture
+~~~
+
+实机窗口 22.8 秒演示 + 实时报告（另在进程外用 tools/screenshot_window.ps1 截真实窗口画面）：
+
+~~~powershell
+cargo run --release --locked --manifest-path projects/stage/Cargo.toml --bin stage-show -- --demo --auto-exit 24 --size 1280x820 --evidence-dir workspace/tests/stage/human-stage/run01/live
+~~~
+
+数字人专项测试（角色、导播、真实 GPU 渲染）：
+
+~~~powershell
+cargo test --manifest-path projects/stage/Cargo.toml --workspace --locked --test p_human_character --test p_human_director --test p_human_render
+~~~
+
+一键实机取证（本地忽略脚本：演示模式置顶截 12 张窗口图；手动模式注入按键/拖动/滚轮并截 15 张窗口图；重跑请换新的运行目录标识）：
+
+~~~powershell
+& projects/stage/tools/stage_show_demo_evidence.ps1 -EvidenceDir workspace/tests/stage/human-stage/run01/live
+& projects/stage/tools/stage_show_manual_evidence.ps1 -EvidenceDir workspace/tests/stage/human-stage/run01/manual
+~~~
+
+预期：捕获报告里四景别构图指标、步态位移/转身 180°/挥手过顶、环绕扫过与中心误差、过渡改选中活动保持 walking、灯光对比亮度变化；实时报告 `presented_frames > 0`、`demo = 演示完成`（演示模式）、`cpu_readback_per_frame = false`、帧耗时中位 < 10ms；手动证据 `native_events >= 19`、`viewport_error` 为空，覆盖 4 景别、2 运镜、5 动作与拖动/滚轮。最终实测：实时演示 24.0s / 1482 帧 / 61.7fps / 中位 1.32ms / P95 2.34ms；手动 25.0s / 1580 帧 / 63.2fps / 19 事件 / 中位 1.33ms / P95 2.23ms；全量测试 498 passed / 0 failed / 0 ignored；详细数值与证据见 `docs/H1-数字人舞台-交付报告.md`。

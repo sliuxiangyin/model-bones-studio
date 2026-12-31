@@ -1,8 +1,12 @@
 //! Native Blender modifier vs Studio's own IK, full weight rows and vertex shader.
 use super::super::*;
 use crate::backend::volume::probe_skin;
+use anyhow::Context;
 use model_core::pose::controller_by_id;
 use std::{collections::BTreeMap, fs, path::Path};
+
+#[path = "attachment_motion/alternate_ik.rs"]
+mod alternate_ik;
 
 fn points(path: &Path, count: usize) -> Result<Vec<Vec3>> {
     let bytes = fs::read(path)?;
@@ -163,17 +167,23 @@ fn attachment_native_motion() -> Result<()> {
     let fk = std::env::var_os("ARP_FK_CHANNELS").is_some();
     let blend = std::env::var_os("ARP_FK_BLEND").is_some();
     let blend_foot = std::env::var_os("ARP_BLEND_FOOT").is_some();
+    let edit_fk = std::env::var_os("ARP_BLEND_EDIT_FK").is_some();
+    let alternate_ik = std::env::var_os("ARP_ALTERNATE_IK").is_some();
+    ensure!(!edit_fk || blend_foot);
     ensure!(!blend || fk);
     ensure!(!blend_foot || blend);
     let snap = std::env::var_os("ARP_MATCH_FK").is_some();
     let reverse = std::env::var_os("ARP_MATCH_IK").is_some();
+    ensure!(!alternate_ik || !(snap || reverse || fk || trajectory || twist || toes));
     ensure!(!reverse || !(snap || fk || trajectory || twist || toes));
     ensure!(!snap || !(fk || trajectory || twist || toes));
     ensure!(!trajectory || toes || fk);
     ensure!(!fk || (trajectory && !toes && !twist));
     let mut yaw = 0.0;
     ensure!(!(twist && toes));
-    let steps = if let Ok(hinges) = std::env::var("ARP_HINGES") {
+    let steps = if alternate_ik {
+        2
+    } else if let Ok(hinges) = std::env::var("ARP_HINGES") {
         ensure!(reverse);
         let count = hinges.split_whitespace().count();
         ensure!(count > 0);
@@ -186,13 +196,23 @@ fn attachment_native_motion() -> Result<()> {
         6
     };
     let ids = ["hand_l", "hand_r", "foot_l", "foot_r"];
-    let ids = if toes || blend_foot {
+    let side = std::env::var("ARP_ALTERNATE_SIDE").unwrap_or_else(|_| "l".into());
+    ensure!(!alternate_ik || matches!(side.as_str(), "l" | "r"));
+    let [hand, foot, idle_hand, idle_foot] = if side == "r" {
+        [ids[1], ids[3], ids[0], ids[2]]
+    } else {
+        [ids[0], ids[2], ids[1], ids[3]]
+    };
+    let alternating_ids = [hand, foot, hand, foot];
+    let ids = if alternate_ik {
+        &alternating_ids[..]
+    } else if toes || blend_foot {
         &ids[2..]
     } else {
         &ids[..]
     };
     ensure!(controls.lines().count() == ids.len() * steps);
-    if twist || toes || fk || snap || reverse {
+    if twist || toes || fk || snap || reverse || alternate_ik {
         ensure!(count >= r.body_mesh.positions.len());
         ensure!(
             fs::read_to_string(dir.join("parts.txt"))?
@@ -203,6 +223,23 @@ fn attachment_native_motion() -> Result<()> {
         );
     }
     let mut pose = PoseState::rest(r.rig_bind.bone_count());
+    let mut ik_settings = [(1.0, 0.0); 2];
+    let mut ik_targets = [None; 2];
+    if alternate_ik {
+        pose.reset_arp_controls(&r.rig_bind);
+    }
+    let bone_check = if alternate_ik && dir.join("bone-matrices.txt").try_exists()? {
+        Some(alternate_ik::BoneCheck::load(
+            &dir,
+            &r.rig_bind,
+            controls.lines().count(),
+        )?)
+    } else {
+        if alternate_ik {
+            eprintln!("Legacy capture: no original bone matrices; checking targets and vertices");
+        }
+        None
+    };
     let mut peak = [(0_f32, "", 0); 2];
     let mut motion = [0_f32; 2];
     let mut failed = [0_usize; 2];
@@ -210,7 +247,12 @@ fn attachment_native_motion() -> Result<()> {
         let (label, values) = line.split_once(' ').unwrap();
         let id = ids[frame / steps];
         let step = frame % steps;
-        ensure!(label == format!("{id}-{step}"));
+        let expected_label = if alternate_ik {
+            format!("{}-{id}-{step}", frame / steps)
+        } else {
+            format!("{id}-{step}")
+        };
+        ensure!(label == expected_label);
         let values = values
             .split_whitespace()
             .map(str::parse::<f32>)
@@ -222,13 +264,64 @@ fn attachment_native_motion() -> Result<()> {
                     + 2 * usize::from(trajectory)
                     + 10 * usize::from(fk)
                     + 5 * usize::from(blend_foot)
+                    + 4 * usize::from(edit_fk)
                     + 6 * usize::from(snap)
                     + 12 * usize::from(reverse)
                 && values.iter().all(|v| v.is_finite())
         );
         let def = controller_by_id(id).unwrap();
         let target = Vec3::from_slice(&values[2..5]);
-        if reverse {
+        if alternate_ik {
+            let chain = def.ik_chain.context("IK chain")?;
+            let slot = usize::from(id == foot);
+            let length = if frame >= 4 && step == 1 { 1.0 } else if slot == 0 { 1.05 } else { 0.98 };
+            ensure!(values[..2] == [length, if slot == 0 { 0.75 } else { 0.5 }], "{label} unexpected stretch inputs");
+            let requested = (values[0], values[1]);
+            if frame >= 4 && step == 0 {
+                ensure!(
+                    requested == ik_settings[slot],
+                    "{label} changed prior settings"
+                );
+            } else {
+                ensure!(pose.edit_arp_ik(&r.rig_bind, id, |ik| {
+                    ik.change_arp_stretch(&r.rig_bind, chain, requested.0, requested.1);
+                    if frame < 4 && step == 0 {
+                        ik.solve_arp_limb(&r.rig_bind, id, target, glam::Mat3::IDENTITY, None)
+                    } else {
+                        if frame < 4 {
+                            ik.reset_arp_ik(&r.rig_bind, chain, false);
+                        }
+                        true
+                    }
+                }));
+            }
+            ik_settings[slot] = requested;
+            ik_targets[slot] = Some(target);
+            let joints = compute_joint_matrices(&r.rig_bind, &pose);
+            for idle in [idle_hand, idle_foot] {
+                let def = controller_by_id(idle).context("idle controller")?;
+                let end = r.rig_bind.bone_index(def.bone).context("idle endpoint")?;
+                ensure!(pose.arp_stretch(end) == Some((1.0, 0.0)), "{label} changed {idle}");
+            }
+            for (i, other) in [hand, foot].into_iter().enumerate() {
+                let other = controller_by_id(other).context("IK controller")?;
+                let end = r.rig_bind.bone_index(other.bone).context("IK endpoint")?;
+                ensure!(
+                    pose.arp_stretch(end) == Some(ik_settings[i]),
+                    "{label} changed {other:?}"
+                );
+                if let Some(expected) = ik_targets[i] {
+                    let anchor = pose
+                        .control_anchor(&r.rig_bind, &joints, other)
+                        .context("IK target")?;
+                    ensure!(
+                        anchor.distance(expected) < 1e-4,
+                        "{label} lost {} target",
+                        other.id
+                    );
+                }
+            }
+        } else if reverse {
             pose.reset_arp_controls(&r.rig_bind);
             ensure!(pose.switch_arp_fk(&r.rig_bind, id, true));
             let angles = std::array::from_fn(|i| Vec3::from_slice(&values[5 + 3 * i..8 + 3 * i]));
@@ -342,6 +435,19 @@ fn attachment_native_motion() -> Result<()> {
                 pose.arp_fk_angles(id) == Some(angles),
                 "{label} lost FK channels"
             );
+            if edit_fk {
+                let length = values[22];
+                let toe = Vec3::from_slice(&values[23..26]);
+                if step == 2 {
+                    ensure!(pose.change_arp_fk_length(&r.rig_bind, id, length));
+                }
+                if matches!(step, 2 | 3) {
+                    ensure!(pose.change_arp_fk_toes(&r.rig_bind, id, toe));
+                }
+                ensure!(pose.arp_fk_length(id) == Some(length), "{label} FK length");
+                ensure!(pose.arp_fk_toes(id) == Some(toe), "{label} FK toe");
+                ensure!(pose.arp_fk_influence(id) == Some(amount), "{label} blend");
+            }
         }
         if toes {
             let chain = def.ik_chain.unwrap();
@@ -371,6 +477,9 @@ fn attachment_native_motion() -> Result<()> {
             pose.change_arp_ik_twist(&r.rig_bind, id, values[5]);
         }
         let matrices = compute_joint_matrices(&r.rig_bind, &pose);
+        if let Some(check) = &bone_check {
+            check.compare(frame, label, &r.rig_bind, &matrices)?;
+        }
         if reverse && std::env::var_os("ARP_TRACE_POLE").is_some() {
             let chain = def.ik_chain.expect("limb chain");
             let heads = chain.map(|name| {

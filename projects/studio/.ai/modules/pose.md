@@ -1,5 +1,7 @@
 # 姿态控制
 
+身体与 FaceIt 表情叠加查 `crates/model-core/src/export/arp_faceit_joint.rs`。测试从隔离工程载入表情，套用 ARP 重心、胸、颈、头姿态，核对头子树各顶点只跟随一次。测试不写出 GLB。
+
 ARP 姿态模式首次进入及全部复位使用 `arp_ik.rs::reset_arp_controls` 求值中立 IK，常规绑定静止状态仍使用 `PoseState::rest`。`ARP_BLEND_EVALUATE_NEUTRAL=1` 在混合回放中走同一入口。
 
 连续 IK/FK 面板查 `src/ui/panels/pose/fk.rs`，状态入口为 `limb_mode.rs` 的 `set_arp_fk_influence`、`edit_arp_ik`，独立输入求解查 `controllers/arp_ik/blend.rs` 的 `PoseState::solve_arp_limb_blend`。`controllers/arp_ik/blend/replay.rs` 检查骨骼头尾、轴向、IK 目标与线性顶点，原版采样查 `tools/arp_limb_blend_probe.py`，GPU 回放查 `attachment_motion.rs::arp_limb_blend_gpu`。

@@ -6346,6 +6346,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "pollster 0.4.0",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "wgpu",

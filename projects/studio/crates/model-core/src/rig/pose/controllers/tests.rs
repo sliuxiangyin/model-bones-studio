@@ -823,6 +823,33 @@ fn arp_hinge_plane_diagnostic() -> anyhow::Result<()> {
         let error = |i: usize| (glam::Vec2::from(solved[i]) - native_points[i]).length() * scale * 1000.0;
         eprintln!("{id}-{} distance={length} native={native_points:?} studio={solved:?} knee_mm={} tip_mm={} len_error_mm={}",
             case["step"], error(0), error(1), ((tip - middle).length() - (lower_tip - b).length()).abs() * scale * 1000.0);
+        if let Some(input) = case["pole_steps"][0].get("nostr_input") {
+            let before = &input["unsolved"];
+            let start = point(&before[&upper]["head"])?;
+            let split = point(&before[&lower]["head"])?;
+            let tip = point(&before[&lower]["tail"])?;
+            let goal = point(&input["target"])?;
+            let upper_input = split - start;
+            let lower_input = tip - split;
+            let normal = upper_input.cross(lower_input).normalize();
+            let initial_length = goal.distance(start);
+            let measured = arp_ik::solve_plane(upper_input, lower_input, initial_length)
+                .context("measured IK plane")?;
+            let mm = scale * 1000.0;
+            let length_deltas = [
+                upper_input.length() - (b - a).length(),
+                lower_input.length() - (lower_tip - b).length(),
+            ]
+            .map(|v| v * mm);
+            eprintln!(
+                "{id}-{} measured knee_mm={} tip_mm={} target_out_of_plane_mm={} length_deltas_mm={:?}",
+                case["step"],
+                (glam::Vec2::from(measured[0]) - native_points[0]).length() * mm,
+                (glam::Vec2::from(measured[1]) - native_points[1]).length() * mm,
+                (goal - start).dot(normal) * mm,
+                length_deltas,
+            );
+        }
         count += 1;
     }
     ensure!(count == 14);

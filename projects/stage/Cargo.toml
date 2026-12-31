@@ -21,6 +21,11 @@ path = "src/main.rs"
 name = "stage-editor"
 path = "src/bin/stage-editor.rs"
 
+[[bin]]
+# 数字人舞台入口：GPUI 外围控件 + Win32 子窗口 wgpu 直接呈现；取证捕获也走这一入口。
+name = "stage-show"
+path = "src/bin/stage-show.rs"
+
 [dependencies]
 # 与 Studio 对齐的同一 wgpu 主版本，避免集成时出现第二个 wgpu。
 wgpu = "31.0.1"
@@ -47,3 +52,5 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # 仅 stage-editor 二进制使用；场景库与无头 stage 二进制不引用它。
 # 精确锁到 1.0.0，与 Studio 锁文件中的版本一致，避免集成时出现第二个 gpui-kit。
 gpui-kit = "=1.0.0"
+# 数字人舞台原生子窗口：向 wgpu 提供 Win32 窗口句柄，与 Studio 原生视口同版本。
+raw-window-handle = "0.6.2"

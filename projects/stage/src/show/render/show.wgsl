@@ -136,8 +136,12 @@ fn shadow_visibility(world_pos: vec3<f32>, bias: f32) -> f32 {
         return 1.0;
     }
     let projected = frame.shadow_map_matrix * vec4<f32>(world_pos, 1.0);
-    let uv = projected.xy;
-    let depth = projected.z;
+    if (projected.w <= 1e-5) {
+        return 1.0;
+    }
+    let inv_w = 1.0 / projected.w;
+    let uv = projected.xy * inv_w;
+    let depth = projected.z * inv_w;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || depth <= 0.0 || depth >= 1.0) {
         return 1.0;
     }
@@ -263,7 +267,7 @@ fn backdrop_color(uv: vec2<f32>) -> vec3<f32> {
     let glow = exp(-band * band) * 0.012;
     color += vec3<f32>(0.35, 0.5, 0.85) * glow;
     let centered = uv * 2.0 - 1.0;
-    let vignette = clamp(1.0 - 0.28 * dot(centered, centered), 0.4, 1.0);
+    let vignette = clamp(1.0 - 0.18 * dot(centered, centered), 0.45, 1.0);
     color *= vignette;
     color *= frame.ambient.y;
     return linear_to_srgb(aces(color));
@@ -279,7 +283,7 @@ fn fs_ground(input: GroundOut) -> @location(0) vec4<f32> {
     // 角色周围软光池（地面受光略暖）。
     let delta = world.xz - frame.actor.xz;
     let pool = exp(-dot(delta, delta) / 9.0);
-    let albedo = base_albedo + vec3<f32>(0.035, 0.030, 0.020) * pool * floor_intensity;
+    let albedo = base_albedo + vec3<f32>(0.026, 0.022, 0.015) * pool * floor_intensity;
 
     // 聚光灯照地：圆锥 + 距离衰减 + 阴影。
     let to_light = frame.key_position.xyz - world;
@@ -307,7 +311,7 @@ fn fs_ground(input: GroundOut) -> @location(0) vec4<f32> {
     let fill_atten = fill_falloff * (16.0 / (fill_dist * fill_dist + 1.0));
     let fill = frame.fill_color.rgb * max(fl.y, 0.0) * fill_atten;
 
-    var color = albedo * (ambient + key + fill) * 1.55;
+    var color = albedo * (ambient + key + fill) * 1.25;
 
     // 网格线：1 米细线、4 米粗线，用屏幕导数抗锯齿。
     let coord = world.xz;

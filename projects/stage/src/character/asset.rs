@@ -437,20 +437,14 @@ impl CharacterAsset {
                 let joints: Vec<[u16; 4]> = reader
                     .read_joints(0)
                     .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "角色资产 {} 的网格缺少 JOINTS_0 蒙皮属性",
-                            path.display()
-                        )
+                        anyhow::anyhow!("角色资产 {} 的网格缺少 JOINTS_0 蒙皮属性", path.display())
                     })?
                     .into_u16()
                     .collect();
                 let weights: Vec<[f32; 4]> = reader
                     .read_weights(0)
                     .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "角色资产 {} 的网格缺少 WEIGHTS_0 蒙皮属性",
-                            path.display()
-                        )
+                        anyhow::anyhow!("角色资产 {} 的网格缺少 WEIGHTS_0 蒙皮属性", path.display())
                     })?
                     .into_f32()
                     .collect();
@@ -575,8 +569,7 @@ impl CharacterAsset {
                     skipped_channels += 1;
                     continue;
                 }
-                let reader =
-                    channel.reader(|b| buffers.get(b.index()).map(|d| d.0.as_slice()));
+                let reader = channel.reader(|b| buffers.get(b.index()).map(|d| d.0.as_slice()));
                 let Some(inputs) = reader.read_inputs() else {
                     clip_skipped += 1;
                     skipped_channels += 1;
@@ -656,7 +649,9 @@ impl CharacterAsset {
             options.walk_clip.as_deref(),
             &["Walk_Loop", "Walk", "walk_loop", "walk"],
             &["walk"],
-            &["back", "backward", "left", "right", "strafe", "jog", "run", "sprint", "formal"],
+            &[
+                "back", "backward", "left", "right", "strafe", "jog", "run", "sprint", "formal",
+            ],
             "行走",
         )?;
         let idle_clip = resolve_idle_clip(&clips, options.idle_clip.as_deref())?;
@@ -684,10 +679,7 @@ impl CharacterAsset {
                         continue;
                     }
                     let joint = vertex.joints[slot] as usize;
-                    let matrix = rest_palette
-                        .get(joint)
-                        .copied()
-                        .unwrap_or(Mat4::IDENTITY);
+                    let matrix = rest_palette.get(joint).copied().unwrap_or(Mat4::IDENTITY);
                     skinned += (matrix * position.extend(1.0)).truncate() * weight;
                     if head_node == Some(joint_nodes[joint]) {
                         head_weight += weight;
@@ -735,9 +727,8 @@ impl CharacterAsset {
             head_top_asset = Vec3::new(center.x, head_max.y, center.z);
             head_anchor_source = "mesh_weights";
         } else {
-            let node = head_node.ok_or_else(|| {
-                anyhow::anyhow!("角色骨架缺少头骨角色，无法确定特写锚点")
-            })?;
+            let node = head_node
+                .ok_or_else(|| anyhow::anyhow!("角色骨架缺少头骨角色，无法确定特写锚点"))?;
             let head_world = rest_worlds[node];
             let (_, rotation, _) = head_world.to_scale_rotation_translation();
             let bone = head_world.w_axis.truncate();
@@ -955,7 +946,11 @@ fn normalize_quat(rotation: Quat) -> Quat {
 fn compute_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
     let mut accum = vec![Vec3::ZERO; positions.len()];
     for triangle in indices.chunks_exact(3) {
-        let (a, b, c) = (triangle[0] as usize, triangle[1] as usize, triangle[2] as usize);
+        let (a, b, c) = (
+            triangle[0] as usize,
+            triangle[1] as usize,
+            triangle[2] as usize,
+        );
         if a >= positions.len() || b >= positions.len() || c >= positions.len() {
             continue;
         }
@@ -969,12 +964,7 @@ fn compute_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
     }
     accum
         .into_iter()
-        .map(|normal| {
-            normal
-                .try_normalize()
-                .unwrap_or(Vec3::Y)
-                .to_array()
-        })
+        .map(|normal| normal.try_normalize().unwrap_or(Vec3::Y).to_array())
         .collect()
 }
 
@@ -985,9 +975,9 @@ fn decode_texture(
 ) -> Result<CharacterTexture> {
     let bytes = match image.source() {
         gltf::image::Source::View { view, .. } => {
-            let buffer = buffers
-                .get(view.buffer().index())
-                .ok_or_else(|| anyhow::anyhow!("贴图引用的缓冲 {} 不存在", view.buffer().index()))?;
+            let buffer = buffers.get(view.buffer().index()).ok_or_else(|| {
+                anyhow::anyhow!("贴图引用的缓冲 {} 不存在", view.buffer().index())
+            })?;
             let start = view.offset();
             let end = start
                 .checked_add(view.length())
@@ -1007,8 +997,7 @@ fn decode_texture(
                 Some(base) => base.join(uri),
                 None => PathBuf::from(uri),
             };
-            fs::read(&path)
-                .with_context(|| format!("读取外部贴图失败：{}", path.display()))?
+            fs::read(&path).with_context(|| format!("读取外部贴图失败：{}", path.display()))?
         }
     };
     let decoded = image::load_from_memory(&bytes).context("无法解码贴图字节")?;
@@ -1037,7 +1026,9 @@ fn clip_name_matches(clip: &AnimationClip, needle: &str) -> bool {
 }
 
 fn clip_name_contains(clip: &AnimationClip, needle: &str) -> bool {
-    clip.name.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
+    clip.name
+        .to_ascii_lowercase()
+        .contains(&needle.to_ascii_lowercase())
 }
 
 /// 按显式名称或候选名选择片段；失败时列出资产内全部片段名。
@@ -1070,10 +1061,16 @@ fn resolve_clip(
         if let Some(index) = clips.iter().position(|clip| clip_name_contains(clip, name)) {
             return Ok(index);
         }
-        bail!("找不到指定的{role_zh}片段 \"{name}\"，资产包含片段：{}", available());
+        bail!(
+            "找不到指定的{role_zh}片段 \"{name}\"，资产包含片段：{}",
+            available()
+        );
     }
     for candidate in preferred {
-        if let Some(index) = clips.iter().position(|clip| clip_name_matches(clip, candidate)) {
+        if let Some(index) = clips
+            .iter()
+            .position(|clip| clip_name_matches(clip, candidate))
+        {
             return Ok(index);
         }
     }
@@ -1119,7 +1116,10 @@ fn resolve_idle_clip(clips: &[AnimationClip], requested: Option<&str>) -> Result
         return Ok(None);
     }
     for candidate in ["Idle_Loop", "Idle", "idle_loop", "idle"] {
-        if let Some(index) = clips.iter().position(|clip| clip_name_matches(clip, candidate)) {
+        if let Some(index) = clips
+            .iter()
+            .position(|clip| clip_name_matches(clip, candidate))
+        {
             return Ok(Some(index));
         }
     }

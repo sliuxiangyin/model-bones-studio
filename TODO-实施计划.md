@@ -1,5 +1,7 @@
 # 数字人自动化制作工具 TODO 实施计划
 
+本轮按用户调整后的优先级，先完成 FaceIt 联合验收，再移除旧身体实现。优先核对身体姿态叠加表情、眼牙舌随动和单次头部变换；迁移仍在调用的旧绑定入口及捕捉依赖后，再删旧实现。算法边界项沿用已有记录，最终 GLB 导出验收保留冻结。
+
 ARP 难点每轮最多做两次有新证据支撑的尝试。仍超差时记录输入、误差、影响和下一步，切到独立待办。当前暂存极限 DQ 共享边、近伸直膝盖、原版 SHARP 7 骨热失败。验收阈值沿用原口径。
 
 - [ ] 极限扭转 DQ 共享边最近面。`arp_joint_motion.py` 用 `ARP_TRACE_DQ=1`、`ARP_NATIVE_REBIND=1`、`ARP_TWIST_CHANNELS=1` 采样，Studio 用 `ARP_TRACE_TRANSFER_DIR` 记录采样面。`arp_transfer_face_trace.py -- <transfer-trace.json> <input.json> <新输出.json> <samples-38623.json> 20436 12006` 对照原版支持角点；加 `ARP_TRACE_REVERSE_FACES=1` 复现面序敏感。以完整原版 Data Transfer 为准，保留 0.1 mm 与既有零成员夹具。
@@ -10,14 +12,16 @@ ARP 难点每轮最多做两次有新证据支撑的尝试。仍超差时记录�
 - [x] IK 匹配到 FK 的 GPU 顶点。后台 Blender 运行 `arp_snap_reference.py`，设 `ARP_REPLAY_SHARP8` 为同源权重，输出至新目录的 `match.json`。Studio 在对应副本设 `ARP_ATTACHMENT_MOTION` 为采样目录、`ARP_MATCH_FK=1`，执行 `cargo test --locked -p viewport-render --lib attachment_native_motion -- --ignored --nocapture`。两角色 `match-gpu` 各 24 帧通过。
 - [x] FK 匹配到 IK 常规回放。采样和回放用 `ARP_MATCH_IK=1`。双角色 `match-ik/neutral-match.log` 各 24 帧通过，中立 IK 求值补齐后 `hand_l-5`、`hand_r-1` 顶点在 0.1 mm 内。近伸直和补偿分支见下一条。
 - [ ] 补齐近伸直的反向匹配。采样用 `arp_snap_reference.py` 设置 `ARP_MATCH_IK=1`、`ARP_HINGES='-.17 -.16 -.155 -.15 -.145 -.14 -.13'` 和 `ARP_TRACE_POLE=1`。先用 `ARP_POSE_CAPTURE`、`ARP_HINGE_STAGES` 运行 `arp_hinge_plane_diagnostic -- --ignored --nocapture`，对照同输入下 Blender 原版三维无拉伸 IK 与当前平面求解在近奇异位置的差异。再核实 nren `foot_r-2` 至 `foot_r-6` 的极向角和 6 次循环。GPU 复验加同源权重，保持 0.1 mm。
+  - 输入采样追加 `ARP_TRACE_NOSTR_INPUT=1`，使用同源 `arp05-joint/arp-audit-1229/poses.json`。实际骨段长度未消除差异。`ARP_NOSTR_ITERATIONS=12` 只用于原版诊断，保留 `arp-hinge-input-r1`、`arp-hinge-input-12`。下一次从原版 pole 初始变换、三轴更新和迭代停止取证，当前不改验收结论。
 - [ ] 完成 IK/FK 连续混合验收。已接入比例滑条和独立编辑状态。后台运行 `projects/studio/tools/arp_limb_blend_probe.py -- <同源 dump.json> <新目录/blend.json>`，设置 `ARP_REPLAY_SHARP8` 采集原版顶点、`ARP_BLEND_STACK=1` 复查约束、`ARP_BLEND_STRETCH=1` 采集组合。Studio 设 `ARP_LIMB_BLEND_CAPTURE` 为 `blend.json`、`ARP_LIMB_BLEND_PALETTES` 为采样目录下的全新子目录、`ARP_LIMB_BLEND_PANEL=1`，执行 `cargo test --locked -p model-core --lib arp_limb_blend_replay -- --ignored --nocapture`。再设 `ARP_LIMB_BLEND_GPU` 为采样目录，运行 `cargo test --locked -p viewport-render --lib arp_limb_blend_gpu -- --ignored --nocapture`。补实窗 IK 拖动、Alt+G、端点往返，以及全局缩放和脚掌滚动组合，沿用 0.1 mm。
 - [x] FK 长度与脚趾面板及 Petite 实窗验收。手、脚长度分别按原版模板的 0.5–4.0 和 0.1–4.0 调节。覆盖 FK 100%、48.9% 混合档、IK 往返、左右脚独立、脚趾三轴及归零。求解复用 `change_arp_fk_length` 和 `change_arp_fk_toes`，双角色原版混合采样通过，实窗证据见 `workspace/tests/arp-fk-panel-petite-r1`。
-- [ ] nren 实窗补验。上两次在截图前丢失前台焦点，保留 `arp10-nren-live-r1`。待有稳定前台时，按原实窗脚本补验混合档 IK 拖动、Alt+G、端点往返和 FK 长度、脚趾控件。
+- [x] nren 左手、左脚实窗补验。原焦点丢失记录保留在 `arp10-nren-live-r1`，从模式菜单进入的新隔离实窗通过混合档 IK 拖动、Alt+G、端点往返、FK 长度和脚趾三轴归零。证据 `workspace/tests/arp-nren-live-menu-r1`。
 - [x] 修复混合缩放下的 nren 骨轴差。`limb-blend-roll-scale` 右脚 1.15 倍组的 6 帧超差来自未操作四肢遗漏中立求值。复验在面板回放上加 `ARP_BLEND_EVALUATE_NEUTRAL=1`，默认、滚脚缩放及转身滚脚缩放两角色共 144 帧通过原骨轴与逐顶点门槛。
 - [x] 双角色连续切档叠加全局转身。采样加 `ARP_BLEND_YAW=1`，GPU 逐点回放 `limb-blend-turn` 和 `limb-blend-turn-scale`，并检查每档 IK 控制目标。转身本身的单位缩放组全过，放大组骨轴差沿用上一条跟踪。
 - [x] 双角色混合档重心移动与旋转。采样设 `ARP_BLEND_COG=1`、`ARP_BLEND_STRETCH=1`，回放加 `ARP_BLEND_EVALUATE_NEUTRAL=1`。两角色 `limb-blend-cog` 各 24 帧通过，IK 目标与原版对照。
 - [x] 混合档重心叠加缩放、滚脚及脚趾。采样另加 `ARP_BLEND_SCALE=1`、`ARP_BLEND_ROLL=1`，两角色 `limb-blend-cog-scale` 各 24 帧通过。
 - [x] 混合档重心与全局转身同时变化。在上组开关基础上加 `ARP_BLEND_YAW=1`，两角色 `limb-blend-cog-turn` 各 24 帧通过，逐档检查同源 IK 目标。
+- [x] 混合档直接编辑 FK 长度和脚趾。沿用重心、转身、缩放、滚脚和自动拉伸组合，原版采样另设 `ARP_BLEND_EDIT_FK=1`。双角色各 24 帧通过 CPU 与 Vulkan 原版对照。50% 调节长度和脚趾，75% 单独归零脚趾，记录 IK 目标及回程。证据 `workspace/tests/arp-fk-mixed-edit-r2`。
 - [x] Petite 左手、左脚混合档的实窗拖动、Alt+G 和两个端点，另验中立姿态全部复位。证据 `arp10-neutral-live-r1` 和 `arp10-foot-live-r1`。左脚在自动拉伸 0% 和 75% 检查拖动与归零，往返保留 75%。
 
 - [x] ARP-10 默认脚掌滚动和侧倾。使用双角色 239 帧 `arp_full_body_replay`，检查滚动后目标、后续拖动及复位。实窗选脚 IK，切侧、组合调节、拖动及脚掌复位见 `workspace/tests/arp10-foot-panel-r1`。
@@ -42,18 +46,21 @@ ARP 难点每轮最多做两次有新证据支撑的尝试。仍超差时记录�
 - [x] ARP-07 / 10 区分实际挂件、分类待确认和失败恢复。新隔离工程仅放 `body-binding-draft.json`，设置 `MODEL_BONES_TEST_MODEL` 和 `MODEL_BONES_STUDIO_WORKDIR`，运行 `cargo test --locked -p model-core --lib failed_plan_reports_actual_binding -- --ignored --nocapture`。另在隔离 nren 副本中保留上次有效混合 SHARP 6、确认文件改为相同选择的 7，`studio-check --input <副本> --check-binding` 应列出实际 Auto SHARP 6、挂件方案 FAIL、退出 1。分类未确认时仍按原验收规则处理。
 
 - [x] ARP-10 空工程身体链路复测。用 `projects/studio/tools/arp_portable_check.py` 将 Studio、studio-check 和 MediaPipe DLL、人体与手部 task 放到新目录。依次执行 `--auto-detect`、`--bake-hands`、`--show-hands`、两个程序的 `--check-binding` 与 Studio `--check`。检查 `results.json`、双手回读、68 骨及运行时报告。另设 `ARP_BLENDER`，对各新角色目录运行 `projects/studio/tools/arp_portable_reference.py <角色目录>`，由保存的标注生成原版参考，按骨名比较应用缓存完整权重。不要将同名测试项目并发打开。
-- [ ] Petite 空工程 `arp-portable-dk2gnymx/Petite-01-game/binding.log` 17 项阻塞，含头发、双眼、眉毛、睫毛、牙和 11 个衣裤材质部件。单独核查分类与挂件确认边界，保留原判，不自动确认、不放宽规则。断网隔离退出 5 仍另列。
+- [ ] Petite 空工程分类确认。`arp-petite-confirmation-matrix-r1` 五组对照已复现并分开验证门槛。身体挂件方案单独通过并回读 154 组姿态；新标注叠加已有手工分类后剩双眼、头发及 11 个衣裤块，既有标注对照仅剩头发及 11 个衣裤块。确认流程属既有分类入口，未执行自动确认或调整验收判定。断网隔离退出 5 仍另列。
 
 - [x] ARP-07 / 10 挂件全权重。设置 `ARP_BLENDER` 为 Blender 5.2.3 LTS 路径，运行本地 `projects/studio/tools/arp_joint_audit.py`，分别传 `nren6`、`petite`、`petite_raw`。从 `workspace/tests/arp-offline-ho9j_ji1` 复制输入及确认方案至新目录。后台原版 `arp_petite_compare.py` 使用 input.json 的 resolution。每组将 `MODEL_BONES_STUDIO_WORKDIR` 设为新目录、`MODEL_BONES_TEST_MODEL` 设为副本 GLB、`ARP_ATTACHMENT_REFERENCE` 指向 `combined.json`。在 Studio 依次运行 `cargo test --locked -p model-core --lib audit_selected_plan -- --ignored --nocapture` 和 `cargo test --locked -p viewport-render --lib attachment_pose_readback -- --ignored --nocapture`。同工程串行以免争用工程锁。
 - [x] 挂件动态对照。逐个沿用上述工程与 GLB，设置 `ARP_ATTACHMENT_MOTION=1` 和 `ARP_POSE_DUMP=<隔离工程>/motion-input.json`，运行 `cargo test --locked -p model-core --lib dump_saved_pose_input -- --ignored --nocapture`。后台 Blender `-b --factory-startup --python-exit-code 1 --python projects/studio/tools/arp_joint_motion.py -- <隔离工程> <新采样目录>`。将 `ARP_ATTACHMENT_MOTION` 改为新采样目录绝对路径，运行 `cargo test --locked -p viewport-render --lib attachment_native_motion -- --ignored --nocapture`。按对象名及静止坐标映射完整材质块，检查 24 帧各两种蒙皮。原版脚本仅在后台进程启用原生 `set_fingers`，无手指标注时应得到 30 骨，有完整手指标注时为 68 骨。
 - [x] 挂件叠加脚趾、FK 和全局变换。沿用三组原版联合权重，加 `ARP_TRAJECTORY=1` 并分别设 `ARP_TOE_CHANNELS=1` 或 `ARP_FK_CHANNELS=1`。按 `motion-toe-trajectory`、`motion-fk-trajectory` 采样与回放，核对身体及 Auto 挂件全部运行时顶点，三组合计 144 帧通过。
 - [x] 挂件连续 IK/FK。采样和回放都设 `ARP_FK_BLEND=1`、`ARP_FK_CHANNELS=1`、`ARP_TRAJECTORY=1`。三组 `motion-blend-trajectory` 各 32 帧通过两种蒙皮逐点回放，中间档核对 IK 控制点，0% 返回与 FK 恢复均纳入同一序列。
 - [x] 挂件混合档叠加脚掌和脚趾。沿用连续 IK/FK 的开关，再设 `ARP_BLEND_FOOT=1`。三组 `motion-blend-foot` 各 16 帧通过；离开 100% FK 后先切 IK 再编辑 IK 通道，保持面板行为。
+- [x] 挂件混合档修改 FK 长度及脚趾。上组采样与回放同时追加 `ARP_BLEND_EDIT_FK=1`，覆盖 50% 编辑、75% 独立归零和 IK/FK 往返，三组 `motion-blend-fk-edit` 各 16 帧通过。原版挂件相对基线确有变形，原阈值不变。
+- [x] 左手 75% 和左脚 50% 交替操作。原版 `arp_joint_motion.py` 及 Studio `attachment_native_motion` 均只开启 `ARP_ALTERNATE_IK=1`，三组 `motion-alternate-ik` 各 8 帧同时对照目标、通道和全顶点。实窗取证继续沿用已有待办。
 
 - [x] ARP-10 长度与自动拉伸双滑块。用 Blender `-b --factory-startup --python-exit-code 1 --python projects/studio/tools/arp_stretch_channels.py -- <同源 dump.json> <新 channels.json>`。沿用下文 `arp_full_body_replay` 的 SHARP 8 与 `arp10-blend` 239 帧参数，增设 `ARP_STRETCH_CAPTURE` 指向新文件，查 `ARP stretch: 44 frames x 68 bones, mismatches []` 和整套回放结果。两次单独切换的窗口截图见 `arp10-ik-panel-r4/repeat.png` 及 `reset.png`。
 - [ ] ARP-10 首次窗口切换复查。`arp10-ik-panel-r4/panel.png` 左手选中，跨进程重新激活窗口后 `length.png` 左脚选中。自动化使用最小化、还原和 PostMessage，连续同批操作未复现。后续独立核查焦点与真实指针事件，不据此判定滑块串值。
 
 - [ ] ARP-10 指针落点复核。`workspace/tests/arp10-ik-panel-r3` 的 Petite 左手窗口消息 (895,525) → (1010,490)，控制框约 (1099,556)，左脚 (816,748) → (925,771) 后框约 (1097,556)。两次均用 PostMessage，未同步物理鼠标。需区分消息注入、DPI 与实际鼠标取点，检查 `apply_pose_modal_at` 与 `world_per_px`。保留切档及复位验收，单独验证指针跟随。
+  - 已补 Petite 左手真实物理横拖及 75/0/100% 保持目标，`arp-ik-reach-live-r2/pixel-check.log` 显示控制柄精确移动 234 px、Alt+G 恢复。`arp-ik-foot-reach-menu/foot-pixels.log` 补纯 IK 左脚实体竖拖 178 px，切 50/0/100% 保持目标，Alt+G 恢复。手脚档位往返两次前台守卫中止，另记待验。
 
 - [ ] ARP-10 手脚 IK 自动拉伸面板交互验收。隔离 Petite 副本切至姿态模式，展开姿态抽屉，左手逐档切换再设为 75%，左脚设为 50%，回到左手检查独立记忆。拖到臂长以外切换 75% / 0% / 100%，比对控制框和腕部，再复位全部。位置与旋转独立重置用 `arp_stretch_on_loaded_character` 复核。`workspace/tests/arp10-ik-panel-r2` 的 `steps.png` 与 `drag.png` 为修复控制框前截图。该副本 `skin/body-binding.json` 的 selected 为空，未绑定衣袖随动不在本例验收范围内。
 - 原版核对使用 Blender MCP 读取 `arp10-blend` 的 `poses.json`，比 `c_hand_ik`、`c_foot_ik` 与 `hand`、`foot` 各自的矩阵平移，控制器与变形骨须分开对照。双角色复测目录 `workspace/tests/arp10-replay-r2`。生成新 DQ 输入时只设 `ARP_DQ_CAPTURE` 和 `ARP_DQ_AXES` 并保留 native，运行 GPU 测试时再设置 `ARP_VOLUME_DIR`，同时写入会报文件已存在。首次失败保留在 `arp10-ik-panel-r1`。

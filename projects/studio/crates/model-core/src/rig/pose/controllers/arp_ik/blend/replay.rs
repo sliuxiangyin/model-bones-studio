@@ -187,7 +187,7 @@ fn arp_limb_blend_replay() -> Result<()> {
                 }
             }
             if let Some(edit) = case["fk_edits"].get(label) {
-                ensure!(use_panel_state && (0.0..1.0).contains(&amount) && amount != 0.0);
+                ensure!(use_panel_state && amount > 0.0 && amount < 1.0);
                 if let Some(length) = edit.get("length") {
                     let length = serde_json::from_value(length.clone())?;
                     ensure!(result.change_arp_fk_length(bind, id, length));

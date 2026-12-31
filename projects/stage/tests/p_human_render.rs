@@ -175,10 +175,7 @@ fn region_diff(a: &render::Frame, b: &render::Frame, x0: u32, y0: u32, x1: u32, 
 fn show_renderer_captures_all_shots() {
     let mut rig = Rig::new();
     println!("backend: {:?}", rig.renderer.backend);
-    println!(
-        "gpu character: {:?}",
-        rig.character.stats
-    );
+    println!("gpu character: {:?}", rig.character.stats);
     assert_eq!(rig.character.stats.primitives, 2);
     assert!(rig.character.stats.triangles > 10_000);
     rig.run(0.5);
@@ -206,12 +203,12 @@ fn show_renderer_captures_all_shots() {
         assert_eq!(stats.draw_calls, 4, "背景+地面+2 图元");
         assert_eq!(stats.shadow_draws, 2, "阴影通道画两个图元");
         assert!(stats.triangles > 10_000);
+        assert!(image.variance > 100.0, "画面不应是纯色：{}", image.variance);
         assert!(
-            image.variance > 100.0,
-            "画面不应是纯色：{}",
-            image.variance
+            stats.total_ms < 5_000.0,
+            "单帧捕获耗时异常：{}",
+            stats.total_ms
         );
-        assert!(stats.total_ms < 5_000.0, "单帧捕获耗时异常：{}", stats.total_ms);
         let metrics = camera.framing_metrics(&perf_frame.anchors);
         let face = metrics.face_uv.expect("脸部可投影");
         assert!(
@@ -223,7 +220,10 @@ fn show_renderer_captures_all_shots() {
     }
     let close = image_stats(&frames[0].1);
     let wide = image_stats(&frames[3].1);
-    println!("close bright={:.3} wide bright={:.3}", close.bright, wide.bright);
+    println!(
+        "close bright={:.3} wide bright={:.3}",
+        close.bright, wide.bright
+    );
     assert!(close.bright > wide.bright, "特写应有更大比例的角色亮部");
 }
 
@@ -243,7 +243,10 @@ fn show_renderer_responds_to_lighting_and_actions() {
         "key on mean={:.1} off mean={:.1}",
         base_stats.mean, no_key_stats.mean
     );
-    assert!(no_key_stats.mean < base_stats.mean - 5.0, "关闭聚光灯应明显变暗");
+    assert!(
+        no_key_stats.mean < base_stats.mean - 5.0,
+        "关闭聚光灯应明显变暗"
+    );
     rig.lighting = saved.clone();
 
     // 补光改为纯红：画面暖色比例上升。
@@ -293,7 +296,10 @@ fn show_renderer_responds_to_lighting_and_actions() {
     assert_eq!(frame.state.activity, Activity::Walking);
     let (walking, _) = rig.capture();
     let walk_stats = image_stats(&walking);
-    println!("walk mean={:.1} var={:.1}", walk_stats.mean, walk_stats.variance);
+    println!(
+        "walk mean={:.1} var={:.1}",
+        walk_stats.mean, walk_stats.variance
+    );
     assert!(walk_stats.variance > 100.0);
     let camera = rig.director.update(0.0, &frame.anchors, &frame.state);
     let metrics = camera.framing_metrics(&frame.anchors);

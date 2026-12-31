@@ -50,6 +50,7 @@
 | `crates/viewport-render/src/backend/validator/garments.rs` | 手动报告的衣物与待分类挂件检测，身体 BVH 重拟合、静止相交排除、姿态回放 |
 | `crates/viewport-render/src/backend/validator/tests.rs` | 形变指标与隔离 Petite 双后端回归 |
 | `crates/viewport-render/src/backend/validator/attachment_motion.rs` | `attachment_native_motion` 对照 Blender 原生修改器与 Studio GPU 的 Auto 挂件逐帧顶点，覆盖多材质重复块、线性蒙皮及保持体积。`ARP_TWIST_CHANNELS=1` 另测 44 帧身体与挂件连续扭转 |
+| `crates/viewport-render/src/backend/validator/attachment_motion/alternate_ik.rs` | 读取 `ARP_ALTERNATE_IK=1` 原版变形骨矩阵，对照手脚交替操作时的骨头位置和轴向 |
 | `crates/viewport-render/src/backend/volume.rs` | ARP 保持体积的关节旋转、CPU 双四元数变形，与 character.wgsl 同步 |
 | `crates/viewport-render/src/backend/volume_gpu.rs` | 仅测试，复用 character.wgsl 回读投影前坐标，与 Blender 保持体积网格逐点比较 |
 | `crates/viewport-render/src/backend/full_skin.rs` | ARP 身体超过四项的完整权重行、按场景顶点映射、重绑与笔刷覆盖、Petite GPU 对照 |

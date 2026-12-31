@@ -403,7 +403,12 @@ impl Performance {
 
         // 4. 采样并混合基础姿态。
         if let Some(idle) = asset.idle() {
-            clip::sample_pose(idle, self.idle_time, &self.rest_locals, &mut self.locals_idle);
+            clip::sample_pose(
+                idle,
+                self.idle_time,
+                &self.rest_locals,
+                &mut self.locals_idle,
+            );
         } else {
             self.locals_idle.copy_from_slice(&self.rest_locals);
         }
@@ -438,9 +443,11 @@ impl Performance {
             self.position.y - self.rest_min_y * self.scale,
             self.position.z,
         );
-        let model = Mat4::from_scale_rotation_translation(Vec3::splat(self.scale), rotation, origin);
+        let model =
+            Mat4::from_scale_rotation_translation(Vec3::splat(self.scale), rotation, origin);
         let anchors = self.compute_anchors(asset, model, rotation);
-        let palette = clip::joint_palette(&asset.joint_nodes, &asset.inverse_bind, &self.worlds, model);
+        let palette =
+            clip::joint_palette(&asset.joint_nodes, &asset.inverse_bind, &self.worlds, model);
 
         // 7. 状态与快照。
         self.activity = if self.turn.is_some() {
@@ -473,7 +480,11 @@ impl Performance {
         // 8. 推进挥手计时（本帧姿态已经按旧 elapsed 采样完成）。
         if let Some(elapsed) = self.wave_elapsed {
             let next = elapsed + dt;
-            self.wave_elapsed = if next >= WAVE_DURATION { None } else { Some(next) };
+            self.wave_elapsed = if next >= WAVE_DURATION {
+                None
+            } else {
+                Some(next)
+            };
         }
 
         PerformanceFrame {
@@ -491,8 +502,7 @@ impl Performance {
         // 资产空间面向 +Z、右侧为 -X：绕 +Z 负向旋转把右臂从下垂抬到右上方。
         let upper_delta = Quat::from_rotation_z(-118.0f32.to_radians() * raise);
         self.apply_world_delta(upper, upper_delta);
-        let fore_delta =
-            Quat::from_rotation_z((-68.0f32.to_radians() + swing * 0.26) * raise);
+        let fore_delta = Quat::from_rotation_z((-68.0f32.to_radians() + swing * 0.26) * raise);
         self.apply_world_delta(fore, fore_delta);
         let hand_delta = Quat::from_rotation_z(swing * 0.50 * raise);
         self.apply_world_delta(hand, hand_delta);
